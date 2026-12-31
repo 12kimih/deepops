@@ -22,7 +22,7 @@ use super::{
     Amount, Asked, Gpu, Job, Live, Model, Node, Snapshot, Types, Use, User, View, Waiting, count,
 };
 use crate::pools::{self, Pools};
-use crate::quota::{self, Teams};
+use crate::quota::Teams;
 
 fn nonzero(n: Option<i64>) -> Option<i64> {
     n.filter(|&n| n != 0)
@@ -163,7 +163,7 @@ fn read_job(
         name: text("name"),
         user: text("user_name"),
         account: text("account"),
-        team: String::new(),
+        teams: Vec::new(),
         partitions,
         qos: text("qos"),
         active: state.active(),
@@ -422,7 +422,7 @@ impl Model {
         let records = snapshot.jobs.into_records();
         let mut jobs: Vec<Job> = records.map(|record| read(&record)).collect();
         for job in &mut jobs {
-            teams.of_account(&job.account).clone_into(&mut job.team);
+            job.teams = teams.of_job(&job.account, &job.user);
         }
         count_cpu_only(&mut nodes, &jobs);
         limit_cpu_only(&mut nodes, &snapshot.partitions);
@@ -462,7 +462,6 @@ impl Model {
         let mut chosen = jobs;
         chosen.retain(|job| view.filters.takes_job(job));
         let mut users = read_users(&chosen);
-        let classes = quota::classes(snapshot.qos.as_deref());
         for user in &mut users {
             user.teams = teams.of_person(&user.name);
         }
@@ -489,7 +488,10 @@ impl Model {
             jobs: chosen,
             users,
             gpu_types,
-            qos_read: !classes.is_empty(),
+            qos_read: snapshot
+                .qos
+                .as_deref()
+                .is_some_and(|qos| !qos.records().is_empty()),
             teams,
             waiting,
             reason_details,

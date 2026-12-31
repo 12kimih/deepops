@@ -147,11 +147,8 @@ ROLES = {
 }
 # The colour of a team (cluster_tools.teams), by its place among the cluster's teams: accents as
 # far apart as the palette has them, those next to each other in a list the farthest, for
-# ordinary and red-green blind sight alike. A name filled with one is read before any word on
-# the line is, so it is kept for what a person looks for in a long table. A team past the last
-# has none rather than another's.
+# ordinary and red-green blind sight alike. A team past the last has none rather than another's.
 TEAM_ACCENTS = ("blue", "peach", "green", "pink", "yellow", "mauve", "teal", "rosewater")
-INK = "11111b"  # the text on a filled cell, in every flavour: 4 to 15 times as dark as any accent
 TONES = ("text", "sub", "muted", "faint")  # the brightness ladder for plain text
 
 
@@ -222,14 +219,14 @@ def x16(r, g, b):
     return (90 if mx + mn >= 256 else 30) + n
 
 
-def sgr(hexcode, depth, ground=False):
+def sgr(hexcode, depth):
     """The sequence that draws in the colour HEXCODE, or on it (GROUND)."""
     r, g, b = rgb(hexcode)
     if depth == 24:
-        return f"\033[{48 if ground else 38};2;{r};{g};{b}m"
+        return f"\033[38;2;{r};{g};{b}m"
     if depth == 256:
-        return f"\033[{48 if ground else 38};5;{x256(r, g, b)}m"
-    return f"\033[{x16(r, g, b) + 10 * ground}m"
+        return f"\033[38;5;{x256(r, g, b)}m"
+    return f"\033[{x16(r, g, b)}m"
 
 
 # --- Width ----------------------------------------------------------------------------
@@ -439,17 +436,9 @@ class Theme:
         return f"{prefix}{text}{self.reset}" if prefix and text else text
 
     def team(self, place):
-        """The style of a team's name in a line, by its PLACE among the cluster's teams."""
+        """The style of a team's name, by its PLACE among the cluster's teams."""
         accent = TEAM_ACCENTS[place : place + 1]
         return sgr(PALETTES[self.flavour][accent[0]], self.depth) if self.color and accent else "sub"
-
-    def filled(self, place):
-        """The style of a team's name in a cell of its own: on its colour."""
-        accent = TEAM_ACCENTS[place : place + 1]
-        if not (self.color and accent):
-            return "sub"
-        ink = sgr(INK, self.depth) if self.depth > 16 else "\033[30m"
-        return ink + sgr(PALETTES[self.flavour][accent[0]], self.depth, ground=True) + self.bold
 
     def tone(self, step):
         """The role on the brightness ladder: 0 text, 1 sub, 2 muted, 3 faint (and past)."""

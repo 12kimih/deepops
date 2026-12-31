@@ -109,7 +109,6 @@ def ct_term():
         f"&[\n{teams}]",
         "The colour of a team by its place among the cluster's, in each of the flavours.",
     )
-    out += const("INK", "u32", "0x" + render.INK, "The text on a cell filled with a team's colour.")
     keys = "".join(
         "    (&[" + ", ".join(f"0x{b:02x}" for b in key) + f"], {text(action)}),\n"
         for key, action in live.KEYS.items()

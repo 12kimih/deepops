@@ -431,10 +431,13 @@ class GpuUserTests(unittest.TestCase):
             {"high": {"a30": 5}, "medium": {}, "low": {"a30": 3}, "lab1": {"a30": 2}},
         )
 
-    def test_the_team_is_the_persons_not_the_jobs_account(self):
+    def test_a_job_on_an_account_of_no_team_is_of_its_persons(self):
+        """An administrator's jobs stood without a team, though the person has one."""
         u = self.users()
-        self.assertEqual(u["user1"]["teams"], ["t1"])  # their jobs run under acct1
-        self.assertEqual(u["user2"]["teams"], ["t1"])  # theirs under acct1 and acct16
+        self.assertEqual((u["user1"]["teams"], u["user2"]["teams"]), (["t1"], ["t1"]))
+        teams = {(j["user"], j["account"]): j["teams"] for j in model()["jobs"]}
+        self.assertEqual(teams["user1", "acct3"], ["t1"], "the account's")
+        self.assertEqual(teams["user2", "acct1"], ["t1"], "acct1 is no team's")
 
     def test_who_then_jobs_then_tres_order_then_the_share(self):
         text = self.table()

@@ -9,7 +9,7 @@ use ct_term::theme::{NONE, Style, Theme, piece};
 
 use crate::draw::{framed, plural, type_label};
 use crate::model::{Model, User, count};
-use crate::quota::badges;
+use crate::quota::team_cell;
 use crate::resources::gib;
 
 const TOTAL: Style = Style::Bold(Role::Sub);
@@ -118,7 +118,7 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteO
         };
         let mut cells: Vec<Cell> = vec![vec![(user.name.clone(), name)]];
         if with_teams {
-            cells.push(badges(theme, &model.teams.names, &user.teams));
+            cells.push(team_cell(&model.teams.names, &user.teams));
         }
         cells.extend([
             figure(user.running, Role::Ok),

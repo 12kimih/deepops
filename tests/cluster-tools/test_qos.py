@@ -201,9 +201,10 @@ class TieredTests(unittest.TestCase):
 
     def test_the_longest_time_is_the_partitions_unless_the_qos_holds_over_it(self):
         rows = {r["name"]: r["times"] for r in self.model()["qos"]}
-        self.assertEqual(rows["low"], [{"partitions": ["big", "small"], "seconds": 86400}])
-        self.assertEqual(rows["lab"], [{"partitions": ["small"], "seconds": 7 * 86400}])
-        self.assertEqual(rows["long"], [{"partitions": ["cpu"], "seconds": 30 * 86400}])
+        said = {name: [(t["partitions"], t["seconds"]) for t in times] for name, times in rows.items()}
+        self.assertEqual(said["low"], [(["big", "small"], 86400)])
+        self.assertEqual(said["lab"], [(["small"], 7 * 86400)])
+        self.assertEqual(said["long"], [(["cpu"], 30 * 86400)])
 
     def test_the_longest_time_by_partition_where_it_differs(self):
         """A QoS of 30 days read so on the GPU partitions too, which end a job after one."""
@@ -222,22 +223,42 @@ class TieredTests(unittest.TestCase):
         self.assertEqual(qos.times([], {}, 3600, False), [{"partitions": [], "seconds": 3600}])
         self.assertEqual(qos.times([], {}, None, False), [{"partitions": [], "seconds": None}])
 
+    def test_a_job_takes_the_place_of_its_own_kind_alone(self):
+        """One list per QoS told a CPU job that a QoS of GPU jobs alone preempts it."""
+        runs = {"low": ["cpu", "a", "b"], "medium": ["cpu"], "high": ["cpu", "a", "b"], "gone": []}
+        times = [{"partitions": ["cpu", "a"], "seconds": 60}, {"partitions": ["b"], "seconds": 90}]
+        said = qos.by_kind(times, runs, ["low", "medium"], ["gone"], {"cpu"})
+        self.assertEqual(
+            [(t["partitions"], t["seconds"], t["preempts"], t["preempted_by"]) for t in said],
+            [
+                (["cpu"], 60, ["low", "medium"], ["gone"]),
+                (["a"], 60, ["low"], ["gone"]),
+                (["b"], 90, ["low"], ["gone"]),
+            ],
+        )
+        # Where both kinds share the partitions, and where none is known, the lists are whole.
+        for without, entry in ((set(), times[0]), ({"cpu"}, {"partitions": [], "seconds": None})):
+            self.assertEqual(
+                qos.by_kind([entry], runs, ["low", "medium"], [], without),
+                [{**entry, "preempts": ["low", "medium"], "preempted_by": []}],
+            )
+
     def test_each_figure_stands_beside_its_partitions(self):
         m = self.model()
         low = next(r for r in m["qos"] if r["name"] == "low")
         low["times"] = [
-            {"partitions": ["big"], "seconds": 30 * 86400},
-            {"partitions": ["small"], "seconds": 86400},
+            {"partitions": ["big"], "seconds": 30 * 86400, "preempts": [], "preempted_by": ["high"]},
+            {"partitions": ["small"], "seconds": 86400, "preempts": ["long"], "preempted_by": []},
         ]
         m["partitions_shown"] = False  # said all the same: a figure needs its partitions
         text = ANSI.sub("", qos.show(render.Theme(color=False, cols=200), m)).splitlines()
         at = next(i for i, line in enumerate(text) if " low " in line)
         self.assertRegex(text[at], r"low +big +10 .* 30-00:00:00$")
-        self.assertEqual(text[at + 1].split(), ["small", "1-00:00:00"])
+        self.assertEqual(text[at + 1].split(), ["small", "long", "-", "1-00:00:00"])
         self.assertEqual(text[at].index("big"), text[at + 1].index("small"))
         narrow = ANSI.sub("", qos.show(render.Theme(color=False, cols=30), m)).splitlines()
         at = next(i for i, line in enumerate(narrow) if line.strip() == "low" or line.endswith(" low"))
-        record = narrow[at + 1 : at + 8]
+        record = narrow[at + 1 : at + 10]
         self.assertEqual([x.split()[-1] for x in record if "PARTITIONS" in x or "MAX WALL" in x],
                          ["big", "30-00:00:00", "small", "1-00:00:00"])  # fmt: skip
         self.assertNotIn("", record)

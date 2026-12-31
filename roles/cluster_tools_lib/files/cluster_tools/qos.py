@@ -36,6 +36,8 @@ NOTES = [
     "  MAX WALL is the longest --time a job on it may ask: its MaxWall, or the partition's\n"
     "  MaxTime where shorter, unless the QoS holds over it (PartitionTimeLimit). Partitions\n"
     "  that differ in it have a line each, those with the same figure together.\n"
+    "  PREEMPTS and PREEMPTED BY too are said for each: where jobs without GPUs have\n"
+    "  partitions of their own, a job takes the place of its own kind alone.\n"
     "  EXEMPT is how long a job runs before it may be preempted; GRACE how long a\n"
     "  preempted job has, after its signal, to stop before Slurm stops it.\n"
     "  A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",
@@ -264,6 +266,34 @@ def times(parts, max_time, wall, over=False, walls=None):
     return [{"partitions": on, "seconds": n} for n, on in (found or {wall or None: []}).items()]
 
 
+def sides(parts, without):
+    """The kinds of job that run on PARTS: those WITHOUT GPUs have partitions of their own, on GPU
+    nodes too, where neither kind takes what the other holds."""
+    return {CPU if p in without else GPU for p in parts}
+
+
+def by_kind(times, runs, preempts, preempted_by, without):
+    """TIMES (times) with what a job preempts and what preempts it on each entry's partitions:
+    {..., "preempts", "preempted_by"}, those of PREEMPTS and PREEMPTED_BY that run jobs of its
+    kind (RUNS: {QoS: its partitions}). An entry whose partitions differ in it is split. A QoS or
+    a cluster without partitions known has the whole lists."""
+    found = {}
+    for entry in times:
+        for p in entry["partitions"] or [None]:
+            here = sides([p], without)
+
+            def beside(names, p=p, here=here):
+                # A QoS that runs nowhere known is not left out.
+                return tuple(n for n in names if p is None or here & sides(runs.get(n) or [p], without))
+
+            key = (entry["seconds"], beside(preempts), beside(preempted_by))
+            found.setdefault(key, []).extend([] if p is None else [p])
+    return [
+        {"partitions": on, "seconds": seconds, "preempts": list(down), "preempted_by": list(up)}
+        for (seconds, down, up), on in found.items()
+    ]
+
+
 def partition_threads(nodes_data):
     """{partition: the most threads a core has on its nodes}: what a count of CPUs is in
     cores there."""
@@ -342,6 +372,13 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     partition_qos = {}
     rows, hidden = [], 0
 
+    def runs(name):
+        """of_kinds of the QoS NAME."""
+        parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=shown.index)
+        return of_kinds(parts, (cfg.get("job_rules") or {}).get(name), without)
+
+    on = {q["name"]: runs(q["name"])[0] for q in qos_list}
+
     def ranked(names):
         return sorted((n for n in names or [] if n in mine or n not in assigned), key=order.qos)
 
@@ -363,9 +400,15 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         lims = gpu_limits(q)
         gpu = {t: {"used": used.get((name, t), 0) if usage else None, "limit": lims.get(t)} for t in types}
         wall = (slurm.num(_dig(limits, "max", "wall_clock", "per", "job")) or 0) * 60 or None
-        parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=shown.index)
-        parts, walls = of_kinds(parts, (cfg.get("job_rules") or {}).get(name), without)
+        parts, walls = runs(name)
         over = "PARTITION_TIME_LIMIT" in [str(f).upper() for f in q.get("flags") or []]
+        lines = by_kind(
+            times(parts, max_time, wall, over, walls),
+            on,
+            ranked((q.get("preempt") or {}).get("list")),
+            ranked(preempted_by.get(name)),
+            without,
+        )
         rows.append(
             {
                 "name": name,
@@ -374,12 +417,12 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 "threads": max((threads.get(p, 1) for p in parts), default=1),
                 "over_partition_time": over,
                 "priority": slurm.num(q.get("priority")) or 0,
-                "preempts": ranked((q.get("preempt") or {}).get("list")),
-                "preempted_by": ranked(preempted_by.get(name)),
+                "preempts": ranked({n for line in lines for n in line["preempts"]}),
+                "preempted_by": ranked({n for line in lines for n in line["preempted_by"]}),
                 "mine": name in mine,
                 "gpu": gpu,
                 "max_wall_seconds": wall,
-                "times": times(parts, max_time, wall, over, walls),
+                "times": lines,
                 "exempt_seconds": slurm.num((q.get("preempt") or {}).get("exempt_time")) or None,
                 "grace_seconds": slurm.num(limits.get("grace_time")) or None,
                 "per_user": {
@@ -398,7 +441,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         "team_names": of_teams.names,
         "team_gpu_types": of_teams.columns,
         "teams_mine": of_teams.of(who),
-        "teams": [r for r in of_teams.by_account if not mine_only or r["team"] in of_teams.of(who)],
+        "teams": [r for r in of_teams.rows if not mine_only or r["team"] in of_teams.of(who)],
         "usage": usage,
         "hidden": hidden,
         "qos": rows,
@@ -439,8 +482,8 @@ def _table(t, model, bar):
             cells.append(plain(",".join(first["partitions"]) or dot))
         cells += [
             plain(str(r["priority"])),
-            plain(",".join(r["preempts"]) or dot),
-            plain(",".join(r["preempted_by"]) or dot),
+            plain(",".join(first["preempts"]) or dot),
+            plain(",".join(first["preempted_by"]) or dot),
         ]
         for ty in types:
             q = r["gpu"][ty]
@@ -454,6 +497,8 @@ def _table(t, model, bar):
         for time in others:
             more = [("", "")] * len(headers)
             more[headers.index("PARTITIONS")] = plain(",".join(time["partitions"]))
+            more[headers.index("PREEMPTS")] = plain(",".join(time["preempts"]) or dot)
+            more[headers.index("PREEMPTED BY")] = plain(",".join(time["preempted_by"]) or dot)
             more[headers.index("MAX WALL")] = longest(time)
             g.row(more)
     return g

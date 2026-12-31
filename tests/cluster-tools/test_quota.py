@@ -58,8 +58,8 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(self.teams.names, ["red", "blue", "proj"])
         self.assertEqual([self.teams.of(u) for u in ("ann", "bob", "cy", "op", "nobody")],
                          [["red", "proj"], ["red"], ["blue"], [], []])  # fmt: skip
-        self.assertEqual([self.teams.of_account(a) for a in ("red1", "proj", "staff", "lab")],
-                         ["red", "proj", "", ""])  # fmt: skip
+        jobs = (("red1", "ann"), ("proj", "ann"), ("staff", "bob"), ("staff", "op"), ("lab", "nobody"))
+        self.assertEqual([self.teams.of_job(*j) for j in jobs], [["red"], ["proj"], ["red"], [], []])
 
     def test_what_a_team_holds_is_its_running_jobs_of_that_tier_alone(self):
         rows = {r["team"]: r["gpu"] for r in self.teams.rows}
@@ -68,18 +68,15 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(rows["proj"]["a10"], {"used": 1, "limit": 1})
         self.assertIsNone(quota.Teams(ASSOC, QOS, None).rows[0]["gpu"]["a10"]["used"], "not read is not 0")
 
-    def test_the_jobs_of_a_teams_former_qos_count_with_its_tier(self):
-        """While the last jobs submitted on high_red end, the team's GPUs are those of both, and
-        its quota is what is left of the limit beside what they hold (13/0 was shown)."""
-        tiers = {"qos": [*QOS["qos"], {"name": "high_red", "priority": {"set": True, "number": 3},
-                 "limits": {"max": {"tres": {"total": [{"type": "gres", "name": "gpu:a10", "count": 8}]}}}}]}  # fmt: skip
-        assoc = {"associations": [{**a, "qos": [*a["qos"], "high_red"]} if a["account"].startswith("red") else a
-                                  for a in ASSOC["associations"]]}  # fmt: skip
-        jobs = {"jobs": [*JOBS["jobs"], job("op", "staff", "high_red", a10=2)]}
-        teams = quota.Teams(assoc, tiers, jobs)
-        rows = [(r["team"], r["qos"], *r["gpu"]["a10"].values()) for r in teams.rows]
-        self.assertEqual(rows, [("red", "high", 7, 10), ("blue", "high", 0, 2), ("proj", "high", 1, 1)])
-        self.assertEqual(quota.Teams(assoc, tiers, None).rows[0]["gpu"]["a10"], {"used": None, "limit": 8})
+    def test_the_qos_is_a_column_only_where_the_quotas_are_of_several(self):
+        plain = render.Theme(color=False, cols=100)
+        text = quota.show(plain, self.teams.names, self.teams.rows, self.teams.columns)
+        self.assertRegex(text, r"Teams +GPU quota in use on high\n +TEAM +A10")
+        rows = [*self.teams.rows, {**self.teams.rows[0], "qos": "top"}]
+        text = quota.show(plain, self.teams.names, rows, self.teams.columns)
+        self.assertRegex(text, r"Teams +GPU quota in use\n +TEAM +QOS +A10")
+        self.assertRegex(text, r"(?m)^  red +top +5/8 ")
+        self.assertRegex(text, r"(?m)^  total +1[01]/")
 
     def test_the_license_is_the_one_the_accounting_file_writes(self):
         self.assertEqual(
@@ -103,27 +100,15 @@ class TeamTests(unittest.TestCase):
         text = quota.show(t, self.teams.names, self.teams.rows, self.teams.columns, ["red"])
         places = [i for i, _ in enumerate(self.teams.names)]
         for i, name in zip(places, self.teams.names):
-            self.assertIn(f"{t.filled(i)} {name} ", text)
-        self.assertEqual(
-            len({t.filled(i) for i in range(len(render.TEAM_ACCENTS))}), len(render.TEAM_ACCENTS)
-        )
-        self.assertEqual((t.team(99), t.filled(99)), ("sub", "sub"), "past the last: no other team's colour")
+            self.assertIn(f"{t.team(i)}{name}\033[0m", text)
+        self.assertNotRegex(text, r"\033\[(4\d|10\d)[;m]", "nothing is drawn on a colour")
+        self.assertEqual(len({t.team(i) for i in range(len(render.TEAM_ACCENTS))}), len(render.TEAM_ACCENTS))
+        self.assertEqual(t.team(99), "sub", "past the last: no other team's colour")
         plain = quota.show(
             render.Theme(color=False, cols=100), self.teams.names, self.teams.rows, self.teams.columns
         )
-        self.assertRegex(plain, r"(?m)^  red +high +5/8 ")
-        self.assertRegex(ANSI.sub("", text), r"(?m)^▌  red +high +5/8 ")
-
-    def test_the_text_on_a_filled_cell_can_be_read(self):
-        def light(hexcode):
-            r, g, b = ((c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
-                       for c in (v / 255 for v in render.rgb(hexcode)))  # fmt: skip
-            return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-        for name, palette in render.PALETTES.items():
-            for accent in render.TEAM_ACCENTS:
-                contrast = (light(palette[accent]) + 0.05) / (light(render.INK) + 0.05)
-                self.assertGreater(contrast, 3, f"{accent} in {name}: WCAG's least for bold text")
+        self.assertRegex(plain, r"(?m)^  red +5/8 ")
+        self.assertRegex(ANSI.sub("", text), r"(?m)^▌ red +5/8 ")
 
 
 class CommandTests(unittest.TestCase):
@@ -146,8 +131,8 @@ class CommandTests(unittest.TestCase):
         model = qos.build(QOS, ASSOC, JOBS, "ann", show_all=True, cfg=self.RULES)
         self.assertEqual((model["teams_mine"], len(model["teams"])), (["red", "proj"], 3))
         text = ANSI.sub("", qos.show(render.Theme(color=False, cols=120), model))
-        self.assertRegex(text, r"(?m)^▌ red +high +5/8 ")
-        self.assertRegex(text, r"(?m)^  blue +high +0/2 ")
+        self.assertRegex(text, r"(?m)^▌ red +5/8 ")
+        self.assertRegex(text, r"(?m)^  blue +0/2 ")
         mine = qos.build(QOS, ASSOC, JOBS, "ann", mine_only=True, cfg=self.RULES)
         self.assertEqual([r["team"] for r in mine["teams"]], ["red", "proj"])
 
@@ -171,9 +156,12 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((part.limit, part.when), ("1 for the whole team, 1 in use", "full: jobs wait"))
 
     def test_an_account_below_a_team_with_a_quota_of_its_own_has_no_colour(self):
-        for name, piece in (("red", (" red ", "x")), ("red-sub", ("red-sub", "text"))):
-            theme = mock.Mock(color=True, filled=lambda place: "x")
-            self.assertEqual(quota.badge(theme, ["red"], name), piece)
+        theme = mock.Mock(color=True, team=lambda place: "x")
+        self.assertEqual(
+            quota.team_cell(theme, ["red"], "red", "red-sub"),
+            [("red", "x"), (",", "faint"), ("red-sub", "text")],
+        )
+        self.assertEqual(quota.team_cell(theme, ["red"]), [("-", "faint")])
 
 
 class MessageTests(unittest.TestCase):

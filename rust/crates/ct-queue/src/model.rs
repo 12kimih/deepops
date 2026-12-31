@@ -143,8 +143,8 @@ pub(crate) struct Job {
     pub(crate) name: String,
     pub(crate) user: String,
     pub(crate) account: String,
-    /// The team its account is of, "" for none.
-    pub(crate) team: String,
+    /// The team its account is of, or else those of its person.
+    pub(crate) teams: Vec<String>,
     /// Sorted: "a,b" and "b,a" are one set, to group and to read.
     pub(crate) partitions: Vec<String>,
     pub(crate) qos: String,
@@ -222,7 +222,7 @@ impl Job {
             ("reason_detail", self.reason_detail.as_str().into()),
             ("tasks", self.tasks.into()),
             ("task_spec", self.task_spec.as_str().into()),
-            ("team", self.team.as_str().into()),
+            ("teams", self.teams.clone().into()),
         ])
     }
 }

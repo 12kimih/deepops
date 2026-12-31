@@ -72,8 +72,8 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
             cells.push(plain(first.partitions.join(",")));
         }
         cells.push(plain(row.priority.to_string()));
-        cells.push(plain(row.preempts.join(",")));
-        cells.push(plain(row.preempted_by.join(",")));
+        cells.push(plain(first.preempts.join(",")));
+        cells.push(plain(first.preempted_by.join(",")));
         let quotas = row.gpu.iter().zip(&figures);
         cells.extend(quotas.map(|((_, quota), &wide)| quota.cell(theme, bar, wide)));
         let at = cells.len();
@@ -94,6 +94,9 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
         );
         for longest in others {
             let mut cells = vec![Vec::new(), plain(longest.partitions.join(","))];
+            cells.push(Vec::new());
+            cells.push(plain(longest.preempts.join(",")));
+            cells.push(plain(longest.preempted_by.join(",")));
             cells.resize(at, Vec::new());
             cells.push(time(longest.seconds));
             grid.row(cells);

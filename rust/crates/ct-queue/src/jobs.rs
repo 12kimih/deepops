@@ -13,6 +13,7 @@ use indexmap::IndexMap;
 
 use crate::draw::{framed, plural};
 use crate::model::{Job, Model};
+use crate::quota::team_cell;
 use crate::reasons::family_role;
 
 /// A column the list can go by.
@@ -277,7 +278,7 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
         task.map_or_else(|| job.label.clone(), |id| job.task_label(id)),
         job.name.clone(),
         job.user.clone(),
-        or_none(&job.team),
+        or_none(&job.teams.join(",")),
         format!("{} {}", if theme.ascii { ascii } else { mark }, job.state),
         or_none(&job.partition()),
         or_none(&job.qos),
@@ -442,9 +443,12 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
         mine += usize::from(own);
         let styled = shown.iter().filter_map(|&(c, _)| {
             let (cell, column) = (cells.get(c)?, columns.get(c)?);
+            if column.header == "TEAM" {
+                return Some(team_cell(names, &job.teams));
+            }
             Some(vec![(
                 cell.clone(),
-                cell_style(job, column.header, cell, own, names),
+                cell_style(job, column.header, cell, own),
             )])
         });
         grid.framed_row(styled.collect(), framed(theme, own));
@@ -456,16 +460,12 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
 }
 
 /// One tone a row from two facts: whose job it is, and whether it has started.
-fn cell_style(job: &Job, header: &str, cell: &str, own: bool, teams: &[String]) -> Style {
+fn cell_style(job: &Job, header: &str, cell: &str, own: bool) -> Style {
     let step = usize::from(!own) + usize::from(job.pending());
     let (base, dim) = (Theme::tone(step), Theme::tone(step + 1));
     let role = match header {
         _ if cell == NONE => Role::Faint,
         "ST" => state_style(&job.state).0,
-        "TEAM" => {
-            let place = teams.iter().position(|name| *name == job.team);
-            return Style::Team(place.unwrap_or(usize::MAX));
-        }
         "NAME" if own => return Style::Bold(base),
         "USER" if own => Role::Own,
         "NODE(REASON)" if job.pending() => family_role(reason_family(&job.reason)),

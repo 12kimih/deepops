@@ -136,8 +136,7 @@ def mixed_cluster():
 
 
 def team_licences(seed=0):
-    """{file: edit}: quotas of GPUs by an account's own limit on the licences its jobs hold, beside
-    the QoS some teams still have to themselves; SEED 0 as an accounting file writes them, another
+    """{file: edit}: quotas of GPUs by an account's own limit on the licences its jobs hold; SEED 0 as an accounting file writes them, another
     in every way a database can hold them."""
     r = random.Random(f"teams {seed}")
 
@@ -865,18 +864,18 @@ BREAKS = [
     ("slurm", 'cmd = (cmd[0], f"--clusters={cluster}", *cmd[1:])', 'cmd = (cmd[0], *cmd[1:], f"--clusters={cluster}")'),
     ("vocab", 'for flag in ("COMPLETING", "CONFIGURING"):', 'for flag in ("CONFIGURING",):'),
     ("vocab", '"over",\n        (\n            "*PerJob*",', '"over",\n        ('),
-    ("quota", 'r["high"] = r["priority"] > floor', 'r["high"] = r["priority"] >= floor'),
     # What makes an account a team, whose its jobs and people are, and how a team is drawn.
     ("quota", "self._top[account] = above[-1]", "self._top[account] = above[0]"),
     ("quota", "if counted and self._parent[account]:", "if counted:"),
     ("quota", "max(found, key=len), name[len(max(found, key=len))", "min(found, key=len), name[len(min(found, key=len))"),
     ("quota", "and len(name) > len(q) + 1]", "]"),
-    ("quota", 'if (a, vocab.qos_tier(q)) not in quotas} | quotas', "} | quotas"),
-    ("quota", "of |= {(self._own[q], q), (self._own[q], vocab.qos_tier(q))}", "of |= {(self._own[q], q)}"),
-    ("quota", "for q in grants[account] - grants.get(parent, set()) if parent else ():", "for q in grants[account] if parent else ():"),
+    ("quota", "if account in self._top else self.of(user)", "if account in self._top else []"),
+    ("quota", "several = len(tiers) > 1", "several = True"),
+    ("quota", "self._parent[account] = a.get", "self._parent[account] = \"\" and a.get"),
+    ("quota", "(order.qos(k[1]), order.account(k[0]))", "(order.account(k[0]), order.qos(k[1]))"),
     ("quota", 'if r["team"] in mine else ""', 'if mine else ""'),
     ("quota", "bar = bar - 1 if bar > BAR_MIN else 0", "bar = bar - 1"),
-    ("render", 'INK = "11111b"', 'INK = "11111c"'),
+    ("quota", 'names.index(name)) if name in names else "text"', 'names.index(name)) if name in names else "sub"'),
     ("sq", 'with_teams and bool(model["team_names"])', "with_teams"),
     ("gpu_live", 'g["outside"].sort(key=lambda p: (-p["bytes"], p["user"], p["process"]))', "pass"),
     ("live", '"page down": rows', '"page down": rows - 1'),

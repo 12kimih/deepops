@@ -44,6 +44,8 @@ Reading the table:
   MAX WALL is the longest --time a job on it may ask: its MaxWall, or the partition's
   MaxTime where shorter, unless the QoS holds over it (PartitionTimeLimit). Partitions
   that differ in it have a line each, those with the same figure together.
+  PREEMPTS and PREEMPTED BY too are said for each: where jobs without GPUs have
+  partitions of their own, a job takes the place of its own kind alone.
   EXEMPT is how long a job runs before it may be preempted; GRACE how long a
   preempted job has, after its signal, to stop before Slurm stops it.
   A job pending on QOSGrpGRES is waiting for its own QoS's quota, not for the cluster.",

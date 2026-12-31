@@ -44,6 +44,10 @@ pub(super) struct Asks<'a> {
 pub(super) struct Longest {
     pub(super) partitions: Vec<String>,
     pub(super) seconds: Option<i64>,
+    /// What a job there may push aside, and what may push it aside: of its own kind alone where
+    /// the jobs without GPUs have partitions of their own.
+    pub(super) preempts: Vec<String>,
+    pub(super) preempted_by: Vec<String>,
 }
 
 /// Limits by TRES, as Slurm lists them.
@@ -60,8 +64,8 @@ pub(super) struct Row {
     pub(super) threads: i64,
     over_partition_time: bool,
     pub(super) priority: i64,
-    pub(super) preempts: Vec<String>,
-    pub(super) preempted_by: Vec<String>,
+    preempts: Vec<String>,
+    preempted_by: Vec<String>,
     pub(super) mine: bool,
     /// Every GPU column some `QoS` limits, this one or not.
     pub(super) gpu: Vec<(String, Quota)>,
@@ -218,6 +222,8 @@ impl Partitions {
         let time = |(minutes, partitions)| Longest {
             partitions,
             seconds: seconds(minutes),
+            preempts: Vec::new(),
+            preempted_by: Vec::new(),
         };
         found.into_iter().map(time).collect()
     }
@@ -319,6 +325,47 @@ impl Beside<'_> {
         (walls.keys().cloned().collect(), walls)
     }
 
+    /// Whether a `QoS` runs jobs of the kind of the partition's.
+    fn beside(&self, name: &str, partition: &String) -> bool {
+        let runs = self.of_kinds(name).0;
+        let without = self.without.contains(partition);
+        let mut runs = runs.iter().map(|other| self.without.contains(other));
+        runs.len() == 0 || runs.any(|other| other == without)
+    }
+
+    /// The times with what a job preempts and what preempts it on each one's partitions, those
+    /// that differ in it apart. The whole lists where no partition is known.
+    fn by_kind(
+        &self,
+        times: Vec<Longest>,
+        preempts: &[String],
+        preempted_by: &[String],
+    ) -> Vec<Longest> {
+        type Lists = (Option<i64>, Vec<String>, Vec<String>);
+        let mut found: IndexMap<Lists, Vec<String>> = IndexMap::new();
+        for time in times {
+            if time.partitions.is_empty() {
+                let whole = (time.seconds, preempts.to_vec(), preempted_by.to_vec());
+                found.entry(whole).or_default();
+            }
+            for partition in time.partitions {
+                let here = |names: &[String]| -> Vec<String> {
+                    let beside = names.iter().filter(|name| self.beside(name, &partition));
+                    beside.cloned().collect()
+                };
+                let lists = (time.seconds, here(preempts), here(preempted_by));
+                found.entry(lists).or_default().push(partition);
+            }
+        }
+        let line = |((seconds, preempts, preempted_by), partitions)| Longest {
+            partitions,
+            seconds,
+            preempts,
+            preempted_by,
+        };
+        found.into_iter().map(line).collect()
+    }
+
     fn row(&self, qos: &Json, mine: bool, types: &[String]) -> Row {
         let name = qos.get("name").text();
         let limits = qos.get("limits");
@@ -342,6 +389,12 @@ impl Beside<'_> {
             .filter_map(|name| self.threads.get(name.as_str()));
         let description = qos.get("description").text();
         let above = self.preempted_by.get(name).into_iter().flatten().copied();
+        let below = self.ranked(names(qos.dig(&["preempt", "list"])));
+        let times = self.by_kind(times, &below, &self.ranked(above));
+        let any = |list: fn(&Longest) -> &Vec<String>| {
+            let names: BTreeSet<&str> = times.iter().flat_map(list).map(String::as_str).collect();
+            self.ranked(names.into_iter())
+        };
         Row {
             name: name.to_owned(),
             description: if description == name { "" } else { description }.to_owned(),
@@ -349,8 +402,8 @@ impl Beside<'_> {
             partitions: Some(partitions),
             over_partition_time: over,
             priority: num(qos.get("priority")).unwrap_or(0),
-            preempts: self.ranked(names(qos.dig(&["preempt", "list"]))),
-            preempted_by: self.ranked(above),
+            preempts: any(|time| &time.preempts),
+            preempted_by: any(|time| &time.preempted_by),
             mine,
             gpu: types.iter().map(quota).collect(),
             max_wall_seconds: seconds(wall),
@@ -426,8 +479,7 @@ impl Model {
             &order,
         );
         let teams_mine = teams.of_person(asks.who);
-        let shown =
-            |row: &TeamRow| row.by_account && (!asks.mine_only || teams_mine.contains(&row.team));
+        let shown = |row: &TeamRow| !asks.mine_only || teams_mine.contains(&row.team);
         teams.rows.retain(shown);
         Model {
             user: asks.who.to_owned(),
@@ -513,6 +565,8 @@ impl Longest {
         object([
             ("partitions", self.partitions.clone().into()),
             ("seconds", self.seconds.into()),
+            ("preempts", self.preempts.clone().into()),
+            ("preempted_by", self.preempted_by.clone().into()),
         ])
     }
 }

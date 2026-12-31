@@ -585,11 +585,10 @@ def build(
         users.values(), key=lambda u: (-u["gres"], -len(u["nodes"]), -u["cpu"], -u["pending"], u["user"])
     )
     user_nodes = len({h for u in user_rows for h in u["nodes"]})
-    classes = quota.classes(qos_data)
     split = _gpu_split([j for j in chosen if j["holds"]])
     of_teams = quota.Teams(assoc_data, qos_data, jobs_data)
     for j in jobs:
-        j["team"] = of_teams.of_account(j["account"])
+        j["teams"] = of_teams.of_job(j["account"], j["user"])
     for u in user_rows:
         u["nodes"] = len(u["nodes"])
         u["teams"] = of_teams.of(u["user"])
@@ -732,7 +731,7 @@ def build(
         "cluster": cluster, "gres": key, "has_gres": has_gres, "gpus": gpus,
         "gres_pinned": bool(gres), "jobs": [_public(j) for j in _placed(chosen, families)],
         "users": user_rows, "user_nodes": user_nodes, "gpu_types": gpu_types,
-        "qos_read": bool(classes), "teams": of_teams.rows, "quota_columns": of_teams.columns, "team_names": of_teams.names,
+        "qos_read": bool((qos_data or {}).get("qos")), "teams": of_teams.rows, "quota_columns": of_teams.columns, "team_names": of_teams.names,
         "why": [{"family": k[0], "code": k[1], "partition": k[2], "user": k[3], **v} for k, v in why.items()],
         "why_details": details, "pools": pool_tree,
         "nodes": [node_row(n, "") for n in nodes], "node_filter": sel,
@@ -904,7 +903,7 @@ def show_jobs(
             else (render.duration(j["limit_minutes"] * 60) if j["limit_minutes"] else dot)
         )
         cells = [
-            j["label"], j["name"], j["user"], j["team"] or dot, f"{ascii_mark if t.ascii else mark} {j['state']}",
+            j["label"], j["name"], j["user"], ",".join(j["teams"]) or dot, f"{ascii_mark if t.ascii else mark} {j['state']}",
             j["partition"] or dot, j["qos"] or dot, str(j["node_count"]),
             str(j["cpus"]) if j["cpus"] == j["cpus_most"] else f"{j['cpus']}-{j['cpus_most']}", j["gres"] or dot, where,
             (dates.minute(j["expected_start"]) if j["expected_start"] else dot) if start
@@ -962,7 +961,8 @@ def show_jobs(
             elif h == "ST":
                 style = role
             elif h == "TEAM":
-                style = t.team(model["team_names"].index(j["team"]))
+                styled.append(quota.team_cell(t, model["team_names"], *j["teams"]))
+                continue
             elif h == "NAME":
                 style = t.c[base] + t.bold if own else base
             elif h == "USER":
@@ -1031,7 +1031,7 @@ def show_users(t, model, with_teams=True):
     cols = [("USER", "l", 16, None, lambda: ("total", s))]
     if with_teams and model["qos_read"] and kinds:
         cols.append(
-            ("TEAM", "l", 0, lambda u: quota.badges(t, model["team_names"], u["teams"]), lambda: ("", s))
+            ("TEAM", "l", 0, lambda u: quota.team_cell(t, model["team_names"], *u["teams"]), lambda: ("", s))
         )
     cols += [
         (

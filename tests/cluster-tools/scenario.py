@@ -14,7 +14,7 @@ import json
 import time
 from pathlib import Path
 
-from common import FIXTURES, load
+from common import load
 
 
 def value(n):
@@ -35,7 +35,7 @@ def running(job_id, user, partition, nodes, cpu, mem_g, gres, start=None, first=
     gtype = "a10" if partition.startswith("a10") else "a30"
     detail = f"gpu:{gtype}:{gres}(IDX:{first}-{first + gres - 1})" if gres else f"gpu:{gtype}:0(IDX:N/A)"
     return {
-        "job_id": job_id, "name": f"run{job_id}", "user_name": user, "account": "acct1", "partition": partition,
+        "job_id": job_id, "name": f"run{job_id}", "user_name": user, "account": "acct3", "partition": partition,
         "qos": "high_t1", "job_state": ["RUNNING"], "state_reason": "None", "state_description": "",
         "nodes": nodes, "node_count": value(1), "cpus": value(cpu),
         "tres_req_str": f"cpu={cpu},mem={mem_g}G,node=1,gres/gpu={gres}",
@@ -71,6 +71,7 @@ def write(directory):
         job_id=90001,
         name="toobig",
         user_name="user2",
+        account="acct1",  # no team's
         state_reason="QOSMaxGRESPerJob",
         tres_req_str="cpu=8,node=1,gres/gpu=16",
         array_task_string="",
@@ -99,5 +100,20 @@ def write(directory):
     Path(directory).mkdir(parents=True, exist_ok=True)
     for name, data in (("nodes", nodes), ("partitions", parts), ("jobs", jobs)):
         (Path(directory) / f"{name}.json").write_text(json.dumps(data))
-    for name in ("qos", "assoc"):
-        (Path(directory) / f"{name}.json").write_text((FIXTURES / f"{name}.json").read_text())
+    qos, assoc = load("qos"), load("assoc")
+    # A team is an account whose own limit counts a QoS's GPUs by licences: t1's those of high_t1.
+    quotas = {
+        q["name"]: ((q["limits"].get("max") or {}).get("tres") or {}).get("total") or [] for q in qos["qos"]
+    }
+    for a in assoc["associations"]:
+        own = f"high_{a['account']}"
+        if not a["user"] and own in quotas:
+            types = [
+                (x["name"].removeprefix("gpu:"), x["count"])
+                for x in quotas[own]
+                if x["name"].startswith("gpu:")
+            ]
+            total = [{"type": "license", "name": f"{own}_{of}", "count": n} for of, n in types]
+            a["max"] = {"tres": {"total": total}}
+    for name, data in (("qos", qos), ("assoc", assoc)):
+        (Path(directory) / f"{name}.json").write_text(json.dumps(data))

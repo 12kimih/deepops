@@ -40,9 +40,6 @@ pub const TEAMS: &[[u32; 4]] = &[
     [0xf5e0dc, 0xf4dbd6, 0xf2d5cf, 0xdc8a78],
 ];
 
-/// The text on a cell filled with a team's colour.
-pub const INK: u32 = 0x11111b;
-
 /// What a key does in the live view, by the bytes a terminal sends for it.
 pub const KEYS: &[(&[u8], &str)] = &[
     (&[0x1b, 0x5b, 0x41], "up"),
