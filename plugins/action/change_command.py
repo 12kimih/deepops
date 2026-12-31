@@ -2,7 +2,7 @@
 --check instead of skipped.
 
 Under --check Ansible skips command and shell, and display_skipped_hosts hides the skip,
-so a preview reported changed=0 for changes the run then made (a BMC gateway, 2026-11).
+so a preview reported changed=0 for changes the run then made (a BMC gateway).
 change_command takes command's arguments and runs exactly as command does; under --check
 it reports the command it would run as a change, and with --diff shows it as the diff.
 It is always a change: a task that only reads uses command with changed_when: false.

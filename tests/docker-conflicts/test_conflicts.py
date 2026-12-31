@@ -1,6 +1,6 @@
 """roles/docker removes the packages Docker's install page calls conflicting, but never one
 another component installed here: podman went with every deploy of Docker on Rocky Linux
-and stayed away until podman's own playbook ran (2026-12-16)."""
+and stayed away until podman's own playbook ran."""
 
 import sys
 import unittest

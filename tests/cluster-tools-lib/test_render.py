@@ -58,7 +58,7 @@ class SizeTests(unittest.TestCase):
 
 class CountTests(unittest.TestCase):
     def test_a_round_count_in_man_and_any_other_with_commas(self):
-        """2026-12-09: one notice said 파일 5,000만 개 and 244,140개; the bot 50,000,000개."""
+        """One notice said 파일 5,000만 개 and 244,140개; the bot 50,000,000개."""
         got = [
             render.count(n) for n in (0, 9999, 10000, 250000, 244140, 50000000, 12345.6, 100000000, 150000000)
         ]
@@ -139,7 +139,7 @@ class GridTests(unittest.TestCase):
 
     def test_each_boundary_has_one_line(self):
         """usage drew the headers' rule and its first group's divider under each other; sq
-        had to ask for no headers' rule. The table keeps it now (2026-12-26)."""
+        had to ask for no headers' rule. The table keeps it now."""
         for cols in (40, 9):  # a table, and records where none fits
             with self.subTest(cols=cols):
                 g = render.Grid(render.Theme(color=False, ascii=True, cols=cols), ["NAME", "VALUE"])
@@ -199,7 +199,7 @@ class GroupTests(unittest.TestCase):
 
 
 class FitTests(unittest.TestCase):
-    """2026-12-14: no table or note runs past the terminal's width. Free-text columns
+    """No table or note runs past the terminal's width. Free-text columns
     wrap, balanced; a table too wide even so, or too tall wrapped, shows records."""
 
     LIMIT = "every allocated GPU at 5% or less for over 2 h"
@@ -279,7 +279,7 @@ class FitTests(unittest.TestCase):
         self.assertEqual(render.wrap("357287,357288", 8), ["357287,", "357288"], "a list still breaks")
 
     def test_a_link_is_never_broken(self):
-        """2026-12-15: the login banner printed its AI agents link in two lines, neither
+        """The login banner printed its AI agents link in two lines, neither
         of which opened; a link longer than the line runs past it, whole."""
         url = "https://org.example.io/cluster-docs/policy/ai-agents/"
         self.assertEqual(render.wrap(url, 30), [url])

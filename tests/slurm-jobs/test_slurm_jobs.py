@@ -1,7 +1,7 @@
 """roles/slurm/tasks/jobs.yml: what a site that holds Slurm back still gets of the role.
 
 The hold kept the job scripts, a security fix of the epilog among them, and the submit
-policy from the hosts for as long as it stood (2026-12-26), though neither needs another
+policy from the hosts for as long as it stood, though neither needs another
 Slurm. What brings them alone must never bring more: no Slurm package, no slurm.conf, no
 restart. And it must fit the slurm.conf that runs, which the settings may be ahead of."""
 

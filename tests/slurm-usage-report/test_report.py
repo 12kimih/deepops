@@ -248,7 +248,7 @@ class IdleTests(unittest.TestCase):
         self.assertEqual(state, {}, "a window after it was last seen idle")
 
     def test_the_clock_starts_at_the_last_busy_minute(self):
-        """2026-12-13: it started a window before the first hourly run that saw the job
+        """It started a window before the first hourly run that saw the job
         idle, so "6 hours" was 6 to 7. At most the reach back, never before the job's
         start, and no further than the window where a GPU's earlier data is missing."""
         window, reach = 7200, 10800
@@ -407,7 +407,7 @@ class RenderTests(unittest.TestCase):
                          "Prometheus silent: left out")  # fmt: skip
 
     def test_what_a_rule_ended_is_listed_under_a_title_true_of_jobs_and_processes(self):
-        """2026-12-05: a login node's process the I/O rule ended stood in the hour's and
+        """A login node's process the I/O rule ended stood in the hour's and
         the day's record under a title of jobs alone. The list holds both, so its one title
         (cards.TITLES) names both."""
         data = {"jobs": [], "idle": [], "total_gpus": 64, "reasons": [], "now": 0, "pending": {}}
@@ -459,7 +459,7 @@ class RenderTests(unittest.TestCase):
                                               {"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25}])  # fmt: skip
 
     def test_a_long_period_is_asked_for_day_by_day(self):
-        """2026-12-31: a month in one query ran into Prometheus' bound on a query (503), a
+        """A month in one query ran into Prometheus' bound on a query (503), a
         day before the first of a month: no monthly message would have been posted."""
         asked = []
 
@@ -517,7 +517,7 @@ class RenderTests(unittest.TestCase):
                          [("t", "high", 2.0), ("t", report.OUTSIDE_SLURM, 2.0)])  # fmt: skip
 
     def test_the_hours_of_a_renamed_qos_are_the_new_ones(self):
-        """2026-12-31: with one `high` for every team, the messages of the day, the week and the
+        """With one `high` for every team, the messages of the day, the week and the
         month kept a column for the old name and one more for those the site had dropped. The
         runs the accounting knows by the old name count under the new one too."""
 
@@ -537,7 +537,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows], [("t", "high", 3.0)])
 
     def test_a_card_recorded_without_its_type_has_the_one_it_has_now(self):
-        """2026-12-20: hosts whose gres.conf AutoDetect gave host_evidence no type recorded
+        """Hosts whose gres.conf AutoDetect gave host_evidence no type recorded
         the GPUs used outside Slurm with gpu_type="": each has its card's type now, renamed
         as any; a card the evidence does not know keeps none."""
 
@@ -748,7 +748,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(Path(f"{d}/state.json").stat().st_mode & 0o777, 0o600)
 
     def test_one_message_a_day_a_record_an_hour_and_the_days_summary_after_midnight(self):
-        """Decision 12 (2026-11-28): 24 posts a day became one message, edited hourly; each
+        """Decision 12: 24 posts a day became one message, edited hourly; each
         hour's full record is appended under it once and never touched again, the summary
         included (an edit never takes a record away)."""
         midnight = report.datetime.fromtimestamp(NOW).replace(hour=0, minute=0, second=0).timestamp()
@@ -785,7 +785,7 @@ class RunTests(unittest.TestCase):
             )
 
     def test_a_day_recorded_before_keeps_its_date_and_samples(self):
-        """A state written when the thread's lines were kept in it (before 2026-11-29) is
+        """A state written when the thread's lines were kept in it (before) is
         read as the day it was; its lines are in Slack already, left as posted."""
         with tempfile.TemporaryDirectory() as d:
             Path(f"{d}/s.json").write_text(json.dumps({"day": {
@@ -809,7 +809,7 @@ class GpuIndexTests(unittest.TestCase):
         self.assertIn("group_left (device) host_gpu:dcgm_slurm_device:info", asked[0])
 
     def test_a_gpu_measured_in_part_of_the_window_has_no_peak(self):
-        """2026-12-07: after an exporter's outage the window's last minutes stood for all of
+        """After an exporter's outage the window's last minutes stood for all of
         it, and a job loading data counted as idle for two hours."""
 
         judged = self.judged(seen=(120, 108, 107, 5), healthy=(120,) * 4, fault=(0,) * 4)

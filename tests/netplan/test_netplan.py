@@ -100,7 +100,7 @@ class Netplan(unittest.TestCase):
 
     def test_netplan_s_networkmanager_profiles_go_only_where_networkmanager_is_not(self):
         """netplan apply starts NetworkManager whenever a profile of netplan's was there
-        before it ran, and fails where it is not installed (2026-12-14)."""
+        before it ran, and fails where it is not installed."""
         (self.dir / "01-netcfg.yaml").write_text(HAND % "10.0.0.5/16")
         (self.dir / "90-NM-x.yaml").write_text("network:\n  version: 2\n")
         profiles = self.base / "nm"

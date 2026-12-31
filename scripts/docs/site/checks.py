@@ -102,7 +102,7 @@ def headings(root, page):
 
 def rule_anchors(root, data):
     """Each rule the cluster runs has its anchor as a heading of the page it names, under
-    the register's own title, so a DM's link lands on its rule (2026-12-04: seven of eleven
+    the register's own title, so a DM's link lands on its rule (seven of eleven
     anchors led nowhere); a rule it does not run may have one; and each rule's check is a
     command the cluster has."""
     out = []
@@ -126,7 +126,7 @@ def rule_anchors(root, data):
 def rules_not_run(root, data):
     """A page states the rules the cluster runs: a rule's block that says nothing (a
     rule it does not run, and has nothing to say of) is refused, as a heading over an
-    empty section was (2026-12-10). The notices are left alone: they tell of their day."""
+    empty section was. The notices are left alone: they tell of their day."""
     out = []
     for path in pages(root, news=False):
         text = path.read_text()
@@ -364,7 +364,7 @@ def features_off(root, data):
     """No page names what the cluster does not run (site.json services: the people's Slack,
     the bot and its command, the shared space's data and collaboration folders, job
     notices): the generated blocks say it as it is (blocks.off), and the prose may not
-    either (2026-12-15: a cluster without them had pages of shared data and DMs). The
+    either (a cluster without them had pages of shared data and DMs). The
     notices are left alone: they tell of their day."""
     svc = data.get("services") or {}
     words = {feature: list(found) for feature, found in OFF_WORDS.items() if not svc.get(feature)}
@@ -776,7 +776,7 @@ def site_settings(root, data):
 def site_title(root, data):
     """The site is called by the cluster's names (data names.guide, cluster_tools.site.names):
     its site_name, which the tab, the header, llms.txt and the agent rules show, and its
-    front page's title. Each site had a name of its own (2026-12-14)."""
+    front page's title. Each site had a name of its own."""
     guide = (data.get("names") or {}).get("guide")
     name = urls.project(root).get("site_name")
     out = [f"zensical.toml: site_name {name!r} is not {guide!r}, the cluster's guide (cluster_info.title)"

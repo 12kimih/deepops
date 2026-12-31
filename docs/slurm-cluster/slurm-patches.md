@@ -91,7 +91,7 @@ preempt with a grace time:
 slurm_patches: [nodedefaults, preemptgrace]
 ```
 
-On a full cluster with a grace time of 40 seconds and `KillWait` 10 (26.11.1, 2026-12-30), four jobs of
+On a full cluster with a grace time of 40 seconds and `KillWait` 10 (26.11.1), four jobs of
 one GPU preempted six without it.
 
 ## Turning nodedefaults on

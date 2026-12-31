@@ -2,7 +2,7 @@
 each suite (python -m unittest) and runs every class in it, but a file run on its own,
 `python tests/x/test_y.py`, stops at unittest.main(): a class written below it never
 runs there and its file still says OK (a new class appended to tests/nhc/test_conf.py
-passed that way against the old code, 2026-11-23)."""
+passed that way against the old code)."""
 
 import ast
 import sys

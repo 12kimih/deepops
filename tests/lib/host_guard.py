@@ -5,7 +5,7 @@ cannot be executed at that moment (a shell then goes on to the next PATH entry: 
 any error, "Text file busy" included), the host's own command runs instead, as the
 person running the check, who may hold the Docker socket (root's equal) or a Slurm
 operator's rights. Every container of a live controller was once force-removed while
-checks ran, and nothing recorded by whom (2026-12).
+checks ran, and nothing recorded by whom.
 
     environment()   what scripts/check.sh exports for every step and strict_unittest.py
                     sets for a test run alone: a directory in front of PATH where each

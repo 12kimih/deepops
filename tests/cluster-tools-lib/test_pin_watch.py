@@ -1,5 +1,5 @@
 """cluster_tools.pin_watch: a pinned download compared with what its URL serves now
-(2026-12-09: the installed agent rules were pinned behind the published ones, and named a
+(the installed agent rules were pinned behind the published ones, and named a
 command removed days before; nothing said so)."""
 
 import contextlib

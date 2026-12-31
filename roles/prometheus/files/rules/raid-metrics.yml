@@ -122,7 +122,7 @@ groups:
           dashboard: "d/storage-io?"
       # Without a CacheVault (or BBU) the controller writes every block through to the
       # drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS
-      # server on it stalls its clients (2026-12-03). The site declares what the
+      # server on it stalls its clients. The site declares what the
       # controller has (raid_cache_protection, roles/raid_defaults; the collector says it
       # as raid_cache_protection_declared), and what is measured is told only when it
       # differs: a controller declared to have none, for good, alerts no one for it. A

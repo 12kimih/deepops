@@ -1,7 +1,7 @@
 """roles/cluster_sudoers: the rest of the role runs with local groups alone, and the
 passwordless rule. While cluster_sudoers_netgroup was empty the role ended at its netgroup
 rule, so a site whose administrators come from a local group never heard of the drop-ins
-nothing owns: two personal grants written by hand went unreported (2026-12). An
+nothing owns: two personal grants written by hand went unreported. An
 unattended deploy's login is now declared (cluster_sudoers_nopasswd_logins), only among the
 administrators, in a file of the role's own that a prune leaves."""
 
@@ -47,7 +47,7 @@ class Passwordless(unittest.TestCase):
         self.assertNotIn(".", own)
 
     def test_the_rule_that_asks_comes_before_every_grant_that_does_not(self):
-        """2026-12-28: a new host's run came in by a grant named 90-bootstrap; the
+        """A new host's run came in by a grant named 90-bootstrap; the
         netgroup's rule, read after it, asked for a password, and the next task had none."""
         rule = load("roles/cluster_sudoers/defaults/main.yml")["cluster_sudoers_file"]
         for login in ("alice", "Bob", "user", "0day", "first.last", "_svc"):

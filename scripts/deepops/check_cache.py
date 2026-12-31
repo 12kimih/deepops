@@ -139,7 +139,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FORMAT = 7
 # Each format's packs are in a directory of their own: another version of this file, in some
 # other worktree, neither reads them whole to be told that it cannot, nor, as those before
-# did, removes them with its own once there are many (2026-12-26: a check of the same commit
+# did, removes them with its own once there are many (a check of the same commit
 # ten minutes later found no pass of the first).
 VERSION = f"v{FORMAT}"
 # The steps never cached, by a regular expression on the name, with the reason.

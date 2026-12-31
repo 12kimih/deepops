@@ -1,6 +1,6 @@
 """Every role a play applies whole that changes a host has a registry entry, and every
 play that applies one records what it deployed at its true end (docs/deepops/
-component-state.md, What a deploy records). 2026-11-27: the epilog fix in roles/slurm was
+component-state.md, What a deploy records). The epilog fix in roles/slurm was
 never listed, because only components recorded a digest."""
 
 import json
@@ -175,7 +175,7 @@ class Sources(unittest.TestCase):
 
     def test_a_node_image_records_what_its_nodes_would(self):
         """The image is no host of the inventory: it recorded no digest at all, and a node
-        that rebooted said it was never deployed (2026-12-23)."""
+        that rebooted said it was never deployed."""
         data = {
             "n1": {"slurm": "a", "bmc": "1", "gpu": "g"},
             "n2": {"slurm": "a", "bmc": "2"},
@@ -226,7 +226,7 @@ class Sources(unittest.TestCase):
                     self.assertEqual(sorted(f for f in package if f.rpartition("/")[2] not in parts), [])
 
     def test_files_a_role_installs_from_outside_itself_count(self):
-        """2026-12-22: a changed dashboard put no component behind, so no deploy brought it."""
+        """A changed dashboard put no component behind, so no deploy brought it."""
         installs = {
             rel: set(cs.REPO_DIRECTORY.findall(self.tree.text(rel)))
             for rel in self.tree.files("roles")
@@ -249,7 +249,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(sorted(n for n in cs.recorded(self.tree) if n not in playbooks), [])
 
     def test_its_playbook_leaves_no_host_out(self):
-        """2026-12-24: stale_files named its report, whose play for the Slurm hosts applied
+        """stale_files named its report, whose play for the Slurm hosts applied
         another role and recorded nothing, so after every deploy they stood behind."""
         import component_playbooks
 
@@ -311,7 +311,7 @@ class Sources(unittest.TestCase):
     }
 
     def test_no_play_after_the_record_fails_unseen(self):
-        """2026-12-26: cluster-bot.yml recorded the bot, then its last play proved that it
+        """cluster-bot.yml recorded the bot, then its last play proved that it
         reached no host; the next deploy found nothing behind."""
         unseen = set()
         for rel, plays in self.files().items():
@@ -324,7 +324,7 @@ class Sources(unittest.TestCase):
 
 
 class PlayRoles(unittest.TestCase):
-    """2026-12-23: slurm.yml, whose role uses a part of host_baseline, recorded all of it as
+    """slurm.yml, whose role uses a part of host_baseline, recorded all of it as
     deployed, and the fix waiting for host_baseline.yml was never brought."""
 
     def test_a_role_included_in_part_is_not_the_plays(self):

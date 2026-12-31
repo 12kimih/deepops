@@ -11,7 +11,7 @@
 # A certificate renewed by a program lives for less than those stages reach: Let's
 # Encrypt's for an address is 160 hours long, so it was within its 7d stage from its first
 # day to its last, a critical alert that never ended and said nothing the day the renewal
-# stopped (2026-12-26). One counts once under a quarter of its life is left: nginx's ACME
+# stopped. One counts once under a quarter of its life is left: nginx's ACME
 # module renews at half of one of ten days or less, at two thirds of a longer one
 # (nginx-acme src/state/certificate.rs), so a quarter left is a renewal missed. Of a
 # certificate of four months or more the stages begin where they did.

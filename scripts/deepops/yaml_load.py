@@ -8,7 +8,7 @@
 
 PyYAML's own parser is pure Python, and parsing the repository's YAML was most of the
 time of the tools and tests that read it (scripts/docs/site_facts.py: 6 s, then 1.5 s).
-libyaml gives the same documents (every tracked YAML file compared, 2026-11-28) several
+libyaml gives the same documents (every tracked YAML file compared) several
 times faster; without it (a PyYAML built without libyaml) this is yaml.safe_load.
 """
 

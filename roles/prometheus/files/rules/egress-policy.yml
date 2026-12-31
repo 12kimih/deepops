@@ -91,7 +91,7 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A try the policy stopped: the resolver sends a tunnel service's name to an address
       # the table rejects and counts per uid (egress_policy_sinkhole). The program dies at
-      # once, so the processes above never show it (2026-12-13: a script had tried every
+      # once, so the processes above never show it (a script had tried every
       # minute for ten days). One that stays up is the alert above's alone: one fact, told once.
       - alert: EgressTunnelTried
         expr: |

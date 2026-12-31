@@ -79,7 +79,7 @@ class Probe(unittest.TestCase):
 class TheServerIsFound(unittest.TestCase):
     """The address had an empty default and the template wrote an empty file for it: a
     cluster whose config lacked the line had every client installed and forwarding
-    nothing (2026-12-16)."""
+    nothing."""
 
     def test_the_default_is_where_the_log_server_runs(self):
         default = load("roles/rsyslog_client/defaults/main.yml")["rsyslog_client_tcp_host"]

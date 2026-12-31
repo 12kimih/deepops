@@ -1,6 +1,6 @@
 """roles/cluster_tools_lib ships the roster module (plugins/filter/people.py) in the bot's
 program with every in-tree module it imports, and the set runs there as it is: the
-bot's own environment, no Ansible. 2026-11-26: people.py came to import days.py, the role
+bot's own environment, no Ansible. people.py came to import days.py, the role
 shipped people.py alone, and the bot failed to start on every restart."""
 
 import ast

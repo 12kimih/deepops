@@ -84,7 +84,7 @@ class Unhold(unittest.TestCase):
 class Clients(unittest.TestCase):
     def test_the_roles_call_kubectl_by_its_path(self):
         """Kubespray puts kubectl in /usr/local/bin, which sudo's secure_path leaves out on
-        Rocky Linux: a root task that names it alone finds no such command (2026-12-26)."""
+        Rocky Linux: a root task that names it alone finds no such command."""
         by_name = re.compile(r"(?:argv: \[|cmd: |[|&]\s*)(?:kubectl|helm)\b")
         found = [
             f"{path.relative_to(ROOT)}:{n}"

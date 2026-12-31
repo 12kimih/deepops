@@ -48,7 +48,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(gpu["a10"]["limit"], 14)
 
     def test_each_accounts_job_caps_inherited_as_slurm_applies_them(self):
-        """2026-12-14: an account allowed one running job a person, and nothing showed it
+        """An account allowed one running job a person, and nothing showed it
         but a pending reason. MaxJobs and MaxSubmitJobs are the user's association's, else
         the nearest account's above it."""
 
@@ -394,7 +394,7 @@ class TieredTests(unittest.TestCase):
 
 
 class OwnUseTests(unittest.TestCase):
-    """2026-12-31: under `high` stood the GPUs of every team together, without a limit, and
+    """Under `high` stood the GPUs of every team together, without a limit, and
     nothing of the CPUs one held of the 256 one may; and then under `low`, which has no quota of
     a team, the GPUs of one's team, as if they were one's own."""
 

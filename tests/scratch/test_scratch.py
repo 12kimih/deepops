@@ -1,6 +1,6 @@
 """scripts/deepops/scratch.sh: the one throwaway directory of the repository's own
 scripts. A run's directory goes with the run, and a run that was killed outright has its
-directory removed by the next run, never a live run's (2026-12-06: thousands of mktemp
+directory removed by the next run, never a live run's (thousands of mktemp
 directories and worktree copies of killed runs had stayed in /tmp)."""
 
 import os
@@ -51,7 +51,7 @@ class Scratch(unittest.TestCase):
 
     def test_only_the_worktrees_of_runs_that_ended_are_removed(self):
         """Two Slurm jobs on one host may have a /tmp each: one job's check removed the
-        entry of the other's tree, which it could not see (2026-12-26). A job killed
+        entry of the other's tree, which it could not see. A job killed
         outright still leaves its entry to the next run."""
         base = self.root.parent
         repo = base / "repo"
@@ -111,7 +111,7 @@ class Scratch(unittest.TestCase):
 
     def test_the_bytecode_python_mirrored_for_a_run_goes_with_it(self):
         """PYTHONPYCACHEPREFIX mirrors a run's paths outside it: 199,000 files of runs long
-        gone filled an account's file limit (2026-12-13)."""
+        gone filled an account's file limit."""
         prefix = self.root.parent / "pycache"
         self.env["PYTHONPYCACHEPREFIX"] = str(prefix)
         proc, path = self.start()
@@ -452,7 +452,7 @@ class Name(unittest.TestCase):
             return Path(done.stdout.strip()).relative_to(root)
 
     def test_the_default_root_does_not_read_as_made_by_deepops(self):
-        """2026-12-06: under /tmp/deepops-<uid> every test file was "named deepops", and
+        """Under /tmp/deepops-<uid> every test file was "named deepops", and
         the removals that tell deepops' files from a site's took the site's too."""
         sys.path.insert(0, str(ROOT / "plugins" / "module_utils"))
         import deepops_marks
@@ -462,7 +462,7 @@ class Name(unittest.TestCase):
         self.assertFalse(deepops_marks.named_deepops(root + "/check-abcdef/tmp/tmpabcd1234/site.allow"))
 
     def test_the_names_are_plain_characters_only(self):
-        """2026-12-06: a run directory "check.XXXXXX" put a dot in every temporary path,
+        """A run directory "check.XXXXXX" put a dot in every temporary path,
         and a playbook that takes a mount of [A-Za-z0-9_/-] refused its test's fixture."""
         self.assertRegex(self.default_root(), f"^{self.PLAIN.pattern}$")
         for name in ("check", "hook", "config-hook", "push"):

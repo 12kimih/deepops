@@ -6,11 +6,11 @@ A unit deepops writes names the slice, or says why it stays outside: the host's 
 (its firewall, mounts, GPUs at boot), which the budget must not hold back, and the units
 that set the budget. A cap of a service's own throttled its normal work and protected
 nothing the budget does not: the node exporter at --cpus=0.5 was throttled in 58% of its
-CPU periods on the head node and 51% on a login node (2026-12-15, cpu.stat nr_throttled
+CPU periods on the head node and 51% on a login node (cpu.stat nr_throttled
 over nr_periods), its scrapes held back with no runaway anywhere.
 
 Nice= is refused too. Under cgroup v2 with the cpu controller on (every host here:
-system.slice's cgroup.subtree_control lists cpu, 2026-12-15) each unit is a group of its
+system.slice's cgroup.subtree_control lists cpu) each unit is a group of its
 own and "the available CPU time is split up among all units within one slice relative to
 their CPU time weight" (systemd.resource-control(5), CPUWeight=); a nice value orders
 only the processes inside one unit, so Nice=10 on a lone service held nothing back from
@@ -19,7 +19,7 @@ AllowedCPUs.
 
 MemoryHigh= stays where it has a purpose of its own that the budget does not serve: a walk
 of every file is charged the kernel's cache of the inodes it looked up (107 GiB on a home
-server, 2026-11), which it bounds so the cache NFS serves from is not crowded out."""
+server), which it bounds so the cache NFS serves from is not crowded out."""
 
 import re
 import sys

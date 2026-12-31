@@ -60,7 +60,7 @@
   when: ansible_check_mode and not (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
 
 # Written where it goes, not in Ansible's temporary directory first (/tmp, ansible.cfg): that is
-# memory on Ubuntu 26.04, half of the host's, and the HPC SDK's 14 GB did not fit there (2026-12-28).
+# memory on Ubuntu 26.04, half of the host's, and the HPC SDK's 14 GB did not fit there.
 - name: Fetch {{ verified_download_url | basename }}
   when: not ansible_check_mode or (verified_download_dir.stat.exists and verified_download_owner_id.rc == 0)
   ansible.builtin.get_url:
@@ -82,7 +82,7 @@
     verified_download_here: "{{ not ansible_check_mode or (verified_download_fetch is not skipped and verified_download_fetch is not changed) }}"
 
 # tar runs the format's own program, which a bare host may not have: Ubuntu's cloud image
-# has no bzip2 (2026-12-26). gzip is in every platform's base system.
+# has no bzip2. gzip is in every platform's base system.
 - name: Install bzip2 for an archive packed with it
   repo_package:
     name: bzip2

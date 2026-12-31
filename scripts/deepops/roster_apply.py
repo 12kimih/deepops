@@ -3,7 +3,7 @@ its apply command): committed and pushed, brought into this checkout, deployed, 
 the hosts, and a new person's first password made.
 
 These were eight commands typed in turn, and one left out made half an account: folders and
-a directory entry, no Slurm (2026-12-24). Each step is the tool that does it already
+a directory entry, no Slurm. Each step is the tool that does it already
 (sync.py, deploy.py, playbooks/utilities/people-check.yml, directory-password), and each may
 run again: a chain that stopped is finished by `people.py apply LOGIN`.
 

@@ -169,7 +169,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(io_report.heavy(rep, 900), [], "held half an hour, an hour ago: nobody now")
 
     def test_a_login_scanning_small_files_is_a_person_like_any_other(self):
-        """2026-12-01: a login's du and rm -rf on /home took most of the disk's I/Os at
+        """A login's du and rm -rf on /home took most of the disk's I/Os at
         5 MB/s; the disk time counts its I/Os, and the share names it."""
         heavy = io_report.heavy(io_report.collect(Prom(), MOUNTS, 15, WINDOW), 900)
         self.assertEqual([p["user"] for p in heavy], ["alice", "carol"])
@@ -204,7 +204,7 @@ class Collect(unittest.TestCase):
         alice = io_report.collect(Prom(), MOUNTS, 15, WINDOW)["people"][0]
         # 71 % over five jobs of 14 % each: under 40 % once three are gone
         self.assertEqual([j["job"] for j in io_report.targets(alice, 0.4)], ["101", "102", "103"])
-        # 2026-12-06: a job cancelled or ended is no part of what is left, though the
+        # A job cancelled or ended is no part of what is left, though the
         # mean still holds its I/O; counted in, a third job was named for a share the
         # person no longer had.
         self.assertEqual([j["job"] for j in io_report.targets(alice, 0.4, gone={"101"})], ["102", "103"])
@@ -214,7 +214,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(io_report.targets(big, 0.5)[0]["hosts"], ["n1"])
 
     def test_a_job_that_hardly_touches_the_mount_is_not_cancelled(self):
-        """2026-12-04: a person at the share by their logins on the server (27 %) also ran
+        """A person at the share by their logins on the server (27 %) also ran
         jobs that hardly wrote there; cancelling those would take nothing off the disk."""
         person = {"share": 0.30, "seconds": 0.30,
                   "jobs": [("n1", "7", 0.01), ("n2", "8", 0.02)], "logins": [("srv", 0.27)]}  # fmt: skip
@@ -365,7 +365,7 @@ class Run(unittest.TestCase):
         return posted, error, json.loads(saved.read_text()) if saved.exists() else None
 
     def test_the_people_past_the_share_are_recorded_and_sent_nothing(self):
-        """Decision 12 (2026-11-28): they and their shares go in the status channel's
+        """Decision 12: they and their shares go in the status channel's
         hourly line (io.json "recent"), nothing in the admin channel; no
         DM before a cancel, and none here, where the cancel is off."""
         with tempfile.TemporaryDirectory() as d:
@@ -509,7 +509,7 @@ class IoCancel(unittest.TestCase):
             self.assertEqual(saved["holders"], {})
 
     def test_time_held_adds_up_over_breaks(self):
-        """2026-12-03: the stalls came and went, and a clock that began again after a
+        """The stalls came and went, and a clock that began again after a
         15-minute lull never reached two hours in a seven-hour afternoon."""
         with tempfile.TemporaryDirectory() as d:
             self.run_io(self.held(30), d, NOW)
@@ -558,13 +558,13 @@ class IoCancel(unittest.TestCase):
             self.run_io(self.held(30), d, NOW)
             self.run_io(self.held(60), d, NOW + 1800)
             posted, calls, _ = self.run_io(self.held(65), d, NOW + 2100)
-            # 2026-12-06: the three jobs gone took the person under the share; the mean
+            # The three jobs gone took the person under the share; the mean
             # of the last minutes still shows their I/O, and the two left were named for
             # a cancel five minutes after the DM that said what remained.
             self.assertEqual((posted, calls), ([], []), "what is left is under the share: nothing named")
 
     def test_a_job_that_ended_by_itself_is_no_target_and_no_cancel_is_said_of_it(self):
-        """2026-12-06: the 15-minute mean holds a job's I/O after it ended. scancel of
+        """The 15-minute mean holds a job's I/O after it ended. scancel of
         one Slurm still remembers succeeds, so the rule said it had cancelled a job that
         had gone by itself; of one Slurm forgot it fails, every run until the mean lets go."""
         with tempfile.TemporaryDirectory() as d:
@@ -575,7 +575,7 @@ class IoCancel(unittest.TestCase):
             self.assertNotIn("`101`", posted[0][1].split("취소:", 1)[1])
 
     def test_a_cancel_on_report_only_is_worked_out_and_cancels_nothing(self):
-        """2026-12-06: a new cancel is watched on the site's own load before it acts.
+        """A new cancel is watched on the site's own load before it acts.
         With the jobs' cancel on report only nothing is cancelled at its time, so the
         person gets no DM (none comes before a cancel), the
         administrators get the day's list once, and no job is in the public record of
@@ -650,7 +650,7 @@ class IoCancel(unittest.TestCase):
             self.assertEqual(calls, [])
 
     def test_rules_prometheus_does_not_have_tell_and_cancel_nobody(self):
-        """2026-12-06: the tools package reached the server by another playbook while
+        """The tools package reached the server by another playbook while
         Prometheus kept its older rules, which record nobody as holding a disk: the rule
         was silently off. Without the share Prometheus judges by, the run fails saying so,
         before anyone is cancelled by half a rule."""
@@ -660,7 +660,7 @@ class IoCancel(unittest.TestCase):
             self.assertEqual((posted, calls), ([], []))
 
     def test_the_share_is_the_one_prometheus_judges_by(self):
-        """2026-12-09: a copy of the share in this tool's config, deployed minutes after
+        """A copy of the share in this tool's config, deployed minutes after
         Prometheus' (30 % there, 33 % here), failed every run between the two playbooks.
         The tool reads the share Prometheus publishes: the cancel's DM says it, whatever
         the config held."""

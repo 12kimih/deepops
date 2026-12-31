@@ -94,7 +94,7 @@ stale_files_host_rules:
   # DCGM 3 (the datacenter-gpu-manager package) installed its bindings and samples
   # under /usr/local/dcgm; DCGM 4 (datacenter-gpu-manager-4-*) uses none of it, and a
   # removal that was not a purge, or a hand install, left the tree behind (a node with
-  # only DCGM 4 kept one, 2026-11-22). While the old package is installed the tree is
+  # only DCGM 4 kept one). While the old package is installed the tree is
   # its own and stays.
   - name: DCGM 3's tree
     type: glob
@@ -168,7 +168,7 @@ stale_files_host_rules:
     type: prompt_copies
     dirs: [/etc]
   # An enable link left by a removal: the target keeps wanting a unit no file is there for
-  # (a portal's unit after its removal, 2026-12-13), shown not-found at every boot.
+  # (a portal's unit after its removal), shown not-found at every boot.
   - name: enable links of units that are gone
     type: unit_links
     dirs: [/etc/systemd/system]

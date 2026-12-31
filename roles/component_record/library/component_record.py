@@ -287,8 +287,8 @@ def _release(owners, name, keep, components):
     claim (KIND:ID, as cluster_command:<path> or package_repo:<name>) marks the files it
     wrote deepops' own; it needs none of them itself. So once no component and no role
     needs any file of a writer NAME let go of, all the writer's files go with it: a
-    removed role left its commands behind (2026-12-12) and its package repositories
-    (2026-12-13)."""
+    removed role left its commands behind and its package repositories.
+    """
     writers = set()
     for item, names in owners.items():
         if item not in keep and name in names:

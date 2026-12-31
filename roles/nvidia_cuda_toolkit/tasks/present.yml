@@ -59,8 +59,8 @@
 # The modules follow nvidia_driver_branch: which toolkits are newer than the driver, and
 # which get NVIDIA's forward compatibility libraries. Where roles/nvidia_driver does not
 # install the driver (its component not present here), that branch must be the one the
-# host runs: on 2026-12-14 a server running a hand-installed R595 got modules written for
-# the default R620, and programs built with CUDA 13.5 failed there without a word of why.
+# host runs: on a server running a hand-installed R595, modules written for the default
+# R620 let programs built with CUDA 13.5 fail without a word of why.
 # Where the role installs it, a running driver older than its branch waits for a reboot.
 - name: Read the GPU driver this host runs
   ansible.builtin.command: cat {{ cuda_driver_version_file }}

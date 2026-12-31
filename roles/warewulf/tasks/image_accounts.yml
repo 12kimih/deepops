@@ -4,7 +4,7 @@
 # nothing mounted in it. The nodes get the server's numbers for every name it has (the
 # syncuser overlay, warewulf_accounts_from_server): an image that kept its own would have
 # files that belong to no one, or to another name (unbound could not write its trust
-# anchor, 2026-12-13). `wwctl image syncuser --write` gives the image the server's numbers
+# anchor). `wwctl image syncuser --write` gives the image the server's numbers
 # and renumbers its files' owners (Images, Syncuser).
 # It refuses a name only the image has on a number the server gives another (the base
 # image's cockpit-wsinstance on the hub's unbound group): that name moves first, in the

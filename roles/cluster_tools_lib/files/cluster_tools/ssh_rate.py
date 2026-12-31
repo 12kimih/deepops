@@ -8,7 +8,7 @@ decision on a new login (roles/ssh_rate, docs/deepops/ssh-rate.md).
 
 Run by pam_exec through ssh-rate-gate, which turns only exit 77 into a refusal and
 every other end (an error, a timeout, a missing interpreter) into an allowed login: a
-fault here never locks anyone out (pam_slurm_adopt did, 2026-11-20).
+fault here never locks anyone out (pam_slurm_adopt did).
 
 One file per person under state_dir (root's, a tmpfs), locked while read and written:
 the times of their new sessions within the window and, while blocked, of their refused

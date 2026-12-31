@@ -326,7 +326,7 @@ tests:
 
   # The directory's dumps off the host keep the same series under ldap_backup_
   # (cluster_tools.ldap_backup), which no rule read: a destination that took nothing any
-  # more was told to nobody (2026-12-26).
+  # more was told to nobody.
   - name: the directory's backup pages as the Slurm controller's does, failed or stopped
     interval: 1h
     input_series:
@@ -936,7 +936,7 @@ tests:
   - name: a fix that only limited runs since reached warns on the hosts it missed, after 3 days
     interval: 1h
     input_series:
-      # 2026-11-26: a role fix landed; since then only n3 had a whole run of it. All three
+      # A role fix landed; since then only n3 had a whole run of it. All three
       # report the same version, so only the source digest tells n1 and n2 apart.
       - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="nvidia_power_limit", source="aaaa"}'
         values: '1x80'
@@ -1032,7 +1032,7 @@ tests:
     interval: 1h
     input_series:
       # n1 reports its record (chrony) but none of rsyslog_server: never deployed whole
-      # since records began, so ComponentNotDeployed cannot compare it (2026-12-02).
+      # since records began, so ComponentNotDeployed cannot compare it.
       - series: 'os_updates_component_source_info{host="n1", instance="n1:9100", component="chrony", source="cccc"}'
         values: '1x80'
       - series: 'deepops_component_expected_state_info{host="m", instance="m:9100", for_host="n1", component="rsyslog_server", state="present"}'
@@ -1251,8 +1251,8 @@ tests:
               evidence: "Stage expired. Not after: 1970-02-10 00:00."
 
   # Let's Encrypt's certificate for an address: 160 hours. nginx renews it at half of them,
-  # so its day-count stages alone held the critical alert from its first day to its last
-  # (2026-12-26). Said only once the renewal is overdue: a quarter of its life left.
+  # so its day-count stages alone held the critical alert from its first day to its last.
+  # Said only once the renewal is overdue: a quarter of its life left.
   - name: a certificate of six days is no deadline until its renewal is overdue
     interval: 1h
     input_series:
@@ -1526,7 +1526,7 @@ tests:
               dashboard: "d/storage-io?"
 
   - name: an entry unused past the stale time is told to the administrators, a used one never
-    # 2026-12-17: the shared data is kept (shared_space_data_cleanup off); what goes
+    # The shared data is kept (shared_space_data_cleanup off); what goes
     # unused is the administrators' to decide on.
     interval: 1h
     input_series:
@@ -2140,7 +2140,7 @@ tests:
               dashboard: "d/storage-person?var-user=olda&"
 
   - name: no patrol read or consistency check completed within the declared days
-    # No spare drive (2026-12-06): what neither finds is met during a rebuild. The
+    # No spare drive: what neither finds is met during a rebuild. The
     # controller keeps no date of its last run, so the collector's own note of when its
     # count last rose is compared with the declared period.
     interval: 1h

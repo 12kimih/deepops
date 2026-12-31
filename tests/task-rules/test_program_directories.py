@@ -1,6 +1,6 @@
 """A role that puts a program of its own in /usr/local/libexec makes that directory: Ubuntu has
 none until something does, and copy makes no parent. Four roles did not, and stopped on a
-host where no other role had run before them (a fresh Ubuntu 24.04, 2026-12-28)."""
+host where no other role had run before them (a fresh Ubuntu 24.04)."""
 
 import re
 import sys

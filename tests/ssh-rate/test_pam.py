@@ -4,7 +4,7 @@ cluster_tools.ssh_rate, on each Ubuntu deepops deploys to. Opt in with
 DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads Ubuntu's openssh-server); the decision itself is tests/cluster-tools-lib/
 test_ssh_rate.py.
 
-Proven here, as before the first deploy (2026-11-28): below the level a login goes in,
+Proven here, as before the first deploy: below the level a login goes in,
 past it one is refused; a key login sees "Connection closed", a password login the
 message; an exempt account and another PAM service (su) are never refused; the channels
 of a ControlMaster connection count once; a broken config, a hung decision and a
@@ -59,7 +59,7 @@ CMD ["/bin/sh", "-c", "mkdir -p /run/sshd && exec /usr/sbin/sshd -D -e"]
 
 def config():
     """The configuration roles/ssh_rate writes, with SET over it. A copy of its own fell behind
-    the role: the decision could not run by it, and every login went in (2026-12-28)."""
+    the role: the decision could not run by it, and every login went in."""
     v = {**role_variables("ssh_rate"), "cluster_info": {}}
     return {
         name: SET[name] if name in SET else ansible_yaml.render(value, v)

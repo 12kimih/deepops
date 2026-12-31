@@ -293,12 +293,11 @@ to what it is) by that name. Then it lists what becomes of each message a rule m
 recognized, and where what it said survives), decided before anything is tried and the
 same in both runs. A message the bot keeps (a key: each day's GPU and disk report, a day
 log, the ban list) is never a rule's: each dated report is a message of its own, kept,
-and only the pin moves to today's. What the owner ordered cleared is a table of its own
+and only the pin moves to today's. What the administrators approved clearing is a table of its own
 (`CLEARANCES`: the channel, what, how it is recognized, the last day it covers and the
-owner's word with its date): nothing dated after that day goes, whatever it looks like
-(the hourly GPU posts through 2026-11-28; the disk reports of the old look through
-2026-11-26; the weekly summary's first look, in English, of 2026-11-23). In the alert channel's threads, a copy that only repeated the notice before
-it goes as well (`REPEATED`, `cluster_tools.alert_notices.repeats`); a change and the
+approval's date): nothing dated after that day goes, whatever it looks like. A clearance
+that has run on every cluster is taken out of the table again. In the alert channel's
+threads, a copy that only repeated the notice before it goes as well (`REPEATED`, `cluster_tools.alert_notices.repeats`); a change and the
 first notice's record stay. Slack's
 `chat.delete` acts on the token's bot's own messages alone, so only the bot's go, its
 replies after them; someone else's reply stays. An integration's message (the app's old
@@ -321,7 +320,7 @@ of the channel (Slack posts at no earlier time):
 
 `--day` names the delete log's day (repeatable); `--ts` the messages by the ts they had,
 every one of the day's when none. Refused and said: a copy logged before copies carried
-their origin (2026-12-01), a copy that is not whole (a mention the copy turned into
+their origin, a copy that is not whole (a mention the copy turned into
 text), a kept message whose feature keeps its key again, a reply whose message is
 neither restored nor there. Each restore is logged in the delete log with the ts it had
 and has now, and a message is never restored twice. A day's disk report deleted before

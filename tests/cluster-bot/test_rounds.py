@@ -179,7 +179,7 @@ class Rounds(unittest.TestCase):
         return sorted(k for k in found if k[0] == rounds.REFUSED)
 
     def test_a_host_that_keeps_the_bot_out_is_told_by_name_and_fails_no_round(self):
-        """2026-12-26: one login node refused the bot's key, and what the administrators got
+        """One login node refused the bot's key, and what the administrators got
         was a failed unit on another host, and the bot's own words in the ban list."""
         self.hosts["node1"].down = requests.Failed("the bot's key is not accepted", "run the playbook")
         code, err = self.run_round("bans", FakeChannel())
@@ -305,7 +305,7 @@ class Rounds(unittest.TestCase):
 
     def test_a_round_that_runs_here_no_more_is_forgotten(self):
         """Its last success stayed in the textfile, and the staleness alert went by it: of a
-        renamed one too, which no list of the rounds that stopped had (2026-12-28)."""
+        renamed one too, which no list of the rounds that stopped had."""
         for name in ("bans", "ban-list", "a-former-name"):
             rounds.succeeded(self.metrics, name, now=100)
         Path(self.d, "config.json").write_text(json.dumps({"rounds": {"metrics": self.metrics}}))

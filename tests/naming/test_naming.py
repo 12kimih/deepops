@@ -25,7 +25,7 @@ DASHED_ROLES = {
     "nfs-client-provisioner": "k8s_nfs_client", "nginx-docker-registry-cache": "nginx_docker_cache",
     "nginx-docker-registry-cache-client": "nginx_docker_cache_client", "nvidia-dcgm-exporter": "dcgm_exporter",
     "nvidia-dgx": "nvidia_dgx", "nvidia-dgx-firmware": "nvidia_dgx_firmware", "nvidia-gpu-operator": "gpu_operator",
-    "nvidia-gpu-operator-node-prep": "gpu_operator_node_prep", "nvidia-k8s-gpu-device-plugin": "k8s_gpu_plugin",
+    "nvidia-k8s-gpu-device-plugin": "k8s_gpu_plugin",
     "nvidia-mig-manager": "mig_manager",
     "nvidia-network-operator": "nvidia_network_operator", "nvidia-peer-memory": "nvidia_peer_memory",
     "prometheus-ipmi-exporter": "ipmi_exporter", "prometheus-node-exporter": "node_exporter",

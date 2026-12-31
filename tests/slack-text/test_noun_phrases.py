@@ -152,8 +152,7 @@ def rendered():
     }  # fmt: skip
 
 
-# A line that names a command or a page to look at, in what a message shows: the step
-# every DM ended with until 2026-12-04, and a pointer to the docs.
+# A line that names a command or a page to look at, in what a message shows.
 STEP = re.compile(r"(?m)^\s*(?:내 현황:|자세히:|점유율 계산 방법:)")
 # The pieces in the code that wrote such a line into a message.
 STEP_WRITERS = ("check_note(", "_step(")

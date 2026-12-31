@@ -1,6 +1,6 @@
 """package_mirror_reads names only what is read from the site's mirror: a repository no role
 points there went unread, and its hosts read upstream while the site took it for mirrored
-(cuda was one, the distribution's own still are, 2026-12-26)."""
+(cuda was one, the distribution's own still are)."""
 
 import re
 import sys

@@ -1,5 +1,5 @@
 """roles/nfs/files/nfs-server-start-failed: the restart helper acts only on a failed
-start with no nfsd running or stuck, never on a stop that hung (2026-11-18)."""
+start with no nfsd running or stuck, never on a stop that hung."""
 
 import sys
 import subprocess

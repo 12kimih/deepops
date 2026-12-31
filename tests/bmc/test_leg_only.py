@@ -1,6 +1,6 @@
 """playbooks/utilities/bmc.yml --tags bmc-leg: a host's leg on the BMC network alone.
 The other plays write the BMC's own settings (users, LAN, cipher suites, SNMP); a leg
-added to a host must not carry a never-run write to its BMC with it (2026-12-06)."""
+added to a host must not carry a never-run write to its BMC with it."""
 
 import subprocess
 import sys

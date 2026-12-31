@@ -88,7 +88,7 @@ class Namespace(unittest.TestCase):
 
     def test_a_slurmd_that_does_not_run_starts_with_it(self):
         """A new node's: said to run jobs, its record was not written, and the next deploy
-        restarted slurmd for the file it had started with (2026-12-26)."""
+        restarted slurmd for the file it had started with."""
         block = task("Apply a changed namespace.yaml")
 
         def says(slurmd, free):

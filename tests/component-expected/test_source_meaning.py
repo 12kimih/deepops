@@ -143,7 +143,7 @@ class PythonFiles(Case):
         return python(text).reach(python(text).filters(filters))
 
     def test_only_what_a_filter_stands_on_is_reached(self):
-        """2026-12-28: a new kind of rule for one component put 102 behind, which name another
+        """A new kind of rule for one component put 102 behind, which name another
         filter of the same file."""
         one = self.reached(FILTERS, "one").text
         for old, new, moves in (

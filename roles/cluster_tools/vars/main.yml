@@ -112,7 +112,7 @@ _cluster_tools_actions_hook: /etc/profile.d/zz-cluster-tools-actions.sh
 # The login banner: before those lines, and like them none of the environment's files.
 _cluster_tools_banner_hook: /etc/profile.d/zz-cluster-login-banner.sh
 # The most a login waits on it, in seconds: action_usage's BRIEF_LIMIT and Python's start
-# (0.17 in all on a login node, 2026-12-26).
+# (0.17 in all on a login node).
 _cluster_tools_actions_wait: 0.8
 
 # The users' environment entries a login gets (a job-only one is the task prolog's).

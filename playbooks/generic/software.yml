@@ -22,7 +22,7 @@
 
     # Only what is declared: a package's recommendations come only when listed too.
     # ubuntu-server recommends snapd, needrestart and unattended-upgrades, which the site
-    # removes (needrestart restarting nfs-server hung every node, 2026-11-18).
+    # removes (needrestart restarting nfs-server hung every node).
     - name: Install the declared packages
       repo_package:
         use: apt

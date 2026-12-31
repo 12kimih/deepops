@@ -1,5 +1,5 @@
 """scripts/check.sh ends a step past its limit and says what it waited on: three checks
-held their slots for half an hour on a `go vet` whose reads never came (2026-12-07). The
+held their slots for half an hour on a `go vet` whose reads never came. The
 watcher and the step runner are check.sh's own, run on stand-in steps."""
 
 import importlib.util

@@ -1,6 +1,6 @@
 """roles/os_updates keeps no downloaded package: apt-get and python-apt (Ansible's apt
 module, unattended-upgrades) leave every .deb in /var/cache/apt/archives, and the daily
-apt job cleans nothing while its intervals are 0 (3.5G on a GPU node, 2026-11). Both
+apt job cleans nothing while its intervals are 0 (3.5G on a GPU node). Both
 managed policies (security, off) set it; unmanaged leaves the distribution's settings."""
 
 import re

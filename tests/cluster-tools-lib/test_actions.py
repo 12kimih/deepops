@@ -261,7 +261,7 @@ class UsageActionsTests(unittest.TestCase):
         self.assertIn("Idle GPU jobs", text)
 
     def test_the_terminal_says_every_rule_in_english(self):
-        """2026-12-23: the login screen and `usage actions` named the rules in Korean."""
+        """The login screen and `usage actions` named the rules in Korean."""
         with i18n.language(i18n.EN_LANG):
             titles = [action_usage.described(rule)[0] for rule in rules.BY_ID]
         self.assertEqual([t for t in titles if not t.isascii()], [])

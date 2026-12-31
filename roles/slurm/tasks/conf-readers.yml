@@ -2,7 +2,7 @@
 # Who reads the slurm.conf this controller serves (_slurm_conf_release), of which a rendering
 # leaves out, or refuses, what one of them does not know. Before every rendering, a playbook of a
 # part of the role too: without it nobody told of any host, and a roster change was refused for
-# the keys of a patch every host had (2026-12-30). tests/slurm-conf/test_releases.py.
+# the keys of a patch every host had. tests/slurm-conf/test_releases.py.
 #
 # slurmctld knows each slurmd's release from its registration, that of a node this run left out
 # too, and forgets it as it restarts: what it said before in this run is kept beside what it

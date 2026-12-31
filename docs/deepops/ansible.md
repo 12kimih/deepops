@@ -321,7 +321,7 @@ refused a longer one, and the run went unrecorded). The records live in `~/.ara/
 (owner-only), one database per operator. Where the server is installed, that path is a
 link to `/var/lib/deepops-ara-<user>` on the deploy host's own disk: a home is shared
 storage (an NFS mount, or disks every user's jobs read), and there a checkpoint of the
-database once waited behind users' reads until results went unrecorded (2026-11-29). The
+database once waited behind users' reads until results went unrecorded. The
 server's unit makes the link before every start, while nothing records: an existing
 database is copied there (sqlite's online backup) and the old directory kept aside as
 `~/.ara/server.moved-<time>`. The unit is ready only once gunicorn says so (`Type=notify`),

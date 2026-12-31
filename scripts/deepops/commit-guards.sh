@@ -2,7 +2,7 @@
 # The push guards (pre-push.sh: no silent reversal, the message standard, no site data)
 # on a commit as it is about to be made, from what is staged and its message: what a push
 # would refuse is said at the commit (commit-msg.sh), not after a push's full check of
-# minutes (refused twice so, 2026-12-15). They judge what a push of the commit would
+# minutes (refused twice so). They judge what a push of the commit would
 # send: it with the branch's earlier commits that origin/main lacks, for a stack is
 # pushed whole (a warning about the earlier ones is what let two reversals reach a
 # push); with no origin/main, the commit alone.

@@ -3,13 +3,13 @@ through it (scripts/check.sh).
 
 unittest prints a ResourceWarning (a file, socket or child process a test or the code
 under test left open) but passes, and the check shows a passing suite's output to no
-one: 24 of them sat in the validation tests (2026-11). This runs unittest as
+one: 24 of them sat in the validation tests. This runs unittest as
 `python -m unittest` would, with the same arguments, and exits non-zero when any was
 raised, naming each, and when no test ran at all.
 
 What it skipped it says in one summary line, which the check repeats at its end: a suite
 whose container tests a host without Docker skips is "ok" there, and a route changed on
-such a host was broken on main until the next check ran them (2026-12-13).
+such a host was broken on main until the next check ran them.
 
 It also fails when a test module, or the code it loads, leaves on sys.path plugins/filter
 or a package's own directory (one holding __init__.py), however the path was spelled:
@@ -20,19 +20,19 @@ sys.path is looked at after each test module is loaded and after the run.
 
 No test asks another host, or reads what this one's deploy wrote for the cluster's own tools
 and its Slurm (SITE): a test of the Slack bot read the Prometheus address there and asked the live one at
-every check on a cluster host (2026-12-26). A file under SITE is not there to a test, as on
+every check on a cluster host. A file under SITE is not there to a test, as on
 a host of no cluster. A connection beyond loopback and a lookup of a name that is not
 localhost are refused as they are made and fail the run, each named with the test file's
 line (sys.addaudithook). What a test starts as a process of its own is not seen here.
 
 Every test runs in one time zone, ZONE, whatever the host's: a message shows local time,
 and a test written on a host in Korea passed there and failed on the hub the day its
-deploy moved it to UTC (2026-12-13), and on CI's UTC runners. A zone with an offset also
+deploy moved it to UTC, and on CI's UTC runners. A zone with an offset also
 fails a test whose code mixes UTC and local time, which UTC itself would hide. A test of
 zone handling sets its own.
 
 And by one umask, UMASK: Ubuntu's 002 for a person's own files made a role's `mode: "0644"` a change,
-and three suites failed there alone (2026-12-28).
+and three suites failed there alone.
 """
 
 import collections

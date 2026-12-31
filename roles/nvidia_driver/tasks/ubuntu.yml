@@ -78,7 +78,7 @@
   vars:
     # The component's own packages (vars/main.yml), so its X driver goes with its branch:
     # left behind, its removal followed the libraries' and was refused as the
-    # component's own (2026-12-20).
+    # component's own.
     _installed: >-
       {{ nvidia_driver_existing_packages.stdout_lines | default([]) | dpkg_packages('installed')
          | packages_matching(nvidia_driver_packages_owned) }}

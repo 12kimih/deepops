@@ -69,7 +69,7 @@ TITLES = {
     "cleanup": "Cleanup candidates",
     "idle_jobs": "Idle GPU jobs",
     # What a rule ended by itself: a job (GPU idle, the shared disk's I/O) or a login
-    # node's process (the I/O rule): one list, so its title names both (2026-12-05: a
+    # node's process (the I/O rule): one list, so its title names both (a
     # process ended for its I/O stood under a title of jobs alone).
     "cancelled": "Auto-cancelled jobs and processes",
     "down_nodes": "Unavailable nodes",

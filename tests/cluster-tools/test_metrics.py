@@ -26,7 +26,7 @@ def running(job_id, user, nodes, gres_detail, state="RUNNING", **extra):
 
 class Undeclared(unittest.TestCase):
     def test_what_no_file_of_the_site_declares_is_named(self):
-        """Slurm's own QoS came back at a restart and people were shown it (2026-12-26)."""
+        """Slurm's own QoS came back at a restart and people were shown it."""
         have = {"qos": "normal\nlow\nhigh\n", "account": "root\ncpu\ncpu\nold\n", "cluster": "c\n"}
         declared = {"qos": ["low", "high"], "accounts": ["root", "cpu"], "clusters": ["c", "d"]}
         text = metrics.undeclared(declared, run=lambda *cmd: have[cmd[3]])
@@ -232,7 +232,7 @@ class OffDefault(unittest.TestCase):
                 self.assertEqual(self.shares(*job), share)
 
     def test_a_gpu_job_is_judged_by_its_own_partition_alone(self):
-        """2026-12-26: a job offered to both partitions of its type held the least of them in
+        """A job offered to both partitions of its type held the least of them in
         either (8 CPUs a GPU where the partition gives 12), and passed for right."""
         least = "cpu=64,mem=580G,node=1,gres/gpu=4,gres/gpu:x=4"
         self.assertEqual(self.shares("small", least), {})
@@ -316,8 +316,8 @@ class OffDefault(unittest.TestCase):
         halved = "cpu=16,mem=145G,node=1,gres/gpu=4,gres/gpu:x=4"
         self.assertNotEqual(self.shares("big", halved), {})
         self.assertEqual(self.shares("big", halved, "COMPLETED"), {})
-        # From before the policy of today: no fault of this one, but seen until it ends. A node
-        # looked half used on 2026-12-26 and nothing named the job.
+        # From before the policy of today: no fault of this one, but seen until it ends. Without
+        # it a node looks half used and nothing names the job.
         self.assertEqual(self.shares("big", halved, since=101), {})
         self.assertEqual(
             self.shares("big", halved, since=101, policy_of="earlier"), self.shares("big", halved)

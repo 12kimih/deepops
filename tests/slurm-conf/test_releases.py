@@ -1,6 +1,6 @@
 """Every file of Slurm's the role renders holds only keys the oldest release that reads it
 knows. One it does not stops every command and daemon of that release: SerializerPlugins,
-new in 26.11, did so to 26.05.6 ("Parsing error at unrecognized key", 2026-12-28)."""
+new in 26.11, did so to 26.05.6 ("Parsing error at unrecognized key")."""
 
 import re
 import sys
@@ -71,7 +71,7 @@ def renderings(name, asked):
 class Asked(unittest.TestCase):
     def test_every_entry_asks_who_reads_the_file_before_it_renders_it(self):
         """The roster's (people.yml) did not: every host had the patch, the run knew of none, and
-        refused the site's keys of it (2026-12-30)."""
+        refused the site's keys of it."""
         entries = {"main.yml"}
         for path in tracked("playbooks/", "roles/"):
             if path.suffix == ".yml":
@@ -170,8 +170,8 @@ class Rendered(unittest.TestCase):
 
     def test_who_reads_the_files(self):
         """slurmctld forgets every node's version as it restarts, until the node registers again: a
-        node of 26.05.6 then counted as none, got 26.11's keys and lost every command (a lab,
-        2026-12-28)."""
+        node of 26.05.6 then counted as none, got 26.11's keys and lost every command (a lab).
+        """
         hosts = ["ctl", "login", "n1", "n2"]
         packages = {"ctl": "26.11.1", "login": "26.11.1", "n1": "26.11.1"}
 

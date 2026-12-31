@@ -99,7 +99,7 @@ metadata: {name: d, namespace: other}
 
     def test_it_is_done_when_its_pods_run_in_every_run(self):
         """helm --wait asks nothing of a DaemonSet on one node, and calls a release whose
-        wait failed deployed: a lab saw a pod at 0/1 after such a run (2026-12-28)."""
+        wait failed deployed: a lab saw a pod at 0/1 after such a run."""
         for before in ({}, self.DEPLOYED):  # installed now, and found as asked
             with self.subTest(before=before):
                 found = {"helm get manifest": self.MANIFEST, **before}

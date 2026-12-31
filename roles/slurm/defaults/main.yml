@@ -56,9 +56,8 @@ slurm_upgrade_max_majors: "{{ 3 if slurm_version is version('24.11', '>=') else 
 slurm_build_user: slurmbuild
 # The container the build runs in, by platform (roles/platforms): the build host's own,
 # so the packages link what the nodes have (pulled through the site's registry mirror,
-# if any). Each pinned by its multi-arch index digest (Docker Hub; ubuntu:24.04
-# 2026-11-21, ubuntu:26.04 2026-12-26, rockylinux/rockylinux, the Rocky project's own
-# images, 2026-12-10).
+# if any). Each pinned by its multi-arch index digest (Docker Hub;
+# rockylinux/rockylinux: the Rocky project's own images).
 slurm_build_images:
   ubuntu-24.04: "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
   ubuntu-26.04: "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
@@ -82,7 +81,7 @@ slurm_deb_lua_dev: liblua5.4-dev
 # the plugin. With them slurm.spec declares its own build dependencies (dnf builddep),
 # the distribution's Lua 5.4 (pkgconfig(lua)) among them. The Debian packaging builds
 # YAML always (libyaml-dev); without it slurmd stops at start where namespace/linux
-# reads namespace.yaml ("could not find plugin for application/x-yaml", 2026-12-12).
+# reads namespace.yaml ("could not find plugin for application/x-yaml").
 slurm_rpm_build_with: [cgroupv2, hwloc, lua, numa, pmix, yaml]
 # Build dependencies slurm.spec does not declare: InfiniBand counters
 # (acct_gather_interconnect/ofed, libibmad and libibumad), which rdma-core-devel holds,
@@ -96,7 +95,7 @@ slurm_rpm_build_extra_deps: [rdma-core-devel, pkgconfig(json-c)]
 # (slurm.conf.5 HttpParserType). configure builds each only where its library is
 # (related_software.html: libhttp_parser >= 2.6.0, llhttp >= 9.0.0), and slurm.spec asks
 # for one with slurmrestd alone: without it slurmctld ran, its metrics endpoints refused
-# ("cannot create http_parser context", 2026-12-15). Rocky Linux 9 holds http-parser in
+# ("cannot create http_parser context"). Rocky Linux 9 holds http-parser in
 # CRB and llhttp only in EPEL, 10 llhttp in CRB and http-parser no more; Debian's control
 # asks for libhttp-parser-dev itself. since: the first release with the plugin
 # (CHANGELOG/slurm-25.11.md, slurm-26.05.md).
@@ -415,8 +414,8 @@ slurm_partition_conf_defaults:
 # The percent of a node's cores for jobs that stay out of its GPUs' share, for the jobs that
 # ask for no GPU: 7, so such a job finds cores beside a node full of GPU jobs, on a small
 # node (2 of 28 cores with 8 GPUs) as on a large one (8 of 112); what the rounding leaves is
-# theirs too. Five shapes of server sized by hand before (56 to 144 cores with 6 or 8 GPUs,
-# 2026-12-26) get the number they had at any share from 4.4 to 7.6; at 8 most of their GPUs
+# theirs too. Five shapes of server sized by hand before (56 to 144 cores with 6 or 8 GPUs)
+# get the number they had at any share from 4.4 to 7.6; at 8 most of their GPUs
 # lose a core, and one of 28 cores gives its 8 GPUs 2 each and not 3.
 slurm_cpu_jobs_cores_percent: 7
 slurm_partition_conf: {}

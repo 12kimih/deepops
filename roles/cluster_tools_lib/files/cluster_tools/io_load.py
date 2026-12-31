@@ -158,7 +158,7 @@ def collect(api, user, hours, top, mounts=None, hosts=(), minutes=15):
 
 # The tables of what was moved: its rows, their label, its first column, its title and what is
 # counted. A job's is what its programs read and wrote, most of it from memory at times: two
-# jobs shown with 600 GB had 0.4 and 1.7 GB from the storage (2026-12-28).
+# jobs shown with 600 GB had 0.4 and 1.7 GB from the storage.
 MOVED = (
     ("jobs", "job_id", "JOB", "I/O of jobs", ", reads from memory included"),
     ("logins", "device", "DISK", "I/O of logins", ""),

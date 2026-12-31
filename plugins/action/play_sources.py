@@ -12,7 +12,7 @@ its hosts (scripts/deepops/component_source.py of_play).
       run_once: true
 
 An action, not a command: at the end of each of a deploy's two hundred plays a Python of
-its own read again how the roles depend on one another, a second each time (2026-12-26).
+its own read again how the roles depend on one another, a second each time.
 A digest that cannot be worked out fails nothing: the ones recorded before are kept.
 """
 

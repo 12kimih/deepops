@@ -94,7 +94,7 @@ class Filesystems(unittest.TestCase):
         return re.match(f"^/({mounts})($|/)", mount) is not None
 
     def test_a_jobs_own_directory_is_no_disk_of_its_own(self):
-        """2026-12-26: a server's full disk fired once more for each job it ran."""
+        """A server's full disk fired once more for each job it ran."""
         base = DEFAULTS["slurm_job_private_base"]
         self.assertTrue(self.left_out(f"{base}/42"))
         self.assertTrue(self.left_out(f"{base}/42/.ns/mnt"))
@@ -102,7 +102,7 @@ class Filesystems(unittest.TestCase):
         self.assertFalse(self.left_out(f"{base}2"))
 
     def test_a_software_tree_on_a_data_disk_is_that_disk_once(self):
-        """2026-12-22: its bind mount showed the same filesystem twice, and a full disk
+        """Its bind mount showed the same filesystem twice, and a full disk
         fired two alerts."""
         left_out = self.left_out
         self.assertTrue(left_out("/sw", "/media/data/sw"))

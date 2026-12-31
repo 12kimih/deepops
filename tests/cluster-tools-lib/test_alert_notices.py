@@ -87,7 +87,7 @@ class Repeats(unittest.TestCase):
         return [r["ts"] for r in alerts.repeats(thread, FakeChannel.BOT)]
 
     def test_an_hourly_repeat_goes_the_first_notice_and_each_change_stay(self):
-        """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night. The
+        """HostDown said again with @sysadmin every 65 minutes all night. The
         record of the first notice (its mention left out) is what the first repeat repeats;
         a change (a host recovered, all resolved) is kept, and what repeats it after."""
         first = reply(60, text="n1 is unreachable\nn2 is unreachable", key=f"{alerts.KEY} {NOW:.6f}")
@@ -103,7 +103,7 @@ class Repeats(unittest.TestCase):
         self.assertEqual(self.repeats(thread), [r["ts"] for r in (*hourly, again)])
 
     def test_a_daily_reminder_goes_too(self):
-        """2026-12-24: an alert is said once until it changes, so a day apart is a repeat."""
+        """An alert is said once until it changes, so a day apart is a repeat."""
         thread = [reply(0), reply(DAY + 300), reply(2 * DAY + 600)]
         self.assertEqual(self.repeats(thread), [r["ts"] for r in thread[1:]])
 
@@ -181,7 +181,7 @@ class Open(unittest.TestCase):
 
 
 class Closing(unittest.TestCase):
-    """2026-12-25: messages that still said Warning a day after their alert had ended, was
+    """Messages that still said Warning a day after their alert had ended, was
     acknowledged or carried by a later message: Alertmanager sends no end of those."""
 
     WARN, CRIT = ":large_orange_circle: Warning: ", ":red_circle: Critical: "

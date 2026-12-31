@@ -36,7 +36,7 @@
       register: host_baseline_mok_test
       changed_when: false
       # Its exit code says nothing: an enrolled key is 1 on Ubuntu and 0 on Rocky Linux (mokutil
-      # 0.6.0 and 0.7.2, guests with Secure Boot, 2026-12-28). What it says is read below.
+      # 0.6.0 and 0.7.2, guests with Secure Boot). What it says is read below.
       failed_when: false
       check_mode: false  # read-only
 

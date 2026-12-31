@@ -2,7 +2,7 @@
 """roles/nginx: nginx.org's default site stays closed over an upgrade of the package. Its
 rpm has conf.d/default.conf as %config(noreplace): deleted, the upgrade from 1.30.8 to
 1.30.9 put it back, the welcome page on port 80 with it; changed, it was left alone (rpm in
-a scratch root, 2026-12-28)."""
+a scratch root)."""
 
 import sys
 import unittest

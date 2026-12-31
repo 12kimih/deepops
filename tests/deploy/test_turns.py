@@ -197,7 +197,7 @@ class Beside(unittest.TestCase):
             (none.returncode, none.stdout),
             (1, f"no deploy of {deploy.CONFIG.resolve()} by this account runs\n"),
         )
-        # One account deploys two clusters: a stop meant for one ended the other's too (2026-12-28).
+        # One account deploys two clusters: a stop meant for one ended the other's too.
         other = self.deploy([["m1", c, f"{c}.yml", "1"] for c in ("a", "b")], (), "/other/config")
         self.until(other, "in ")
         self.assertEqual(stop().returncode, 1, "none of this config runs")

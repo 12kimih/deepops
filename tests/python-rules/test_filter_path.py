@@ -3,7 +3,7 @@
 The directory holds Ansible filter files named like other packages' modules (accounts.py,
 people.py): on sys.path they shadow them for everything the process imports afterwards.
 It once also held secrets.py, so `secrets.token_hex` vanished in a test that loaded the
-roster filter (2026-11-22, again 2026-12-10 through people.py adding its own directory).
+roster filter (again 2026-12-10 through people.py adding its own directory).
 A filter file is loaded on its own with tests/lib/in_tree.load("plugins/filter/<name>.py"),
 a filter loads a sibling by its path, and Ansible loads each as a plugin.
 

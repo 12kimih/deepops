@@ -57,7 +57,7 @@
 # A host that has it needs nothing from the vendor's server: the key trusted, the package
 # signed by it, at the version the URL names (a "latest" link names none; the package
 # then follows its own repository's updates). Every host fetched both again in every
-# playbook, and one timeout of the far server failed its run (2026-12-17).
+# playbook, and one timeout of the far server failed its run.
 - name: Look whether the host has the release package, signed by that key
   ansible.builtin.command:
     argv:

@@ -79,7 +79,7 @@ class Order(unittest.TestCase):
             self.assertEqual([p["PartitionName"] for p in shown], names)
 
     def test_a_partition_given_as_one_name_is_no_list_of_letters(self):
-        """2026-12-31: a cluster whose one partition takes every job had its GPU types' partition
+        """A cluster whose one partition takes every job had its GPU types' partition
         written as a text, and stood in every list as a partition of the jobs without GPUs."""
         for gpu, alone in (("batch", set()), (["batch"], set()), ("x, batch", set()), ("other", {"batch"})):
             policy = {"cpu_partitions": "batch", "gpu_partitions": {"a": gpu}}

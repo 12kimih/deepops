@@ -4,7 +4,7 @@ kernel_args_debian.yml).
 GRUB puts GRUB_CMDLINE_LINUX_DEFAULT after GRUB_CMDLINE_LINUX, and the kernel takes the last
 of a name. Ubuntu's installer, run over a serial line, leaves its console= arguments in the
 former: a node installed so sent its boot messages to the screen, not to the line the role
-names (2026-12-28).
+names.
 """
 
 import subprocess

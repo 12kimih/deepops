@@ -2,7 +2,7 @@
 role's own vars/main.yml, and those of the roles it depends on, win over both ("Understanding
 variable precedence", 15 over 3 to 12): log_search's scenario gave the component map, a role it
 depends on computes it from the inventory's groups, and from the day the role asked it the
-scenario tested another host than it said (2026-12-28)."""
+scenario tested another host than it said."""
 
 import re
 import sys

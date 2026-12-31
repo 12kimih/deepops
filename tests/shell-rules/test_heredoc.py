@@ -2,7 +2,7 @@
 wrongly when a here-document sits in the middle of a list there, `x=$([ -n "$a" ] && cmd
 <<'E' || true`: the function fails with "syntax error near unexpected token `||'" as it
 runs, which `bash -n` does not say. bash 5.1 and 5.3 and dash take it. os-updates-metrics
-ended so on Rocky Linux 10 (2026-12-26). Give the command and its here-document a function
+ended so on Rocky Linux 10. Give the command and its here-document a function
 of their own."""
 
 import re

@@ -193,14 +193,14 @@ slurm_jobs_only_hosts: >-
 # Where the host is a Slurm node too, Slurm keeps the same cores and memory from its jobs
 # (CoreSpecCount, MemSpecLimit: plugins/filter/slurm_conf.py _system_reserve), so neither a
 # login nor a job reaches them; slurm_node_policy or slurm_node_conf goes over it.
-# Sized over the login nodes' own use, a head node's services included (2026-12-14: at
+# Sized over the login nodes' own use, a head node's services included (at
 # most 16 GiB, and under one CPU on average), and over the standalone servers' (at most
 # 67 GiB with page cache, 1 GiB without; under 0.1 CPU). disk: the root filesystem's
 # space only the system writes (ext4's reserved blocks, tune2fs(8) -r, for root and the
 # system's own accounts, -g system-reserve, roles/system_accounts): people's files
 # together stop there, and the services still running as their own accounts (Slurm,
 # MariaDB, Prometheus) go on writing. About ext4's own 5% of a 2 TB disk, which root
-# alone may fill (2026-12-21: the system's accounts held 18-29 GiB of the standalone
+# alone may fill (the system's accounts held 18-29 GiB of the standalone
 # servers' root disks, 168 GiB of a head node's). The site's cluster_tools_system_reserve goes over these key by key; 0
 # keeps none of that kind.
 cluster_tools_system_reserve_defaults: {cpus: 8, memory: 32G, disk: 128G}
@@ -214,7 +214,7 @@ cluster_tools_system_reserve: {}
 # CoreSpecCount (roles/slurm slurm_node_policy_defaults) and of the cpus above: one core in
 # 14, rounded down, and at least 2; none where that is over half of them. One in 14 is what
 # nodes of 56, 64 and 112 cores had by hand (4, 4 and 8); 2, so slurmd, sshd and the
-# services never share one core. Measured on five servers (2026-12-26), those used 0.1 to
+# services never share one core. Measured on five servers, those used 0.1 to
 # 0.2 CPUs on average.
 cluster_tools_system_cores: {one_in: 14, least: 2}
 slurm_cluster_configure_gpu_power_limit: true

@@ -51,7 +51,7 @@ class Images(unittest.TestCase):
 
 
 class Accounts(unittest.TestCase):
-    """2026-12-13: the hub's own unbound took group number 985 after the image was
+    """The hub's own unbound took group number 985 after the image was
     imported, which the image's cockpit-wsinstance held; syncuser stopped there, the
     image kept its own numbers for unbound, and unbound on the nodes could not write its
     trust anchor (Permission denied), so slurmd, after it, never started."""
@@ -133,7 +133,7 @@ class Accounts(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("go"), "needs go")
     def test_a_shared_service_group_keeps_the_members_only_the_image_has(self):
-        # 2026-12-26: a login node's user-path-check was out of cluster-metrics a minute after
+        # A login node's user-path-check was out of cluster-metrics a minute after
         # each deploy, as the server's line has the server's accounts alone.
         server = "root:x:0:\nwheel:x:10:ann\ncluster-metrics:x:22083:slurm\nempty:x:7:\n"
         image = (
@@ -627,7 +627,7 @@ class ImageBrought(unittest.TestCase):
 
 
 class HostsFile(unittest.TestCase):
-    """A node's /etc/hosts has one writer: the overlay, which brings the server's (2026-12-27: each
+    """A node's /etc/hosts has one writer: the overlay, which brings the server's (each
     hosts.yml wrote it without the server's fragments, and each overlay build put them back)."""
 
     def test_the_deploy_writes_it_on_no_node_warewulf_boots(self):
@@ -700,7 +700,7 @@ class ImageClose(unittest.TestCase):
     def test_the_close_reads_no_fact_only_the_server_deploy_sets(self):
         # The close shares task files with the server's deploy (tasks/present.yml): a fact
         # set there alone is undefined in an image run (the node registry's nodes, the
-        # first run to reach the close's end, 2026-12-16). Such a value goes in the role's
+        # first run to reach the close's end). Such a value goes in the role's
         # vars, which both read.
         def walk(items):
             for t in items or []:
@@ -736,7 +736,7 @@ class ImageClose(unittest.TestCase):
 
 
 class Renumbered(unittest.TestCase):
-    """What a renumbered account changes beside its files' owners (2026-12-26)."""
+    """What a renumbered account changes beside its files' owners."""
 
     def modes(self, action, rows):
         """The package modes script's status, its rpm answering ROWS ({path: mode})."""

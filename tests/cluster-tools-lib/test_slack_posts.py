@@ -111,7 +111,7 @@ AROUND = re.compile(r"\bchat_postMessage\(|\bcall\(\s*\"chat\.postMessage\"")
 
 
 class Mentions(unittest.TestCase):
-    """Decision 12 (2026-11-28): a person is told only by DM; only an administrators'
+    """Decision 12: a person is told only by DM; only an administrators'
     action mentions their group, once per its key; an announcement in
     the announce channel alone besides leads with everyone's mention."""
 
@@ -205,7 +205,7 @@ class CallSites(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_no_play_or_template_posts_to_slack(self):
-        """2026-12-01: the maintenance window posted its notice by Ansible's uri, around the
+        """The maintenance window posted its notice by Ansible's uri, around the
         class, the mention rule, the language and the edits; the announcement is now the
         docs notice the bot posts. Only Alertmanager sends of its own, its first notices kept
         by cluster_tools.alert_notices."""

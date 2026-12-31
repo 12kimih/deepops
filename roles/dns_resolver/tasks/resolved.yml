@@ -1,7 +1,7 @@
 ---
 # The host reaches unbound through systemd-resolved's stub (127.0.0.53), the address
 # every client already holds: a container copies /etc/resolv.conf when it starts (docker,
-# enroot, podman), so the address must never change under one that runs (2026-12-02: with
+# enroot, podman), so the address must never change under one that runs (with
 # the stub turned off, every running container lost DNS, Alertmanager's notices with it).
 - name: Create the systemd-resolved drop-in directory
   ansible.builtin.file:

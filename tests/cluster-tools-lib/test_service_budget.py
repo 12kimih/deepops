@@ -21,8 +21,8 @@ class Slurmd(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        # As slurmd 26.05 left it on a node with CoreSpecCount=8 and MemSpecLimit=131072
-        # (2026-12-15): its own cgroup below its unit's, the reserved cores' threads.
+        # As slurmd 26.05 left it on a node with CoreSpecCount=8 and MemSpecLimit=131072:
+        # its own cgroup below its unit's, the reserved cores' threads.
         self.cgroup = self.root / "system.slice" / "slurmd.service" / "slurmd"
         self.cgroup.mkdir(parents=True)
         self.write("104-111,216-223\n", str(131072 << 20) + "\n")

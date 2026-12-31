@@ -5,7 +5,7 @@ A host records what a play deployed at that play's end (roles/component_record),
 playbook may have plays after it: one that proves what the first installed, or applies it.
 Where such a later play failed, the record already said deployed, so the next deploy.py
 found nothing behind and ended well over a service that did not work (cluster-bot.yml,
-whose third play proves that the bot reaches its hosts, 2026-12-26). A record cannot tell
+whose third play proves that the bot reaches its hosts). A record cannot tell
 that; the run can.
 
 A note is one file, written before the playbook starts: its cluster, playbook, hosts and

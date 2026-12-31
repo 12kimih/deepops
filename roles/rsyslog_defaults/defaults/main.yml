@@ -5,7 +5,7 @@
 # A drop-in checked before it replaces the running one, as rsyslogd will read it: inside
 # the whole configuration (rsyslog.conf's globals, such as the work directory imfile
 # needs, and every other drop-in), the candidate in its destination's place. Checked
-# alone, it failed on what the main file sets (2026-12-02: imfile's "no working
+# alone, it failed on what the main file sets (imfile's "no working
 # directory"). rsyslogd's AppArmor profile reads only /etc/rsyslog.conf and
 # /etc/rsyslog.d/**, so the copy is a hidden directory there (no *.conf name: never
 # included). Use as a template task's `validate:`, the destination after it:
@@ -25,7 +25,7 @@ rsyslog_log_file_path: "/var/log/deepops-hosts"
 # systemd-tmpfiles), so they cannot fill the filesystem slurmctld keeps its state on, and
 # a search of them (roles/log_search) reaches back as far. The rule ages by modification
 # time only (age-by mM, tmpfiles.d(5)): its default, abcmABM, also counts access, which
-# any reader (a grep, a du) renews, and no day folder went in 90 days (2026-12). The
+# any reader (a grep, a du) renews, and no day folder went in 90 days. The
 # oldest one left is measured and alerted on (RetentionRuleBehind, roles/journald).
 rsyslog_log_retention_days: 90
 

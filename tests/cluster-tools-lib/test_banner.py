@@ -148,7 +148,7 @@ class BannerTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue()), banner.script(**settings))
 
     def test_every_line_fits_a_terminal_as_it_opens(self):
-        """2026-12-14: the sq row made the banner 84 columns wide; a long text continues
+        """The sq row made the banner 84 columns wide; a long text continues
         under its own column, and the rule spans what is drawn."""
         long = [
             {
@@ -165,7 +165,7 @@ class BannerTests(unittest.TestCase):
         self.assertEqual(len(out[2].strip()), max(len(line) for line in out) - 2)
 
     def test_a_link_is_one_line_however_long(self):
-        """2026-12-15: beside a long name the AI agents link broke after its host, and
+        """Beside a long name the AI agents link broke after its host, and
         neither line opened the page."""
         url = "https://organisation.example.io/organisation-cluster-docs/policy/ai-agents/"
         links = [{"name": "/sw/examples", "text": "worked job examples"}, {"name": "AI agents", "text": url}]

@@ -1,7 +1,7 @@
 """cluster_tools.io_usage: what each job and login is counted, from a stand-in /proc and
 cgroup tree and a stand-in scontrol listpids. The jobs sit under SLUID-named cgroups, as
 Slurm 26.05 lays them out: before, a job was found only by a job_<id> directory, so on
-26.05 no job was ever counted (2026-11-27)."""
+26.05 no job was ever counted."""
 
 import contextlib
 import io

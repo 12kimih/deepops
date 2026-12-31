@@ -1,5 +1,5 @@
 """scripts/deepops/worktree.py: a worktree with what no commit holds, and one Python
-environment for the worktrees at the same uv.lock (2026-12-06: each worktree's own .venv
+environment for the worktrees at the same uv.lock (each worktree's own .venv
 was 12,800 files, ten of them a hundred thousand under a per-person file limit).
 
 Each test has a throwaway clone and a stand-in uv that makes the environment it is told
@@ -101,7 +101,7 @@ class Add(Base):
 
     def test_a_submodule_the_clone_holds_comes_from_the_clone(self):
         """Its origin gone: Kubespray was fetched over the network for each new worktree, a
-        push's check among them, minutes on a bad evening (2026-12-26)."""
+        push's check among them, minutes on a bad evening."""
         sub = self.tmp / "sub"
         self.git(self.tmp, "init", "-q", "-b", "main", str(sub))
         (sub / "f").write_text("x\n")
@@ -134,7 +134,7 @@ class Add(Base):
 
     def test_head_and_the_links_are_the_checkouts_it_runs_from(self):
         # push.sh runs `add --from HEAD` in a worktree: the worktree's HEAD and site config,
-        # not the clone's checkout's (2026-12-14: an old commit was checked).
+        # not the clone's checkout's (an old commit was checked).
         first = self.add("wt-a")
         (first / "new").write_text("x\n")
         self.git(first, "add", "new")
@@ -238,7 +238,7 @@ class Prune(Base):
 
 
 class Remove(Base):
-    """2026-12-09: each finished worktree was checked and removed by hand, and Python's
+    """Each finished worktree was checked and removed by hand, and Python's
     compiled files of every removed one stayed under PYTHONPYCACHEPREFIX (86,000 files,
     near the person's file limit on the disk)."""
 

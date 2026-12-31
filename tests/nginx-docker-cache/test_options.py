@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """roles/nginx-docker-registry-cache publishes the proxy's port and nothing else. On the host's
 network its image took 80 and 443 too, on every address: the web gateway on the same host never
-served, its unit active all the same (2026-12-28)."""
+served, its unit active all the same."""
 
 import sys
 import unittest

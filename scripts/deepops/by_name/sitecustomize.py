@@ -5,7 +5,7 @@ scripts/check.sh puts this directory in PYTHONPATH, so every Python of a step ru
 starts (site, https://docs.python.org/3/library/site.html). Python lists each directory of
 its path to look for a module, and a directory listed is an input of the step by all its
 names (scripts/deepops/check_cache.py): one more tool in scripts/deepops ran the fifteen
-hundred steps that import anything from there again (2026-12-26). What a step hangs on is
+hundred steps that import anything from there again. What a step hangs on is
 the name it asked for. So the finder of a directory of the checkout, which finds what
 Python's own does, says each name to the kernel, in the one way the step cache's tracer
 sees (a look at DIRECTORY/import:NAME, which is never there), and lists the directory as

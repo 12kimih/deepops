@@ -4,7 +4,7 @@
 rsyslog_client_state: present
 # The log server everything goes to over TCP: the first host the rsyslog_server component
 # is on, or a server of the site's own. A client without one is refused: it read as
-# installed and sent nothing (2026-12-16, a cluster's nodes for three days).
+# installed and sent nothing (a cluster's nodes for three days).
 rsyslog_client_tcp_host: >-
   {{ deepops_component_registry | component_hosts(groups, 'rsyslog_server', clusters=slurm_clusters) | first | default('') }}
 

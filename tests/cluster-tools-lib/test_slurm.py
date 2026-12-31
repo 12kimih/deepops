@@ -535,7 +535,7 @@ class NeverRuns(unittest.TestCase):
 
 
 class DefaultsOfTheCluster(unittest.TestCase):
-    """2026-12-26: a default slurm.conf sets for every partition is in no partition's own line
+    """A default slurm.conf sets for every partition is in no partition's own line
     (Slurm 26.05.6 and 26.11.1: JobDefaults=(null) DefMemPerNode=UNLIMITED), so where a site
     set them so, no job's size was judged at all."""
 
@@ -630,7 +630,7 @@ class SizesOfANode(unittest.TestCase):
                 self.assertEqual(self.judged(f"cpu=4,mem={memory}M", "", state="PENDING"), want)
 
     def test_one_that_waits_with_cpus_somebody_set_is_judged_by_every_node(self):
-        """2026-12-31: seventeen jobs waited with the CPUs of a partition there had been, half way
+        """Seventeen jobs waited with the CPUs of a partition there had been, half way
         between those of the nodes there are; only one that ran was ever named."""
 
         def waits(cpus, gpus=2, noted="", partition="gpu"):

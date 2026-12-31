@@ -3,7 +3,7 @@ state is root's and the administrators' group's (deepops_admin_group), whoever r
 play, so every administrator who deploys or moves the checkouts writes it; a group the
 host has not, or none, is refused. A directory writable only by the group of the account
 that deployed Prometheus last kept another administrator's deploy from writing it, and
-ComponentNotDeployed fired for a deploy that was done (2026-12-18). Run on localhost
+ComponentNotDeployed fired for a deploy that was done. Run on localhost
 under --check: nothing is changed."""
 
 import json

@@ -748,9 +748,9 @@ fires again after it resolved starts a new message, so an alert must not resolve
 missed scrape: every alert but `Watchdog` has `keep_firing_for`, `15m` but where said
 below (Prometheus keeps it firing that long after its condition last held;
 `tests/monitoring/test_alert_rules.py` fails an alert without it, the value written once
-there). On 2026-12-02 an NFS stall
-made the node exporters' scrapes time out on every host for a few minutes, and the alerts
-on their series resolved and fired again, a new message each. The resolved notice of a
+there). Without it, an NFS stall
+that makes the node exporters' scrapes time out on every host for a few minutes resolves the
+alerts on their series and fires them again, a new message each. The resolved notice of a
 real end comes that much later. An alert whose episodes come hours apart from one lasting
 cause holds longer, each named with its hold and why in the same test
 (`KEEP_FIRING_EPISODE`): `GpuSlowdown`, `HostMemoryOutsideJobsHigh` and `NfsClientStalled` for `6h`, so a run of episodes is one message

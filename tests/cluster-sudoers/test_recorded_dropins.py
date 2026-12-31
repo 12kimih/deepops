@@ -1,6 +1,6 @@
 """roles/cluster_sudoers prunes only drop-ins nothing owns: not ours, not kept, owned by
 no package and recorded by no component. A component's own drop-in (the cluster bot's
-sudo rule, which fail2ban.yml writes before this role runs) was pruned (2026-11-23).
+sudo rule, which fail2ban.yml writes before this role runs) was pruned.
 The role's second file, where sudo is told to send no mail, is its own from the run
 that writes it: the claim that records it is written only at the role's end."""
 
@@ -72,7 +72,7 @@ class RecordedDropins(unittest.TestCase):
 
 
 class Outgrown(unittest.TestCase):
-    """The administrators' rule changed its name (2026-12-28): the old file goes with the run
+    """The administrators' rule changed its name: the old file goes with the run
     that writes the new one, on every site, and nothing another component wrote does."""
 
     def names(self, items, dropins):

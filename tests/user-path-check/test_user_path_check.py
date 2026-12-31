@@ -131,7 +131,7 @@ class Role(unittest.TestCase):
         self.assertEqual(read - files, set())
 
     def test_every_module_the_suite_imports_is_pythons_or_installed_with_it(self):
-        # 2026-12-26: the first run on Rocky ended with "No module named 'yaml'".
+        # The first run on Rocky ended with "No module named 'yaml'".
         variables = role_vars("user_path_check")
         suite = [ROOT / name for name in variables["_user_path_check_files"] if name.endswith(".py")]
         own = {path.stem for path in suite} | {"cluster_tools"}

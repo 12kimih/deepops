@@ -38,8 +38,8 @@ warewulf_secure: true
 # (warewulf.conf wwclient: port). Warewulf's own, 987, lies in the ranges the RPC
 # clients take reserved ports from (the kernel's sunrpc 665-1023, libtirpc's
 # bindresvport 600-1023, then 512-599): a node's NFS mount held it, and wwclient, which
-# binds that one port, could not reach the server and held the boot for minutes
-# (2026-12-12). Below 512 no RPC client takes it.
+# binds that one port, could not reach the server and held the boot for minutes.
+# Below 512 no RPC client takes it.
 warewulf_wwclient_port: 511
 # A directory holding the SSH host keys the nodes serve now, from the provisioner this one
 # replaces, which become Warewulf's own: the nodes keep their host keys, so the users'

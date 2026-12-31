@@ -24,7 +24,7 @@ What decides a component, read from the tree, never listed apart:
     role counts those, and one that reads them all counts none: who is in the roster is
     the digest of one role (ROSTER), recorded by the playbook that applies the roster
     everywhere it is read. Counted by each reader, one new person put 31 components of
-    every host behind, and their playbooks ran whole (2026-12-17);
+    every host behind, and their playbooks ran whole;
   - the inventory's groups the code and those values read (groups, group_names, the
     play's hosts): adding a host to a group changes what reads that group everywhere.
 component_record is left out of every other closure and has its own digest: every
@@ -39,7 +39,7 @@ Files count by what they say to whoever reads them (source_meaning.py): YAML and
 parsed, a filter's file by the functions that are named, a module by its syntax tree, what is put
 on a host by its text. So a comment, a new filter beside another, and an unrelated commit move no
 digest, and a working tree with uncommitted changes hashes what is on disk; a config file in YAML
-the same (2026-12-09: one comment in people.yml put every component of every host behind). A
+the same (one comment in people.yml put every component of every host behind). A
 component's state (deepops_components) counts by what it comes to on the host.
 
   component_source.py [--config DIR] digest [--hosts H1,H2]
@@ -101,8 +101,8 @@ REPO_DIRECTORY = re.compile(r"/\.\./\.\./([\w-][\w./-]*)/\{\{")
 DIGEST_LENGTH = 16
 # Part of every digest: raised when the digests hosts recorded may be wrong, so that each
 # component is deployed once more. 2: a play recorded a role it had used a part of as
-# deployed whole (2026-12-23).
-# 3: a file counts by what it says, a filter by the function named (2026-12-28).
+# deployed whole.
+# 3: a file counts by what it says, a filter by the function named.
 RECORDS = 3
 IDENTIFIER = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 # A comment line (YAML, shell, Python) or a Jinja comment: names there are not read.
@@ -134,7 +134,7 @@ REGISTRY = "deepops_component_registry"
 # Each component's state on the host, worked out from the map above, the switches and the whole
 # inventory. It counts by what it comes to there (component_expected.desired) for the components
 # that are asked of it, never by how: a new kind of rule for one component put a hundred others
-# behind on every host, and a host more in any group would have (2026-12-28).
+# behind on every host, and a host more in any group would have.
 STATES = "deepops_components"
 # What of its state a run is to bring about, which each play hands its role beside STATES.
 PHASE = "deepops_phase"
@@ -491,7 +491,7 @@ class Closure:
     def whole_run(self, role):
         """ROLE's own tasks files its main runs. Of a shared role they are its own digest's,
         also where a part others include runs them (cluster_tools_lib's command looks at the
-        live package first): one changed module put 38 components behind (2026-12-08)."""
+        live package first): one changed module put 38 components behind."""
         if role not in self._whole:
             found, todo = set(), [self.task_file(role, "main")]
             while todo:
@@ -507,7 +507,7 @@ class Closure:
         """Where ROLE's own run starts: main, and for a role that is not shared every
         tasks file of its own as well. Most pick theirs by state (include_tasks:
         "{{ x_state }}.yml"), which no static reading follows, and each runs in some state,
-        so what they include counts as main's does (2026-11-29: the cluster_tools_lib parts
+        so what they include counts as main's does (the cluster_tools_lib parts
         present.yml includes never counted). A shared role's whole run is its main; its other
         tasks files are the parts the roles that include them own."""
         if role in self.shared:
@@ -527,7 +527,7 @@ class Closure:
     def givers(self, role):
         """The roles whose defaults and vars ROLE's run sees: those it reaches, and what a
         shared role it pulls in is and brings, whose run alone is another digest's. Of
-        cluster_tools_lib's paths a tool read, none counted for the tool (2026-12-26)."""
+        cluster_tools_lib's paths a tool read, none counted for the tool."""
         found, todo = set(), {*self.reached(role), *self.pulls(role)}
         while todo:
             found |= todo
@@ -538,7 +538,7 @@ class Closure:
         """{name: (file, value)} of the defaults and vars the plays that apply ROLE hand it as
         its settings, from the roles they apply beside it, with what those values read in
         turn. The secrets a site config lacks (site_secrets) are lists of slurm_paths and
-        prometheus_paths: a list gained one, and no deploy made it (2026-12-28). Whether ROLE
+        prometheus_paths: a list gained one, and no deploy made it. Whether ROLE
         runs at all (when) and in which state are counted by what they come to (STATES)."""
         given, todo = {}, set()
         for rel in sorted(self.playbooks({role})):
@@ -600,7 +600,7 @@ class Closure:
         """The playbooks (outside the two deploys) that apply one of ROLES, and what they
         import: a whole deploy one imports (a node image's build) counts for nobody, each
         playbook in it being its own component's. Through it a line of any playbook moved
-        `facts` on every host, whose playbook is another component's (2026-12-26)."""
+        `facts` on every host, whose playbook is another component's."""
         found = {rel for rel, names in self._applied().items() if names & roles}
         todo = sorted(found)
         while todo:
@@ -814,12 +814,12 @@ class Closure:
         programs = [p for p in files if not self.expressions(p) and PEOPLE in self.words(p)]
         exprs += [PEOPLE] if programs else []
         # A default a comment or a program's prose names is not read: 87 components took a
-        # table one comment mentions, and were behind at each change of it (2026-12-17).
+        # table one comment mentions, and were behind at each change of it.
         names = set(words)
         code = "\n".join(self.text(p) for p in sorted(files) if PurePosixPath(p).parts[2:3] != ("meta",))
         quoted = set(re.findall(r"['\"](\w+)['\"]", COMMENT.sub("", code))) | {component}
         # The defaults it reads, of every role that gives it some: an inert one too, as its
-        # entries are what reaches the code (2026-12-16: every login leftover kind went
+        # entries are what reaches the code (every login leftover kind went
         # to enforce in deploy_defaults, inert, and no server's host_evidence moved).
         entries = {}
         for r in sorted(self.givers(role) - {role}):
@@ -839,7 +839,7 @@ class Closure:
                 value = {k: v for k, v in value.items() if k in quoted}
             elif name == PLATFORMS and isinstance(value, dict):
                 # one more role pending on a platform is no change to the components that
-                # never run it (2026-12-15: a new role in the lists put every component of
+                # never run it (a new role in the lists put every component of
                 # every cluster behind)
                 value = {
                     k: {**v, "pending": platforms.pending(value, k, reached), "not_offered": {}}
@@ -874,7 +874,7 @@ class Closure:
             how[rel] = wider(how[rel], names_of) if rel in how else names_of
         lines = [f"{p} {self.says(p, how[p])}" for p in sorted(how)]
         # What the code names of a collection, a module's or a filter's full name
-        # (ansible.posix.mount), brings its version: a bump put nothing behind (2026-12-26).
+        # (ansible.posix.mount), brings its version: a bump put nothing behind.
         said = COMMENT.sub("", code)
         lines += [
             f"{REQUIREMENTS}:{name} {version}" for name, version in sorted(self.collections.items())
@@ -1091,7 +1091,7 @@ class Sources:
 
     def _config_data(self, rel):
         """The YAML of the config's file REL, parsed once: each host's every reader asks for the
-        roster (7 s of a digest's run, 2026-12-28)."""
+        roster (7 s of a digest's run)."""
         if rel not in self._parsed:
             self._parsed[rel] = settings.load(self.config.tree.text(rel))
         return self._parsed[rel]
@@ -1160,7 +1160,7 @@ class Sources:
         # roster's file through people_roster): those count too, to any depth. So does a
         # default that is one, hashed or not: a role of defaults alone (prometheus_paths)
         # is inert, and grafana_upstream's default named the site's grafana_port, which
-        # moved no gateway digest (2026-12-14).
+        # moved no gateway digest.
         todo, followed = sorted(owned, reverse=True), set()
         if component == ROSTER:  # its run converges the accounts and QoS of this file too
             todo += [name for name in (ACCOUNTING_FILE,) if name in resolved]
@@ -1325,7 +1325,7 @@ def image_digests(data, nodes):
     NODES that boot it: per component the digest its nodes share, or {node: digest} where
     a setting of a node's own makes them differ (pick() reads either). The image is no
     host of the inventory, so it had none: a node that rebooted said of every component
-    that it was never deployed there (2026-12-23), and nothing could say an image was
+    that it was never deployed there, and nothing could say an image was
     older than the checkouts."""
     out = {}
     for name in sorted({c for n in nodes for c in data.get(n, {})}):

@@ -11,7 +11,7 @@ system, a forced removal of a list) is known here.
 
 Each also carries the process that made it (PROCESS: the boot, its PID and its start
 time). A test ended before its cleanup ran (a check's fail-fast or time limit kills it)
-leaves its --rm container running for good, a Grafana for days (2026-12-15); the first
+leaves its --rm container running for good, a Grafana for days; the first
 test that asks for the daemon (available()) removes those whose process is gone (reap),
 and nothing else.
 """
@@ -250,7 +250,7 @@ def keep(image, archive):
 def fetch(image):
     """IMAGE on this host, pulled when it is not. docker run pulls too, inside the time its
     caller gives the container to start: on a host's first run over a slow network each test
-    ran out of it, and said docker run was slow (2026-12-26)."""
+    ran out of it, and said docker run was slow."""
     if call("image", "inspect", image, capture_output=True).returncode == 0:
         return
     archive = kept(image)

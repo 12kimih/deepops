@@ -5,7 +5,7 @@ of deepops' tmpfiles.d age rules (cluster_tools.tmpfiles_age).
 
 journald deletes its oldest file when the journal passes SystemMaxUse or SystemMaxFiles
 (roles/journald), whatever its age: on a busy login host one person's session churn
-and a file per user cut the system journal to 11 hours (2026-11-27), unseen until a
+and a file per user cut the system journal to 11 hours, unseen until a
 look back found nothing. This reads `journalctl --system --header` (each file's head
 entry, small, never the entries) and writes, through write_atomic:
 

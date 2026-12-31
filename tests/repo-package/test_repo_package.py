@@ -512,7 +512,7 @@ class Simulation(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("rpm") and Path("/usr/bin/dnf").exists(), "needs an rpm host")
     def test_a_version_in_a_dnf_spec_is_no_part_of_the_name(self):
-        # 2026-12-26: Docker's record named docker-ce-29.10.2, a package no host has, and
+        # Docker's record named docker-ce-29.10.2, a package no host has, and
         # the installed one read as claimed by nobody.
         def rpm(*args):
             return subprocess.run(["rpm", "-q", "--qf", *args], capture_output=True, text=True).stdout

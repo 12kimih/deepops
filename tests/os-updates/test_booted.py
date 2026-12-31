@@ -2,7 +2,7 @@
 of the package lists on it, in its image and running alike (deepops_warewulf_booted). A
 run on a running node had chosen by deepops_image_build, an image build's own, and turned
 dnf-automatic on there: each node upgraded in memory on its own day, unlike the others
-and its image, until its next boot (2026-12-20). The image takes the security fixes at
+and its image, until its next boot. The image takes the security fixes at
 each build instead, never the held-back stacks."""
 
 import sys

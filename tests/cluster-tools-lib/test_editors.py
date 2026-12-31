@@ -41,7 +41,7 @@ class Editors(unittest.TestCase):
                 self.assertFalse(editors.installed(f"{HOME}/{path}", home), path)
 
     def test_the_io_rule_and_the_leftovers_rule_know_the_same(self):
-        """2026-12-26: the I/O rule knew VS Code's two folders, the leftovers' rule six: a Cursor
+        """The I/O rule knew VS Code's two folders, the leftovers' rule six: a Cursor
         whose server read a large project was ended, and its windows with it."""
         with tempfile.TemporaryDirectory() as d:
             for n, path in enumerate(SERVERS + BESIDE):

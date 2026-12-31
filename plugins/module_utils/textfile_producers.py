@@ -4,7 +4,7 @@ refresh, and the end of a play that wrote the component record).
 
 A producer is {name, textfile, empty, playbook, on}, as the filter textfile_keep_producer
 gives it. One task for all of it: as eight, each on every host and at every play's end, it
-took longer than most plays did (2026-12-17).
+took longer than most plays did.
 
 A producer that asks the network says so in its unit, as systemd.special(7) has it for one
 that needs the network: Wants=network-online.target. It is started and not waited for: how

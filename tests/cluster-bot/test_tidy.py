@@ -147,7 +147,7 @@ class Tidy(unittest.TestCase):
         self.assertIn("with 1 of its replies", entry["text"])
 
     def test_an_integrations_messages_are_counted_and_with_by_hand_each_linked(self):
-        """2026-11-30: 173 links a run made the output unreadable; a count per poster by
+        """173 links a run made the output unreadable; a count per poster by
         default, each link with --by-hand."""
         _, lines, _ = run(self.slack, dry_run=False)
         heads = [line for line in lines if "by hand in the Slack client" in line]
@@ -412,7 +412,7 @@ class Records(unittest.TestCase):
                     self.assertEqual(planned, [], f"{case} in {role}: {[a['what'] for a in planned]}")
 
     def test_a_batch_of_copies_with_the_same_block_ids_is_logged_once(self):
-        """2026-11-30: a report and its reply carried the same block_id; their copies in one
+        """A report and its reply carried the same block_id; their copies in one
         log entry were refused (invalid_blocks), and a record per delete took minutes."""
         s = FakeChannel()
         same = [

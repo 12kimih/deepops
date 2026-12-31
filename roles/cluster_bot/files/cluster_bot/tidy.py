@@ -367,7 +367,7 @@ def tidy(slack, channels, ctx, log, deletes, dry_run=True, pause=time.sleep, eve
                 continue
             due.append((a, mine, extra))
         # Logged whole a batch at a time, then deleted: the record goes first, and the day
-        # log is read once a batch, not once a message (2026-11-30: 250 deletes took minutes).
+        # log is read once a batch, not once a message (250 deletes took minutes).
         for i in range(0, len(due), LOG_BATCH):
             batch = due[i : i + LOG_BATCH]
             deletes.record(slack, remove.log_entry(TIDY, cid, [(a["message"], mine) for a, mine, _ in batch]))

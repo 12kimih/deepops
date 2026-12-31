@@ -38,7 +38,7 @@
 A message the bot keeps up to date (a list edited in place, a day's log) is marked with
 Slack's message metadata (event_type KEPT, payload {"key", "part"}) and found in the
 channel's history, never only through a ts the caller kept: a record lost, unreadable or
-from before a restart posted a second copy beside the first (the ban list, 2026-11-26).
+from before a restart posted a second copy beside the first (the ban list).
 keep() reads the history before it posts and on its first round in a process, adopts
 one copy (the recorded one, else the newest), deletes the others with their replies,
 and keeps the full text in the thread, one reply per page, edited in place and the
@@ -128,7 +128,7 @@ API = "https://slack.com/api/"
 TIMEOUT = 30
 # The longest Retry-After a rate-limited call waits before its one retry (seconds).
 RETRY_MAX = 60
-# A call that failed in transit (a reset, a timeout, an answer cut short: 2026-11-30, an
+# A call that failed in transit (a reset, a timeout, an answer cut short: an
 # IncompleteRead of conversations.list) or that Slack failed (5xx) is sent again, this many
 # tries in all, after TRANSIENT_WAIT seconds, doubling, when sending it twice does nothing
 # twice (REPEATABLE).
@@ -937,7 +937,7 @@ def copies(head, messages):
     of MESSAGES ({"text", "blocks"}, as Slack holds or dm() sent it) as one of its own,
     through rich.quiet (no mention rings, no block_id). A copy is never merged with
     another or with HEAD: Slack took the original as it was, so it takes the copy, whatever
-    its limits (2026-11-30: merged copies were msg_blocks_too_long)."""
+    its limits (merged copies were msg_blocks_too_long)."""
     out = [(rich.plain(head), rich.blocks(head))]
     for m in messages:
         text = rich.quiet_text(m.get("text")) or rich.plain(head)
@@ -1097,7 +1097,7 @@ def shows_alike(a, b):
     """Whether blocks A and B show the same: their types in order and what they read
     (rich.read). The one comparison of what was sent with what Slack holds: Slack stores
     a block with ids and flags of its own and splits rich text its own way, so the JSON of
-    a message read back never equals what was posted (2026-12-03: a rule comparing JSON
+    a message read back never equals what was posted (a rule comparing JSON
     edited the same messages on every run)."""
     return [x.get("type") for x in a or []] == [x.get("type") for x in b or []] and rich.read(a) == rich.read(
         b

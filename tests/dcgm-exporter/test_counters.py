@@ -1,5 +1,5 @@
 """roles/nvidia-dcgm-exporter/files/dcgm-exporter-counters.py: the exporter is restarted
-where a GPU's profiling counters stand still under work (2026-12-26: 25 hours of a GPU's
+where a GPU's profiling counters stand still under work (25 hours of a GPU's
 jobs were told as computing nothing), and nowhere else."""
 
 import importlib.util

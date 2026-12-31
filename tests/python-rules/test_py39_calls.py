@@ -2,7 +2,7 @@
 the platforms' (Rocky Linux 9). ruff's target-version py39 judges syntax alone: the
 cluster bot's error handler passed traceback.print_exception the exception by itself,
 which 3.10 brought, so on Rocky Linux 9 the handler raised in turn, the failure was never
-counted and its traceback never printed (found by running the tests on 3.9, 2026-12-26).
+counted and its traceback never printed (found by running the tests on 3.9).
 """
 
 import ast

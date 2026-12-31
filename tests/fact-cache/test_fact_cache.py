@@ -82,7 +82,7 @@ class Kept(unittest.TestCase):
 class InMemory(unittest.TestCase):
     def test_what_no_task_reads_is_left_out(self):
         """Every install asks who owns a held package; the rest of the record is 60 KB that
-        Ansible copied for each task of each host (2026-12-26)."""
+        Ansible copied for each task of each host."""
         record = {"components": {"x": {"state": "present"}}, "named": {"r": ["p"]},
                   "items": {"package:p": ["x"], "file:/etc/x": ["x"]}}  # fmt: skip
         cache = inventory_facts.CacheModule.__new__(inventory_facts.CacheModule)

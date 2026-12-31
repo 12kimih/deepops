@@ -13,8 +13,7 @@
 # checkout DEEPOPS_FROM where this clone has not got it (a push from another clone), else origin's
 # main, fetched, which is what scripts/deepops/sync.py brings in. Never the clone's own
 # HEAD: the shared clone is behind main until the owner syncs it, and judging by it
-# refused every regenerated page while deepops' check, judging by main, demanded one
-# (2026-11-26).
+# refused every regenerated page while deepops' check, judging by main, demanded one.
 set -euo pipefail
 
 tree="$(git write-tree)"
@@ -50,7 +49,7 @@ cd "${work}/deepops"
 export DEEPOPS_CONFIG_DIR="${site}" DEEPOPS_SITE_REV="${tree}"
 # Every check, as scripts/check.sh runs them on the config it links: a list kept here
 # let a value the full check refuses (machines) be committed to a site check.sh never
-# links (2026-12-21).
+# links.
 "${deepops}/.venv/bin/python" scripts/deepops/config_lint.py
 "${deepops}/.venv/bin/python" scripts/docs/generate.py --check --site
 # The roster as staged, with the settings beside it: a UID a lab's group already has

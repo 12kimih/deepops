@@ -168,7 +168,7 @@ or a run from another operator's machine.
   with what they call. What is put on a host as a file counts by its text, its comments too, and
   so does what no parser takes. A component's state (`deepops_components`) counts by what it
   comes to on the host, for the components that are asked of it: worked out from the whole map
-  and every group, it put a hundred components behind for a rule of one (2026-12-28). A
+  and every group, it put a hundred components behind for a rule of one. A
   working tree with uncommitted changes counts as it is, a config file in YAML (the
   roster) as parsed. `land.py` says what of a change puts ten components or more behind on
   every host (`component_source.py wide`): often a narrower one does. component_record itself is left out of every
@@ -190,7 +190,7 @@ or a run from another operator's machine.
   a day with the playbook. A host that answers but exports no record at all
   (`roles/os_updates`, which exports it, never deployed there:
   `deepops:component_record_unreported:info`) has nothing to compare, so everything wanted
-  present there counts as never deployed (2026-12-02: master's rsyslog config dated from June,
+  present there counts as never deployed (master's rsyslog config dated from June,
   imjournal holding 27G of deleted journals, and nothing said so). A component the site
   holds back on a host (`deepops_deploy_holds`, `deepops_component_held_info`) never warns
   there, while another cluster of the inventory that does not hold it is behind as ever, and a
@@ -418,7 +418,7 @@ clients before the server.
 - Reboot-class and access-class components never go implicitly: the NVIDIA driver,
   Docker, authentication (NIS, the directory), fail2ban (its removal lifts every
   ban), the Storage Scale client, and the NFS server (unexporting /home hangs every
-  client, as on 2026-11-18), among others. Their registry entry
+  client), among others. Their registry entry
   says `removal: explicit`; where no rule holds the map gives `kept` and the role does
   nothing. The site retires one by naming it in `deepops_component_removals`: it goes
   from every host no rule wants it on and stays where one does. Naming a component

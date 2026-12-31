@@ -169,7 +169,7 @@ class Stack(unittest.TestCase):
 
     def test_the_bots_account_is_listed_wherever_its_way_in_is_used(self):
         """A compute node refused the bot by pam_slurm_adopt although its key was authorized
-        there: the list named people alone (2026-12-26)."""
+        there: the list named people alone."""
         logins = yaml.safe_load((ROOT / "roles/slack_defaults/vars/main.yml").read_text())[
             "cluster_bot_access_logins"
         ]

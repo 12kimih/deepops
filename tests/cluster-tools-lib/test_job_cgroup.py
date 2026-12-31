@@ -1,7 +1,7 @@
 """cluster_tools.job_cgroup: whose a process is, by the cgroup structure, on every case of
 tests/lib/slurm_cgroups.json (the epilog's bash is tested on the same cases,
 tests/slurm-epilog). Before, a job was found by a job_<id> directory name: on Slurm 26.05,
-which names it by the job's SLUID, no process was ever in a job (2026-11-27)."""
+which names it by the job's SLUID, no process was ever in a job."""
 
 import json
 import re

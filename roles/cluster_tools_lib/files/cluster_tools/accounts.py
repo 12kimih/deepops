@@ -2,7 +2,7 @@
 that is none of deepops' service accounts (roles/system_accounts).
 
 The service accounts have fixed numbers that may lie in that range (slurm's 22078):
-read by the range alone, a service was a person. 2026-12-15: the reserved-ports table
+read by the range alone, a service was a person. The reserved-ports table
 dropped what slurmctld sent, and no client reached the controller. Their numbers are
 in the site facts (cluster_tools.site, service_uids: roles/cluster_tools_lib publishes
 roles/system_accounts' system_account_uids where these tools run). Facts that are missing
@@ -100,7 +100,7 @@ def unnamed(user):
 
     Why there is none cannot be told here. Python's KeyError, the errno of getpwuid_r and
     nss_sss itself say "no such account" for one the directory has never heard of and for
-    one it holds while sssd is out of reach alike (2026-12-26, sssd's directory hidden
+    one it holds while sssd is out of reach alike (sssd's directory hidden
     from a process: NSS_STATUS_NOTFOUND, errno 0), and sssd does so for one it has not
     cached while its server is away. A login of digits alone is none useradd(8) makes."""
     return not user or user.isdigit()

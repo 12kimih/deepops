@@ -72,7 +72,7 @@ bmc_fan_mode: null
 bmc_cold_reboot: false
 # How long the power stays off in that cycle (IPMI Set Power Cycle Interval, 1-255 s):
 # the BMC's own default, about a second, did not bring a riser's GPUs back; 80 s by
-# hand did (gpu-class server, 2026-11-23).
+# hand did (gpu-class server).
 bmc_cold_reboot_off_seconds: 30
 
 

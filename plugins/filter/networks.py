@@ -144,7 +144,7 @@ def _address(host_vars, networks, facts=None):
     ]
     # The first network of the list that holds one: the facts list a host's addresses in no
     # order of its own, and one of 31 hosts was given its IPoIB address where every other
-    # had its Ethernet one, which its peers' keys did not allow (2026-12-26).
+    # had its Ethernet one, which its peers' keys did not allow.
     held = [
         a for net in networks or [] for a in addresses_in_networks([str(a) for a in candidates if a], [net])
     ]

@@ -5,7 +5,7 @@
 # Grafana can serve TLS by itself, but it takes a client's address from the request's
 # X-Forwarded-For and X-Real-IP headers, whoever sends them: served directly, a guesser
 # names another address in each try, and a ban read from its log would hit someone else
-# (observed on 13.4.0, 2026-12-13). The gateway writes those headers itself, logs the
+# (observed on 13.4.0). The gateway writes those headers itself, logs the
 # connection's own address for roles/fail2ban's web jail, and slows down password tries.
 
 # present, absent or kept (docs/deepops/component-state.md); a deploy sets it from

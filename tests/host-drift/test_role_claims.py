@@ -227,7 +227,7 @@ class WrittenIsRecorded(unittest.TestCase):
     """Every file a deployed role writes where the hand-change report looks (the audited
     directories and /etc/systemd/system) is in the role's record declaration: its
     <role>_items or a component_record_items it passes, by the variable or the path it
-    writes, or under a dir: it claims. 2026-12: the first deploy of the report found
+    writes, or under a dir: it claims. The first deploy of the report found
     node_user_policy's kept textfile and nfs's start-failure check in no record."""
 
     def setUp(self):

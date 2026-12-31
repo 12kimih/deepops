@@ -17,7 +17,7 @@ export ANSIBLE_LOCALHOST_WARNING=False ANSIBLE_INVENTORY_UNPARSED_WARNING=False
 # Test runs leave no ARA record and share no cached facts (scripts/deepops/unrecorded.py):
 # no callback plugins, a fact cache of their own.
 # Every case makes its own state directory with mktemp: all of them under one, which
-# goes at exit (thousands had stayed in /tmp, 2026-12-06).
+# goes at exit (thousands had stayed in /tmp).
 TMPDIR="$(mktemp -d)"; export TMPDIR
 trap 'rm -rf "${TMPDIR}"' EXIT
 ANSIBLE_CALLBACK_PLUGINS="$(mktemp -d)"; export ANSIBLE_CALLBACK_PLUGINS
@@ -25,7 +25,7 @@ ANSIBLE_CACHE_PLUGIN_CONNECTION="$(mktemp -d)"; export ANSIBLE_CACHE_PLUGIN_CONN
 fail=0
 pass() { echo "ok   - $1"; }
 # A failed case shows the run it judged: a failure once read only "FAIL - <case>" for
-# every case after one (2026-11-24), and nothing said why.
+# every case after one, and nothing said why.
 bad()  {
     echo "FAIL - $1"
     [ -n "${out:-}" ] && printf '%s\n' "$out" | grep -E 'fatal:|FAILED!|ERROR|msg:' | head -20 | sed 's/^/       /'

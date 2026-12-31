@@ -3,7 +3,7 @@
 Ansible works a variable out again at each mention, on the controller, for each host: one
 whose expression walks the whole component map for every host (alertmanager_hosts, 0.3 s)
 was named some fifty times by a task that installs Alertmanager's service, and each such
-task took 14 s whatever it did, six minutes of a deploy (2026-12-26). Nothing in a role
+task took 14 s whatever it did, six minutes of a deploy. Nothing in a role
 shows it: the expression is one short filter.
 
 Counted, not timed: how many values of settings, containers' entries included, are read

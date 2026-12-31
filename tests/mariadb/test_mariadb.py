@@ -165,7 +165,7 @@ class Galera(unittest.TestCase):
         self.assertEqual(first(None, running=("h1",)), ("", True), "the others join the one that runs")
 
     def test_the_servers_leave_one_after_another(self):
-        """Three stopped at the same moment were every one safe_to_bootstrap: 0 (2026-12-25)."""
+        """Three stopped at the same moment were every one safe_to_bootstrap: 0."""
         work = next(t for t in load("roles/maintenance/tasks/stateful_before.yml") if "block" in t)["block"]
         stop = next(t for t in work if t.get("systemd_unit", {}).get("state") == "stopped")
         self.assertEqual(stop["throttle"], 1)
@@ -199,7 +199,7 @@ class Secure(unittest.TestCase):
 
 class Upgrade(unittest.TestCase):
     def test_a_server_of_an_older_series_is_left_to_its_upgrade(self):
-        """A package only the newer series has took five running servers with it (2026-12-25)."""
+        """A package only the newer series has took five running servers with it."""
         install = next(t for t in load("roles/mariadb/tasks/main.yml") if t.get("name") == "Install MariaDB")
 
         def installs(have, vendor=True, want="12.3"):
@@ -213,7 +213,7 @@ class Upgrade(unittest.TestCase):
         self.assertTrue(installs("10.11", vendor=False, want=""), "the distribution's own")
 
     def test_a_server_whose_data_the_vendor_s_would_not_read_is_refused_first(self):
-        """MariaDB's server started empty beside Ubuntu 26.04's data (2026-12-26)."""
+        """MariaDB's server started empty beside Ubuntu 26.04's data."""
         tasks = load("roles/mariadb/tasks/main.yml")
         check = next(t for t in tasks if "assert" in t)
         added = next(i for i, t in enumerate(tasks) if t.get("include_role", {}).get("tasks_from") == "repo")
@@ -234,7 +234,7 @@ class Upgrade(unittest.TestCase):
     def test_the_system_tables_are_upgraded_and_an_upgrade_that_was_not_says_so(self):
         """The program's label takes it into the server's SELinux domain, where it may neither
         write beside the data nor connect: it failed at every start, unsaid, and the tables
-        stayed old (three servers, 2026-12-26)."""
+        stayed old (three servers)."""
         dropin = load("roles/mariadb/tasks/tables.yml")[0]["systemd_dropin"]["content"]
         self.assertIn(
             "ExecStartPost=-+/usr/bin/setpriv --no-new-privs /usr/bin/mariadb-upgrade --version-check --silent\n",
@@ -305,7 +305,7 @@ class Upgrade(unittest.TestCase):
         )
 
     def test_all_is_downloaded_before_the_backup_and_the_stop(self):
-        """A slow mirror lengthened the outage: the packages came after the stop (2026-12-26)."""
+        """A slow mirror lengthened the outage: the packages came after the stop."""
         block = next(t for t in load("roles/maintenance/tasks/stateful_before.yml") if "block" in t)["block"]
 
         def on(family):

@@ -1,5 +1,5 @@
 """roles/node_user_policy: at a memory limit the kernel ends the largest process, not the
-user manager of a few MiB (2026-12-26: it went first, and every tmux of its person with it,
+user manager of a few MiB (it went first, and every tmux of its person with it,
 as systemd weighs a manager 100 and its services 200 thousandths of the limit over what
 they hold)."""
 

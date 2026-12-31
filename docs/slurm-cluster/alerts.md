@@ -96,7 +96,7 @@ To do: `journalctl -u cluster-bot` on {host} holds the error. / In the Slack app
 
 Evidence: In 1h.
 
-Why: What people sent the bot in Slack that it did not answer as asked (cluster_bot.unanswered): its slash command under a name other than the bot's (answered, but Slack's copy of the app keeps the name until the owner imports the manifest again: /cluster went unanswered for two days after the command became the cluster's name, 2026-12-15), a request no handler takes (the same import, or a form or button of a message from before a deploy), a handler that raised. Each request counted, the first one too.
+Why: What people sent the bot in Slack that it did not answer as asked (cluster_bot.unanswered): its slash command under a name other than the bot's (answered, but Slack's copy of the app keeps the name until the owner imports the manifest again: /cluster went unanswered for two days after the command became the cluster's name), a request no handler takes (the same import, or a form or button of a message from before a deploy), a handler that raised. Each request counted, the first one too.
 
 ### ClusterBotScopesUnchecked
 
@@ -556,7 +556,7 @@ To do: If it goes on, find what starts it on the host with `pgrep -u {user} -a` 
 
 Evidence: Tries refused, Refused on, Team.
 
-Why: A try the policy stopped: the resolver sends a tunnel service's name to an address the table rejects and counts per uid (egress_policy_sinkhole). The program dies at once, so the processes above never show it (2026-12-13: a script had tried every minute for ten days). One that stays up is the alert above's alone: one fact, told once.
+Why: A try the policy stopped: the resolver sends a tunnel service's name to an address the table rejects and counts per uid (egress_policy_sinkhole). The program dies at once, so the processes above never show it (a script had tried every minute for ten days). One that stays up is the alert above's alone: one fact, told once.
 
 ### EgressListenerExposed
 
@@ -674,7 +674,7 @@ To do: Run playbooks/slurm-cluster/prometheus.yml, and playbooks/slurm-cluster/n
 
 Evidence: Configured in Slurm, Scrape targets, Host up for.
 
-Why: A host that should report GPUs (Slurm's GRES inventory, or GPUs DCGM reported in the last week) with no DCGM target at all: GpuMissing and ExporterDown both read the target, so a target Prometheus was never given went unnoticed. Every DCGM target of a cluster went that way when a run limited with -l saw no GPUs on the nodes it left out (2026-12-14).
+Why: A host that should report GPUs (Slurm's GRES inventory, or GPUs DCGM reported in the last week) with no DCGM target at all: GpuMissing and ExporterDown both read the target, so a target Prometheus was never given went unnoticed. Every DCGM target of a cluster went that way when a run limited with -l saw no GPUs on the nodes it left out.
 
 ### GpuCountersStopped
 
@@ -840,7 +840,7 @@ To do: List them with `sudo host-drift show` on each host and settle each: let i
 
 Evidence: Items, Past the hosts' info limit.
 
-Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once (2026-12). The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's, dnf_insecure HostDnfAcceptsUnsigned's.
+Why: One alert a kind across the hosts, not one a host and kind: the first deploy found 187 items on nine hosts and sent 42 alerts at once. The standing list is work waiting (class backlog, roles/alertmanager: said when it begins, then at most twice a day with what joined or left), held a day: an item that appears on a host is HostHandChangeNew's at once, and joins this list after host_drift_new_hours. pam is HostPamStackDrift's, apt_insecure HostAptAcceptsUnsigned's, dnf_insecure HostDnfAcceptsUnsigned's.
 
 ### HostHandChangeNew
 
@@ -924,7 +924,7 @@ To do: On the host, `journalctl -u host-evidence` says why and `systemctl list-t
 
 Evidence: Services, Host up for.
 
-Why: roles/host_evidence reads, every minute, the facts the hosts' alerts state and no exporter gives (the processes on a GPU in no job, who holds the memory, why a unit failed). Without it those alerts say less and a person's GPU process is not told. One command of it that keeps failing while the rest is read (label part) counts too: a query nvidia-smi refused failed every minute on every node, and no GPU process outside a job was ever seen (2026-12).
+Why: roles/host_evidence reads, every minute, the facts the hosts' alerts state and no exporter gives (the processes on a GPU in no job, who holds the memory, why a unit failed). Without it those alerts say less and a person's GPU process is not told. One command of it that keeps failing while the rest is read (label part) counts too: a query nvidia-smi refused failed every minute on every node, and no GPU process outside a job was ever seen.
 
 ### HostEvidenceNeverReported
 
@@ -1068,7 +1068,7 @@ To do: On another host, `journalctl -u rsyslog` says why sending fails. On {host
 
 Evidence: Listener.
 
-Why: The log server (roles/rsyslog_server) has its tree and its age rule, and not one line in it: every client keeps its logs to itself, and a node in memory loses them at its next boot. A cluster's clients forwarded nowhere for three days (2026-12), each service running and every deploy passing. No time at all is the measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the clients' own deploy or boot.
+Why: The log server (roles/rsyslog_server) has its tree and its age rule, and not one line in it: every client keeps its logs to itself, and a node in memory loses them at its next boot. A cluster's clients forwarded nowhere for three days, each service running and every deploy passing. No time at all is the measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the clients' own deploy or boot.
 
 ### LogClientSilent
 
@@ -1258,7 +1258,7 @@ To do: `systemctl start {name}` on the host starts it and `journalctl -b -u {nam
 
 Evidence: Stopped units on the host, Failed units on the host, Host up for.
 
-Why: A unit the host starts at boot that ran and was stopped is inactive, not failed, so the alert above never sees it: a package's script stopped the accounting database that way for three hours (2026-12-05). roles/host_evidence names such units (a service, socket, timer or path among default.target's dependencies that ran ten minutes or more since boot); a unit meant to stay off is disabled or masked, and then is not among them.
+Why: A unit the host starts at boot that ran and was stopped is inactive, not failed, so the alert above never sees it: a package's script stopped the accounting database that way for three hours. roles/host_evidence names such units (a service, socket, timer or path among default.target's dependencies that ran ten minutes or more since boot); a unit meant to stay off is disabled or masked, and then is not among them.
 
 ### HostFirewallTableMissing
 
@@ -1318,7 +1318,7 @@ To do: `journalctl -u NAME` on the host says how each ended. Several at once wer
 
 Evidence: Started again, Host up for.
 
-Why: A unit that ended by itself and was started again at once is running when anything looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a controller were all removed and back 10 s later with nothing said (2026-12). A deploy or a person restarting a unit is no such end. One alert a host, the units in its evidence; one that keeps ending keeps it firing.
+Why: A unit that ended by itself and was started again at once is running when anything looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a controller were all removed and back 10 s later with nothing said. A deploy or a person restarting a unit is no such end. One alert a host, the units in its evidence; one that keeps ending keeps it firing.
 
 ### HostUserManagersFailed
 
@@ -1330,7 +1330,7 @@ To do: `systemctl --failed 'user@*'` and `journalctl -b -u 'user@*'` on the host
 
 Evidence: Failed user managers, Threshold, Other failed units on the host, Host up for.
 
-Why: The user managers of this many people failed on one host at once (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a cause in the system (the PAM stack, logind, the home filesystem), not in each person's units. One person's failing told of a PAM regression on 2026-12-03.
+Why: The user managers of this many people failed on one host at once (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a cause in the system (the PAM stack, logind, the home filesystem), not in each person's units. One person's failing has told of a PAM regression.
 
 ### HostSystemdUnresponsive
 
@@ -1416,7 +1416,7 @@ To do: Check the cable, the transceiver and the switch port. `perfquery -x -C {d
 
 Evidence: Symbol errors (65535 is the most counted), Receive errors, Times the link dropped.
 
-Why: The port counters node_exporter reads (sysfs: symbol_error, port_rcv_errors) are the InfiniBand PMA's 16-bit ones, which stop at 65535 until cleared or the host boots: a failing link filled both within hours and then counted nothing, so its increase read as a healthy one's (2026-12-23, 87 billion by the 64-bit counters). A counter at its end is therefore itself the fault.
+Why: The port counters node_exporter reads (sysfs: symbol_error, port_rcv_errors) are the InfiniBand PMA's 16-bit ones, which stop at 65535 until cleared or the host boots: a failing link filled both within hours and then counted nothing, so its increase read as a healthy one's (87 billion by the 64-bit counters). A counter at its end is therefore itself the fault.
 
 ## ingress-policy.yml
 
@@ -1588,7 +1588,7 @@ To do: Compare /proc/PID/cgroup of one of its job's processes with what roles/io
 
 Evidence: Job cgroups with no job id, Jobs holding its GPUs, Services.
 
-Why: It counts, but no job: a node with jobs where io-usage succeeds yet exports no job series. Slurm names job cgroups by an opaque id since 26.05, not job_<id>: the count then found no job on any node for 8 days unnoticed (2026-11-27). The alert above only proves the count ran, not that it saw what it is for.
+Why: It counts, but no job: a node with jobs where io-usage succeeds yet exports no job series. Slurm names job cgroups by an opaque id since 26.05, not job_<id>: the count then found no job on any node for 8 days unnoticed. The alert above only proves the count ran, not that it saw what it is for.
 
 ### IoUsageJobsUnmapped
 
@@ -1750,7 +1750,7 @@ To do: To hold it, run `sudo maintenance-window CONFIG confirm` on {host} (CONFI
 
 Evidence: Work done.
 
-Why: A window takes the cluster only once an administrator confirmed it (`maintenance-window <config> confirm`); at a start not confirmed it is called off. A window on report takes nothing and exports no confirmed series. From a week before, so the person who stated it is asked again while there is time (2026-12-21: a window stated a week before ran while they had forgotten it).
+Why: A window takes the cluster only once an administrator confirmed it (`maintenance-window <config> confirm`); at a start not confirmed it is called off. A window on report takes nothing and exports no confirmed series. From a week before, so the person who stated it is asked again while there is time (a window stated a week before ran while they had forgotten it).
 
 ### MaintenanceWindowNotRun
 
@@ -2076,7 +2076,7 @@ To do: On the host, `sudo unattended-upgrade --dry-run -d` says why each waits a
 
 Evidence: Pending packages, Services.
 
-Why: What unattended upgrades installs itself (security fixes and what a role gives it of its own repository, not held back), pending past its daily runs: a run failed or stopped partway (2026-12-03: 14 of 29 on master).
+Why: What unattended upgrades installs itself (security fixes and what a role gives it of its own repository, not held back), pending past its daily runs: a run failed or stopped partway (14 of 29 on master).
 
 ### OsUpdatesOverdue
 
@@ -2112,7 +2112,7 @@ To do: Plan a maintenance and run `ansible-playbook -K playbooks/utilities/packa
 
 Evidence: Pending packages, Pending since, Threshold, Slurm state.
 
-Why: Many updates pending, however long: the age clocks above start when the metrics first ran, so a pile from before then waited weeks unsaid (2026-12-14: 196, 44 of them security, on hosts outside the rolling round). The threshold is prometheus_os_updates_piled_up (deepops_os_updates_piled_up_threshold).
+Why: Many updates pending, however long: the age clocks above start when the metrics first ran, so a pile from before then waited weeks unsaid (196, 44 of them security, on hosts outside the rolling round). The threshold is prometheus_os_updates_piled_up (deepops_os_updates_piled_up_threshold).
 
 ### OsRebootPending
 
@@ -2260,7 +2260,7 @@ To do: Run `uv run scripts/deepops/deploy.py --only {playbook} -l {host}`. / Run
 
 Evidence: Components.
 
-Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once (2026-12-05), each its own line of one message that grew as each pair came due. Its value is the hosts behind; the notice names them in the command and the components beside it. A day: a sync is not an emergency. Three let 65 components fall behind unsaid (2026-12-08): playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
+Why: One alert a playbook to run, not one a host and component: a change across the roles left 298 host-and-component pairs behind at once, each its own line of one message that grew as each pair came due. Its value is the hosts behind; the notice names them in the command and the components beside it. A day: a sync is not an emergency. Three let 65 components fall behind unsaid: playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog, roles/alertmanager: said when it begins, then at most twice a day).
 
 ### NodeImageBehind
 
@@ -2626,7 +2626,7 @@ To do: Install its CacheVault module. If it will get none, set `raid_cache_prote
 
 Evidence: CacheVault present, BBU present, Declared, Virtual drives, Drives not online, Rebuilding, Controller.
 
-Why: Without a CacheVault (or BBU) the controller writes every block through to the drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS server on it stalls its clients (2026-12-03). The site declares what the controller has (raid_cache_protection, roles/raid_defaults; the collector says it as raid_cache_protection_declared), and what is measured is told only when it differs: a controller declared to have none, for good, alerts no one for it. A collector that says no declaration (an older one) is taken to expect protection.
+Why: Without a CacheVault (or BBU) the controller writes every block through to the drives (Cache When BBU Bad is off): a parity array then writes slowly, and an NFS server on it stalls its clients. The site declares what the controller has (raid_cache_protection, roles/raid_defaults; the collector says it as raid_cache_protection_declared), and what is measured is told only when it differs: a controller declared to have none, for good, alerts no one for it. A collector that says no declaration (an older one) is taken to expect protection.
 
 ### RaidWriteBackUnprotected
 
@@ -3078,7 +3078,7 @@ To do: Correct a waiting job's memory with `scontrol update JobId=ID MinMemoryCP
 
 Evidence: Share of the default.
 
-Why: The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was mended, those that still wait can be put right, those that run keep it to their end. Without this nobody saw them any more, and a node half used looked like a new fault (2026-12-26).
+Why: The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was mended, those that still wait can be put right, those that run keep it to their end. Without this nobody saw them any more, and a node half used looked like a new fault.
 
 ### SlurmGpuMetricsStale
 

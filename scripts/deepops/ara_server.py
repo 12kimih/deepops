@@ -7,7 +7,7 @@ unit, enabled once and up after every boot, not something each run starts.
 
 It listens on a unix socket, never on TCP: on a shared login node a TCP port is every
 user's to read, write and, while the server is down, take over (the first version
-served 127.0.0.1:8000 to every account of the host, 2026-11-24). Each person's server
+served 127.0.0.1:8000 to every account of the host). Each person's server
 has its own unit and its socket in /run/deepops-ara-<user>/, a directory systemd makes
 for that person alone (0700, RuntimeDirectory=) and removes when the unit stops; only
 root can make anything in /run. A run uses a socket only when it is a socket owned by
@@ -37,7 +37,7 @@ SOCKET = "/run/deepops-ara-{user}/ara.sock"
 # test keeps it equal to WORKER_TIMEOUT), the recorder waiting for the answer
 # (RECORDER_TIMEOUT). At gunicorn's default 30 s, equal to the other two, workers were
 # killed mid-request while the disks were saturated, and each took a result with it
-# (ARA 446-451, 2026-11-29).
+# (ARA 446-451).
 WORKER_TIMEOUT = 90
 RECORDER_TIMEOUT = 120
 
@@ -46,7 +46,7 @@ def serves_this_run(environ=os.environ):
     """Whether the server holds the database this run would write offline: no setting
     points it elsewhere. A run with its own database (a test's, a scratch play's) is
     never sent to the server, whose history is the operator's: tests run beside a live
-    server recorded into it (2026-11-24)."""
+    server recorded into it."""
     base = environ.get("ARA_BASE_DIR")
     if base is not None and os.path.realpath(os.path.expanduser(base)) != os.path.realpath(
         os.path.expanduser(BASE_DIR)

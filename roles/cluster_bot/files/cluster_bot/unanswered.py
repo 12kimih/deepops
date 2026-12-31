@@ -7,7 +7,7 @@ the manifest the deploy writes, changed only when the owner imports it; a messag
 before a deploy keeps the buttons and forms of its time. Where they and the bot differ,
 Slack still sends the request: unanswered, it was only a line in the journal (Bolt's
 "Unhandled request"), and /cluster went unanswered for two days after the command became
-the cluster's name (2026-12-15).
+the cluster's name.
 
     describe(body)                       (kind, name) of a request Slack sent
     record(path, body, problem)          counts it in the textfile PATH, says it

@@ -49,7 +49,7 @@ nfs_server_threads: 128
 # from here the kernel writes it out in the background; vm.dirty_bytes: from here
 # writers wait). null leaves the distribution's, a tenth and a fifth of the memory: on a
 # server with hundreds of GiB that is tens of GiB written at once, and the disk serves
-# nothing else meanwhile (2026-12-04: 10 GiB flushed into a RAID in write-through
+# nothing else meanwhile (10 GiB flushed into a RAID in write-through
 # stalled every client for minutes). The kernel names no value
 # (Documentation/admin-guide/sysctl/vm.rst: the bytes forms are the ratios'
 # counterparts, the last written wins); the distributions' guides size it by the disk,
@@ -77,7 +77,7 @@ nfs_server_delegations: true
 # ENOMEM when a package upgrade bounces the NFS stack -- from an indefinite outage into
 # a brief, self-healing blip, while still giving up after a few tries so a persistent
 # failure is surfaced instead of flapping. Only a failed start with no nfsd thread
-# running and none stuck is retried: a stop that hangs in the kernel (2026-11-18) is not. Behavior: on a failed start, retry every
+# running and none stuck is retried: a stop that hangs in the kernel is not. Behavior: on a failed start, retry every
 # _delay seconds, up to _retries times (~_retries*_delay s total), then stop. The unit
 # enforces _interval > _retries*_delay (else the StartLimit window resets mid-sequence
 # and the cap never bites).

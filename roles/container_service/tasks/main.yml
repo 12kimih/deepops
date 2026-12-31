@@ -44,7 +44,7 @@
 
 # A bind of one file pins that file as it was when the container started: a package or
 # a role that replaces it by a rename (dpkg, ansible's copy and template) leaves the
-# container the old one until it restarts (2026-12-02: the copies of /etc/hosts and
+# container the old one until it restarts (the copies of /etc/hosts and
 # /etc/resolv.conf, the exporter's Slurm commands after an upgrade). A directory bind
 # shows what the directory holds now.
 - name: Look at what each bind shows the container

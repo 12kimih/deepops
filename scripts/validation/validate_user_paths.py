@@ -481,7 +481,7 @@ def cuda_default_vs_driver(ctx):
     built with it as PTX for a GPU the toolkit has no SASS for needs a driver at least as
     new (CUDA minor version compatibility). The default is what `module load cuda` loads:
     guessed from `module -t avail` as the highest, it was cuda/13.5 where the site's
-    .modulerc named 13.0 (2026-12-15)."""
+    .modulerc named 13.0."""
     names, _ = modules(ctx)
     if not any(n.split("/")[0] == "cuda" for n in names):
         raise Skip("no cuda module")
@@ -536,7 +536,7 @@ def promised_names(path=None):
     names = set(re.findall(r"export (\w+)=", text))
     # Each space between the names is one the line has: with it optional ("(?:\w+ ?)+"),
     # `export LONG_NAME=x` split LONG_NAME every way before failing at "=" (2**30 ways for
-    # COPILOT_CUSTOM_INSTRUCTIONS_DIRS, 2026-12-15: the suite ran into its timeout).
+    # COPILOT_CUSTOM_INSTRUCTIONS_DIRS: the suite ran into its timeout).
     for m in re.finditer(r"export (\w+(?: +\w+)*) *$", text, re.M):
         names |= set(m.group(1).split())
     return sorted(names)
@@ -1402,7 +1402,7 @@ def policy_notices_alive(ctx):
 def absent(text, rc):
     """The tool a probe says its node does not have (its whole output is NAME=absent, and it
     ended well), or None. Nothing was run then, so the step proves nothing: judged by the
-    exit status alone, the Apptainer steps passed on nodes without it (2026-12-26)."""
+    exit status alone, the Apptainer steps passed on nodes without it."""
     m = re.fullmatch(r"(\w+)=absent", text.strip())
     return m.group(1) if m and rc == 0 else None
 
@@ -2058,13 +2058,13 @@ def job_env(ctx, work, name, **extra):
 # dependencies, feature requirements, specific node requirements" (26.05
 # src/slurmctld/job_scheduler.c, _delayed_job_start_time), so also of those the
 # reservation keeps out: in a maintenance window every step was skipped on an idle
-# cluster (2026-12-16). --start-within bounds the wait all the same.
+# cluster. --start-within bounds the wait all the same.
 START_SLACK = 60
 
 
 # How submit() says that Slurm refuses the request itself. Never a busy cluster: what the
 # suite asks for, anyone may ask for, so the job's own step fails (unsubmitted). A skip
-# hid a whole tier on a site whose submit policy refused its memory option (2026-12-16).
+# hid a whole tier on a site whose submit policy refused its memory option.
 REFUSED = "Slurm would not take it"
 
 
@@ -3136,7 +3136,7 @@ def tier_policy_rules(ctx):
         said = last_line(err or out)
         # A refusal is the rule's only where Slurm answers, and takes the same job without
         # what the rule is about (its kind's first case): with the default account or the QoS
-        # refused, every rule passed (2026-12-26).
+        # refused, every rule passed.
         plain = {"cpu": "cpu_rule_cpus", "gpu": "gpu_rule_baseline"}[name[:3]]
         unasked = NO_ANSWER.search(err or out) or rc == 124
         if rc and refused and (unasked or not ctx.passed(plain)):

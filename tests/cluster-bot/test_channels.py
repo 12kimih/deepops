@@ -144,7 +144,7 @@ class Guides(unittest.TestCase):
         self.round_(slack, today=today)
 
     def test_a_round_succeeds_only_when_every_named_channel_has_its_guide(self):
-        """2026-12-24: a cluster whose docs site had no slack/ page kept its channels bare,
+        """A cluster whose docs site had no slack/ page kept its channels bare,
         every round a success, and nobody heard."""
         self.doc["channels"]["help"] = guide()
         log = []
@@ -219,7 +219,7 @@ class Guides(unittest.TestCase):
 
     def test_a_new_title_makes_the_canvas_again_and_only_once(self):
         """Slack names a canvas's tab when it is made; a rename left one channel's tab under
-        its old title for weeks while the others read alike (2026-12-26)."""
+        its old title for weeks while the others read alike."""
         slack = FakeSlack()
         self.run_round(slack)
         old = slack.chan["C1"]["canvas"]
@@ -245,7 +245,7 @@ class Guides(unittest.TestCase):
 
     def test_a_tab_under_slacks_own_word_gets_the_guides_title(self):
         """One status channel's tab read "Canvas" where the others' read the guide's title:
-        Slack names no canvas for such a tab, so nothing was compared (2026-12-26)."""
+        Slack names no canvas for such a tab, so nothing was compared."""
         slack = FakeSlack()
         self.run_round(slack)
         news = slack.chan["C1"]
@@ -262,7 +262,7 @@ class Guides(unittest.TestCase):
 
     def test_a_canvas_that_could_not_be_made_again_is_kept(self):
         """A channel whose tabs only its managers may change lost its canvas: Slack let the
-        bot delete the old one and refused the new (2026-12-26)."""
+        bot delete the old one and refused the new."""
         slack = FakeSlack()
         self.run_round(slack)
         slack.chan["C1"]["tabs_by"] = "managers"

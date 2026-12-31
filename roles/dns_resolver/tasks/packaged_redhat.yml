@@ -43,7 +43,7 @@
 
 # A package older than the change of the root's key ships the key of 2017 alone
 # (unbound-1.16.2-21.el9), and the root zone is signed with the key of 2024 since
-# 2026-10-11: with that anchor every name fails validation.
+# With that anchor every name fails validation.
 # unbound-anchor(8) brings it up to date from ICANN's signed list. It exits 0 on an error
 # too, so what it prints decides. Asked first on a copy, so a run and a preview report the
 # change only where the anchor is behind. The running unbound keeps the file current from

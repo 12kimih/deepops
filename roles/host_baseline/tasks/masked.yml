@@ -36,7 +36,7 @@
 
 # Apart, as one task masks before it stops: a timer still active then loses the unit it
 # starts and is left failed ("Unit to trigger vanished"), an alert on every new Ubuntu host
-# (sysstat's two, 2026-12-26).
+# (sysstat's two).
 - name: Stop the units
   systemd_unit:
     name: "{{ item }}"

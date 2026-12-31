@@ -7,7 +7,7 @@
 # cluster_tools_lib_checkout, every file of this checkout's package, it also notes whether
 # the live one is all of it (cluster_tools_lib_whole, tasks/main.yml). A preview writes
 # nothing, so it says so and goes on: refused, it showed nothing of the change it was run
-# for (2026-12-23, a roster edit after a sync).
+# for (a roster edit after a sync).
 - name: Compare the live package with this checkout's
   ansible.builtin.set_fact:
     cluster_tools_lib_compared: >-

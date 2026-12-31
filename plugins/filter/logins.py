@@ -32,7 +32,7 @@ breaks something, saying what (docs/deepops/accounts.md, "Login names"):
 
 Dots and upper case stay: deepops quotes and escapes a login wherever it is code (a
 shell word, a regular expression, a Lua pattern, a YAML key; tests/logins). A YAML key
-that YAML would read as something else (no, on, 1e3, 2024-01-01) is written
+that YAML would read as something else (no, on, 1e3) is written
 quoted; the roster check says so when it was not.
 
 Shipped beside people.py to the bot and in the cluster_tools package (roles/

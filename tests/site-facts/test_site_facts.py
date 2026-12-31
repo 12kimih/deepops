@@ -107,7 +107,7 @@ class RetiredCommands(unittest.TestCase):
 
 class KeptPrivate(unittest.TestCase):
     def test_what_the_sites_own_rules_keep_private_is_never_published(self):
-        """2026-12-14: the partitions table published names a site's sensitive-patterns
+        """The partitions table published names a site's sensitive-patterns
         refuse; the public data holds to the site's own rules, as its docs repository does."""
         data = {"partitions": [{"name": "secret-a100"}], "names": {"title": "Lab cluster"}, "paths": {}}
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,8 +127,8 @@ class KeptPrivate(unittest.TestCase):
 
 class SiteMatches(unittest.TestCase):
     """The docs site's site_url and the config's cluster_info.docs_url were never
-    compared (2026-11-27): the banner, the bot and the agent rules send people to one.
-    Nor its site_name and the cluster's names (2026-12-14)."""
+    compared: the banner, the bot and the agent rules send people to one.
+    Nor its site_name and the cluster's names."""
 
     def check(self, site_url, docs_url, site_name="Lab 클러스터 사용 가이드", title="Lab cluster"):
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,7 +184,7 @@ class Slurm(unittest.TestCase):
         self.assertNotIn("resume_timeout_seconds", sf.PUBLIC["slurm"], "an admin timing")
 
     def test_the_slurm_clusters_counted_as_the_roles_group_them(self):
-        """2026-12-22: a site of several Slurm clusters (each host's slurm_cluster_name, one
+        """A site of several Slurm clusters (each host's slurm_cluster_name, one
         slurmdbd) read as one: its pages said one cluster's partitions held every server.
         The count is public; the names, a site's hosts, are not."""
         inventory = "[slurm-master]\na\nb\n[slurm-node]\na\nb\nc\n[slurm-cluster:children]\nslurm-master\nslurm-node\n"
@@ -199,7 +199,7 @@ class Slurm(unittest.TestCase):
         self.assertIn("clusters", sf.PUBLIC["slurm"])
 
     def test_what_the_facts_cannot_read_is_refused_never_said_as_off(self):
-        """2026-12-26: an accounting file the site names and does not have read as a site
+        """An accounting file the site names and does not have read as a site
         without QoS or limits, and a switch that does not render as a component that is off."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp, 'slurm_accounting_file: "{{ inventory_dir }}/files/moved.yml"\n')
@@ -233,7 +233,7 @@ class Slurm(unittest.TestCase):
         )
 
     def test_preemption_by_partition_tier_takes_the_partitions_grace(self):
-        """2026-12-14: under preempt/partition_prio the QoS's grace never applies; a
+        """Under preempt/partition_prio the QoS's grace never applies; a
         cluster with none claimed a SIGKILL at twice KillWait."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
@@ -252,7 +252,7 @@ class Slurm(unittest.TestCase):
             self.assertEqual((got["preempt_grace_seconds"], got["sigkill_after_seconds"]), (60, 180))
 
     def test_each_partition_people_see_and_whether_it_may_be_preempted(self):
-        """2026-12-14: the pages typed their partitions by hand. Under partition_prio a
+        """The pages typed their partitions by hand. Under partition_prio a
         partition's jobs may be preempted where a higher tier shares a node, a hidden one
         too, unless its PreemptMode is OFF; a hidden or closed partition is never listed. They stand
         in the commands' order: the one without GPUs first, one that spans another's nodes and
@@ -291,7 +291,7 @@ class Slurm(unittest.TestCase):
         self.assertEqual(sf.PUBLIC["partitions"], set(got["top"]))
 
     def test_each_qos_people_use_with_its_tier_partitions_and_license(self):
-        """2026-12-14: a page typed its QoS by hand. The table comes from the accounting
+        """A page typed its QoS by hand. The table comes from the accounting
         file and the partitions: a partition's own QOS= and root's QoS are left out, a QoS
         no account lists is granted person by person, and QoS on one license share its
         per-person limit."""
@@ -403,7 +403,7 @@ class Slurm(unittest.TestCase):
         )
 
     def test_partitions_open_to_every_qos_give_both_kinds_the_same(self):
-        """2026-12-31: a site whose one partition names no QoS, and takes the partitions of each GPU
+        """A site whose one partition names no QoS, and takes the partitions of each GPU
         type from its nodes' settings: its facts could not be written, then had no tier."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(
@@ -838,7 +838,7 @@ class ServicesAndPaths(unittest.TestCase):
 
 
 class OnlyWhatRuns(unittest.TestCase):
-    """2026-12-15: a cluster with no shared space, no bot and nobody told in Slack had
+    """A cluster with no shared space, no bot and nobody told in Slack had
     data/site.json carry the bot's project and data requests, its Slack channels and
     reports, the shared data's cleanup and the scratch files `usage storage` lists; its
     pages named them. The data carries what the cluster runs, and nothing else."""
@@ -892,7 +892,7 @@ class OnlyWhatRuns(unittest.TestCase):
 class SessionQos(unittest.TestCase):
     def test_the_tier_a_gpu_session_names_is_said_without_the_table(self):
         """The table of the QoS names partitions, so a site whose rules keep those private lost
-        the name of the tier with it (2026-12-30)."""
+        the name of the tier with it."""
         with tempfile.TemporaryDirectory() as tmp:
             config = site(tmp)
             (config / "files").mkdir(exist_ok=True)
@@ -996,7 +996,7 @@ class SubmitLimits(unittest.TestCase):
         self.assertEqual(self.cap(500, "{user: bob, max_submit_jobs: 500}"), 500)
 
     def test_the_caps_the_defaults_give(self):
-        """2026-12-09: the docs' own copy of the inheritance skipped defaults and users."""
+        """The docs' own copy of the inheritance skipped defaults and users."""
 
         def cap(text):
             with tempfile.TemporaryDirectory() as tmp:
@@ -1050,7 +1050,7 @@ class Storage(unittest.TestCase):
 
 class RulesActive(unittest.TestCase):
     """site.json rules[].active: the role's own gates (_cluster_tools_usage_active), the
-    ones that empty a rule's part of the rules file so usage says off (2026-11-27)."""
+    ones that empty a rule's part of the rules file so usage says off."""
 
     VARS = ROOT / "roles/cluster_tools/vars/main.yml"
     # The rules file's part each gated rule empties (cluster_tools.rules reads it).
@@ -1268,7 +1268,7 @@ class RulesActive(unittest.TestCase):
                 (got["io_mounts"], got["io_slow_seconds"], got["io_cancel_spared_share"]),
                 (["/home"], {"/home": 0.25}, 0.1),
             )
-            # 2026-12-14 audit: the names the I/O rule spares told how to slip past it.
+            # The names the I/O rule spares would tell how to slip past it.
             self.assertFalse({"io_kept_processes", "io_kept_editor_dirs"} & set(got))
             self.assertEqual(
                 (
@@ -1280,7 +1280,7 @@ class RulesActive(unittest.TestCase):
 
     def test_loading_a_filter_leaves_sys_path_as_it_was(self):
         """Loading a filter leaves sys.path as it was: plugins/filter left there shadows
-        other modules of the same name for whatever imports them next (2026-11-27)."""
+        other modules of the same name for whatever imports them next."""
         import sys
 
         before = list(sys.path)

@@ -51,7 +51,7 @@ class HomeModes(unittest.TestCase):
 
     def test_a_new_person_gets_their_directory_beside_their_home(self):
         """The runbook promised /data/<login> with the account; nothing made it, and two
-        people added after the move had none (2026-12-23)."""
+        people added after the move had none."""
         made = task("roles/people/tasks/main.yml", "Make each active person's directory beside")
         self.assertEqual(made["loop"], "{{ people_data_dirs | dict2items }}")
         self.assertIs(made["vars"]["people_dirs_hold"], False, "one already there keeps its mode")

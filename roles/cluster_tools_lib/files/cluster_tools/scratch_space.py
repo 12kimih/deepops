@@ -203,8 +203,8 @@ MIXED_SPLIT, MIXED_KEEP = "split", "keep"
 CONFIG_DEFAULTS = {"notice_required": True, "prometheus_url": "", "notice_host": "", "mode": enforcement.ENFORCE,
                    "clock": cleanup.ACCESS, "markers": MARKERS, "mixed": MIXED_SPLIT, "keep_marker": "",
                    "above_fill": None, "down_to_fill": None, "removed": "", "projects_kept": False}  # fmt: skip
-# The state file's layout: 2 since the cleanup removes by unit (2026-12-06), 3 since a unit
-# is listed before it has a date (2026-12-08).
+# The state file's layout: 2 since the cleanup removes by unit, 3 since a unit
+# is listed before it has a date.
 STATE_VERSION = 3
 # When each person's latest notice of their listed files first reached them, and 1 for
 # whom one has reached no one yet, as the sender exports them (cluster_tools.usage_report

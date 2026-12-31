@@ -1,7 +1,7 @@
 """How a host's live cluster_tools package compares with this checkout's
 (roles/cluster_tools_lib/tasks/required.yml), in one filter: every play that installs a
 program of the package asks it on every host, and the same worked out in nested templates
-took each most of a second (2026-12-26).
+took each most of a second.
 """
 
 

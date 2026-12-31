@@ -1,6 +1,6 @@
 """roles/pam_profile: a PAM profile is judged by the file and by pam-auth-update's own
 record (debconf libpam-runtime/profiles), which every later pam-auth-update rewrites the
-files from. 2026-12-02: pam_systemd, turned off on the compute nodes by an old hand edit,
+files from. pam_systemd, turned off on the compute nodes by an old hand edit,
 was off in common-session but on in the record; the role read the file only, so it never
 recorded the choice, and break_glass's pam-auth-update put pam_systemd back on every
 node: SSH logins left their jobs' cgroups."""
@@ -236,7 +236,7 @@ class Role(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_a_profile_changed_since_it_was_written_is_written_again(self):
-        """2026-12-26: an option added to a profile would never have reached a host that
+        """An option added to a profile would never have reached a host that
         had the profile on: the module was there and the record said on."""
         profile = "Name: x\nDefault: yes\nSession-Type: Additional\nSession:\n\toptional\tpam_systemd.so{}\n"
         on = "  libpam-runtime/profiles: unix, systemd\n"

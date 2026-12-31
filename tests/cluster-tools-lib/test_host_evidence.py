@@ -448,7 +448,7 @@ STOPPED = "".join((
     shown("nfs-server.service", "active", 5 * 10**6, 0, kind="oneshot", remain="yes"),
     shown("exports.service", "inactive", 5 * 10**6, 2 * HOUR, kind="oneshot", remain="yes",
           stop="/usr/sbin/exportfs"),  # stays active: stopped, its stop undid it
-    # 2026-12-17: stopped with NetworkManager three days after the boot; its stop runs
+    # Stopped with NetworkManager three days after the boot; its stop runs
     # nothing, so nothing it did was undone.
     shown("NetworkManager-wait-online.service", "inactive", 5 * 10**6, 60 * HOUR, kind="oneshot", remain="yes"),
     shown("dmesg.service", "inactive", 5 * 10**6, 6 * 10**6, kind="idle"),  # a job of the boot
@@ -468,7 +468,7 @@ esac
 
 
 # `ipmitool sel elist` of a node whose mains went and came back, the day's own after an
-# entry of a planned reboot (two 0xfe) and a lost one, as read (2026-12-07).
+# entry of a planned reboot (two 0xfe) and a lost one, as read.
 SEL = """ 19c | 11/23/26 | 01:35:14 KST | Unknown #0xfe |  | Asserted
  19e | 12/01/26 | 20:28:32 KST | Unknown #0xff |  | Asserted
  1a0 | 12/07/26 | 16:39:16 KST | Unknown #0xff |  | Asserted
@@ -508,7 +508,7 @@ class Boot(unittest.TestCase):
             self.assertNotIn(left_out, he.boot_facts(cfg, 90000))
 
     def test_every_program_answers_in_one_locale(self):
-        """2026-12-21: a host whose locale is Korean had its BMC's dates in Korean in an alert."""
+        """A host whose locale is Korean had its BMC's dates in Korean in an alert."""
         seen = "import os; print(os.environ.get('LC_ALL'), os.environ.get('LANGUAGE'))"
         with mock.patch.dict(os.environ, {"LC_ALL": "ko_KR.UTF-8", "LANGUAGE": "ko"}):
             for env in (None, dict(os.environ)):
@@ -554,7 +554,7 @@ class Boot(unittest.TestCase):
 
 class DnsServers(unittest.TestCase):
     """Nodes named a host that ran no DNS server first, and each lookup waited five seconds
-    for it with nothing failing (2026-12-13)."""
+    for it with nothing failing."""
 
     def test_each_server_of_resolv_conf_is_asked_once(self):
         with tempfile.TemporaryDirectory() as d:
@@ -594,7 +594,7 @@ class DnsServers(unittest.TestCase):
 
 class Tables(unittest.TestCase):
     """A controller ran two hours without its inbound filter: an image build deleted the
-    table, the unit that had loaded it stayed active (2026-12-13)."""
+    table, the unit that had loaded it stayed active."""
 
     def missing(self, held, notes=("ingress-policy", "nat-gateway"), arp=True):
         h = Host(self)
@@ -627,7 +627,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(self.missing("")[0][-1], ("inet", "nat_gateway"), "a flushed ruleset")
 
     def test_a_table_the_ruleset_deletes_and_does_not_make_again_is_not_meant(self):
-        # ARP binding off: the ruleset clears the arp table an older one made (2026-12-13).
+        # ARP binding off: the ruleset clears the arp table an older one made.
         held = "table inet nat_gateway\\ntable inet ingress_policy\\n"
         self.assertEqual(self.missing(held, arp=False)[0], [])
 
@@ -641,7 +641,7 @@ class Tables(unittest.TestCase):
 
 class Stopped(unittest.TestCase):
     def test_a_unit_the_boot_starts_that_ran_and_was_stopped(self):
-        """2026-12-05: a package's script stopped the accounting database; its unit was
+        """A package's script stopped the accounting database; its unit was
         inactive, not failed, and nothing said so for three hours."""
         h = Host(self)
         values = he.collect(h.cfg(systemctl=h.command("systemctl", SYSTEMCTL_STOPPED)), now=5)
@@ -650,7 +650,7 @@ class Stopped(unittest.TestCase):
         self.assertEqual(stopped, ["exports.service", "io-usage.timer", "mariadb.service"])
 
     def test_a_unit_that_ended_by_itself_and_runs_again(self):
-        """2026-12: every container of a controller was removed and started again 10 s
+        """Every container of a controller was removed and started again 10 s
         later; none was failed or stopped when anything looked."""
         text = "".join((
             shown("docker.grafana.service", "active", 2 * HOUR, HOUR, restarts=1),
@@ -674,7 +674,7 @@ esac
         self.assertEqual(log.read_text().split(" -- ")[1].split(), ["mariadb.service", "ssh.socket"])
 
 
-# The idle stack is as read on a home server's journal thread (2026-12-06); the waiting
+# The idle stack is as read on a home server's journal thread; the waiting
 # ones are shaped as the kernel prints them for these waits (functions of fs/jbd2,
 # mm/filemap.c and fs/nfsd of Linux 6.8).
 IDLE = "[<0>] kjournald2+0x26d/0x280\n[<0>] kthread+0xf2/0x120\n[<0>] ret_from_fork+0x47/0x70\n[<0>] ret_from_fork_asm+0x1b/0x30\n"
@@ -707,7 +707,7 @@ MOUNTINFO = (
 
 
 class Journal(unittest.TestCase):
-    """2026-12-06: every write on a home server stalled for minutes, the disk half idle,
+    """Every write on a home server stalled for minutes, the disk half idle,
     and what the journal waited on had to be reasoned out afterwards. The collector
     looks while it happens."""
 
@@ -801,7 +801,7 @@ class Journal(unittest.TestCase):
         )
 
     def test_who_holds_the_journal_open_is_named(self):
-        """2026-12-09: writes on a home server took seconds for 22 minutes, the journal at
+        """Writes on a home server took seconds for 22 minutes, the journal at
         "open handles" in every look, and nothing said whose transaction was open."""
         h = self.host(HANDLES)
         h.process(5000, UID, "python3", LOGIN)
@@ -896,7 +896,7 @@ class JobsOnly(unittest.TestCase):
         })  # fmt: skip
 
     def test_a_service_account_in_the_range_is_no_person(self):
-        """2026-12-15: deepops' service accounts hold numbers in a person's range (slurm's
+        """Deepops' service accounts hold numbers in a person's range (slurm's
         22078; cluster-bot's forced commands on every node were a person's processes)."""
         h = self.host()
         (h.d / "cluster.json").write_text(he.json.dumps({"service_uids": [UID + 2]}))
@@ -906,7 +906,7 @@ class JobsOnly(unittest.TestCase):
         self.assertEqual(outside(values), {(ME, "cron-task"): 1})
 
     def test_nothing_is_ended_while_the_site_facts_do_not_say_who_is_a_service(self):
-        """2026-12-26: with a broken cluster.json no account was a service, so a service in the
+        """With a broken cluster.json no account was a service, so a service in the
         people's range was a person, whose processes the rules end."""
         h = self.host()
         h.process(11, UID, "tmux", "0::/system.slice/ssh.service")
@@ -963,7 +963,7 @@ class JobsOnly(unittest.TestCase):
         self.assertEqual(ended, {(ME, "tmux"), (ME, "conmon")})
 
     def test_nobody_is_ended_while_the_directory_does_not_answer(self):
-        """2026-12-26: the exempt are known by name, and while sssd was out of reach an
+        """The exempt are known by name, and while sssd was out of reach an
         exempt administrator was a number: the processes were ended. So it is where the name
         came at the first look and not at the second, right before the signal."""
         h = self.host(exempt=["admin1"])
@@ -1060,7 +1060,7 @@ class JobsOnly(unittest.TestCase):
                         self.assertEqual(he.load_config(str(path))[key], value)
 
     def test_a_host_that_is_no_login_node_loads_empty_login_leftovers(self):
-        # roles/host_evidence writes {} there; 2026-12-15 it failed every compute node.
+        # roles/host_evidence writes {} there.
         import json
 
         h = Host(self)

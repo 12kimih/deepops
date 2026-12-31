@@ -507,7 +507,7 @@ def policy(table_json):
         elif "set" in item and not isinstance(item["set"].get("type"), list):
             state["sets"][item["set"]["name"]] = set_elements(item["set"].get("elem"))
         # Any other set keyed by a concatenation holds tuples, no address or port range:
-        # none is read as one (2026-12-03: a new-connection bucket's element, uid . address,
+        # none is read as one (a new-connection bucket's element, uid . address,
         # failed every run while it lived; those are counted above, by name).
     return state
 

@@ -1,6 +1,6 @@
 """plugins/filter/systemd.py systemd_write_throttles, and the roles that render resource
 control for cgroups people's processes run in: a write cap in the block layer is found
-and refused (2026-12-06: the login node's per-user write caps on the home server's disk
+and refused (the login node's per-user write caps on the home server's disk
 stalled every node's NFS writes through the ext4 journal; a read cap never did)."""
 
 import re

@@ -39,7 +39,7 @@ A program that imports the package and is not one of its modules (the Slack bot)
 the same release, beside the package, and found through the link cluster_bot beside LIVE
 (to cluster_tools/../cluster_bot, which the kernel resolves through LIVE): the one switch
 moves both. Apart, a switch left the bot's old program on the new package, which
-refused its calls, and the bot was down until its own playbook ran (2026-12-07).
+refused its calls, and the bot was down until its own playbook ran.
 
 stale names each service that imports the package and has run since before LIVE last
 switched: a long-running process keeps the modules it loaded, and would load the rest
@@ -269,7 +269,7 @@ def restart(units, seconds):
     """Restart UNITS and watch them together for SECONDS from the last one's start: each up
     all along, as the same process. A service that fails after it started is restarted by
     systemd and looks active again and again. One watched after another took a play a
-    minute for three services (2026-12-26)."""
+    minute for three services."""
     proc = proc_of(os.path.join(os.path.dirname(os.path.abspath(__file__)), PACKAGE))
     failed, first = [], {}
     for unit in units:

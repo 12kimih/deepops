@@ -30,7 +30,7 @@ def pkgs(**versions):
 
 class ExtraModules(unittest.TestCase):
     """kernel-modules-extra-matched brought no module on Rocky Linux 10's cloud image, which
-    has kernel-core and no `kernel`: kube-proxy never started (2026-12-28). The plain name
+    has kernel-core and no `kernel`: kube-proxy never started. The plain name
     brings the newest kernel's, not the running one's."""
 
     def test_they_are_named_for_a_kernel_everywhere(self):
@@ -93,7 +93,7 @@ class OneWay(unittest.TestCase):
 
     def test_a_kernels_package_that_is_there_keeps_its_mark(self):
         """apt's module marks each package it is given manual, one already installed too, so the
-        mark that leaves it to its kernel was a change in every run (2026-12-26)."""
+        mark that leaves it to its kernel was a change in every run."""
         tasks = yaml.safe_load((ROOT / "roles/host_baseline/tasks/kernel_packages.yml").read_text())
         installs = [t["repo_package"] for t in tasks if "repo_package" in t]
         booted = [a for a in installs if "deepops_kernel" in str(a["name"])]

@@ -98,7 +98,7 @@ class DriverBranch(unittest.TestCase):
 
 
 class DgxWithAnotherSystem(unittest.TestCase):
-    """2026-12-16: DCGM went by the product name. A DGX H200 running Rocky Linux took the
+    """DCGM went by the product name. A DGX H200 running Rocky Linux took the
     DGX OS path, which set out to remove the packages NVIDIA's repository had given it,
     and its DCGM service was left stopped."""
 

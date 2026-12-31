@@ -117,7 +117,7 @@ class Rule(unittest.TestCase):
 
     def test_what_a_schedule_started_is_left_to_finish(self):
         """A nightly backup's du was ended; the script read no size and passed over its own
-        safety check, three nights on (2026-12-26)."""
+        safety check, three nights on."""
         du = {"exe": "/usr/bin/du"}
         self.h.process(60, 1, "cron", uid=0, cgroup="0::/system.slice/cron.service")
         self.h.process(61, 60, "backup")

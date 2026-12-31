@@ -28,7 +28,7 @@ the Home tab, the manifest and the docs all come from SUBCOMMANDS: a subcommand 
 here is everywhere at once, and the tests require a handler for each. What a cluster has of
 them is features() alone, which the bot's start, the manifest and the user docs' data
 (scripts/docs/site_facts.py) ask: the manifest listed them all, and one cluster's app
-offered the folders and shared data only another has (2026-12-28).
+offered the folders and shared data only another has.
 """
 
 import json
@@ -221,7 +221,7 @@ def cluster_lines(names):
     what its definition says (cluster_tools.<name, - as _>.COMMAND.summary_ko), a command
     of subcommands (usage) followed by each of them, every one an item of the same list
     as the bot's own commands; none, no lines. The bot's help listed
-    only its own subcommands, never the cluster commands (2026-11-27)."""
+    only its own subcommands, never the cluster commands."""
     if not names:
         return []
     import importlib

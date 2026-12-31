@@ -87,7 +87,7 @@ class Penalties(unittest.TestCase):
 
 class AddressesAtBoot(unittest.TestCase):
     """sshd skips a ListenAddress its host does not have yet: a site naming one has sshd
-    wait for the network (2026-12-16: a rebooted server took logins on its loopback alone)."""
+    wait for the network (a rebooted server took logins on its loopback alone)."""
 
     def named(self, *addresses):
         settings = {"ListenAddress": list(addresses)} if addresses else {}
@@ -125,7 +125,7 @@ class Checks(unittest.TestCase):
 
     def test_the_cluster_bot_is_let_in_by_the_list_of_its_way_in(self):
         """The bot was refused on its own controller, whose sshd lets administrators in
-        alone, after compute nodes had refused it by a list of their own (2026-12-26)."""
+        alone, after compute nodes had refused it by a list of their own."""
         text = dropin(**HEAD, cluster_bot_access_logins=["cluster-bot"])
         self.assertIn("Match Group *,!wheel User *,!root,!vendor,!cluster-bot\n", text)
 

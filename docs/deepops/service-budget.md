@@ -56,7 +56,7 @@ service did both badly:
 
 - it throttled normal work. The node exporter at `--cpus=0.5` was held back in 58% of
   its CPU periods on the head node, 59% on a GPU node and 51% on a login node, and the
-  IPMI exporter at `--cpus=0.2` in 19% (2026-12-15, `cpu.stat` `nr_throttled` over
+  IPMI exporter at `--cpus=0.2` in 19% (`cpu.stat` `nr_throttled` over
   `nr_periods`), with no runaway anywhere: its scrapes waited on its own cap.
 - it protected nothing the reserve does not: twenty services of 0.5 CPU and 1 GiB each
   may still take 10 CPUs and 20 GiB together, on cores and memory given to jobs.

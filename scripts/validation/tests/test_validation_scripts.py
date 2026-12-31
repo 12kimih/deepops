@@ -540,7 +540,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertFalse([c for c in calls if c[0] == "scancel"])
 
     def test_gpus_in_use_are_no_fault_of_the_cluster(self):
-        """2026-12-24: an upgrade ended failed because people held every GPU and the test
+        """An upgrade ended failed because people held every GPU and the test
         job waited its whole bound. A job without a GPU then proves jobs run; the verdict
         passes only where the caller allows busy GPUs, and never where that job fails too
         or the wait had another reason."""
@@ -574,7 +574,7 @@ class TestSlurmGpuJob(unittest.TestCase):
             self.assertEqual(len(result["failures"]), 1)
 
     def test_a_cluster_without_gpus_runs_a_job_without_one_where_the_caller_says_so(self):
-        """2026-12-28: an upgrade of one ended failed, everything upgraded and no job run. Said by
+        """An upgrade of one ended failed, everything upgraded and no job run. Said by
         nobody it stays a failure (GPUs a cluster lost), and never is it a GPU job that ran."""
         cpu = [node("n1", ["IDLE"], ""), node("n2", ["IDLE"], "")]
         for uid, submits in ((0, "srun"), (1000, "sbatch")):
@@ -599,7 +599,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         )
 
     def test_roots_job_needs_no_home_the_nodes_share(self):
-        """2026-12-24: slurm-upgrade.yml runs this as root on the controller; the job ran on
+        """slurm-upgrade.yml runs this as root on the controller; the job ran on
         another node, wrote its output into that node's /root and was called failed."""
         rc, result, calls = self.main([], job_rc=0, uid=0)
         self.assertEqual((rc, result["failures"]), (0, []))
@@ -614,7 +614,7 @@ class TestSlurmGpuJob(unittest.TestCase):
         self.assertEqual(result["failures"], ["the GPU test job ran, but reported no GPU: 8"])
 
     def test_the_job_takes_a_gpu_count_the_site_takes(self):
-        """2026-12-15: a site taking only whole nodes and halves (4 or 8 GPUs) refused the
+        """A site taking only whole nodes and halves (4 or 8 GPUs) refused the
         one-GPU test job."""
         eight = "\n".join(["gpu=NVIDIA H100, 580.95"] * 4 + ["private_tmp=1", "vulkan=1", "egl=1"])
         rc, result, calls = self.main([], job_rc=0, takes=(4, 8), job_out=eight)

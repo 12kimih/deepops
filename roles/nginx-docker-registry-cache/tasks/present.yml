@@ -53,8 +53,8 @@
     container_image: "{{ nginx_docker_cache_image }}"
 
 # Its port alone is published, as its README has it: on the host's network the image also
-# listens on 80 and 443 on every address, and the web gateway beside it never got its own
-# (2026-12-28). On the cluster's address where there is one.
+# listens on 80 and 443 on every address, and the web gateway beside it never got its own.
+# On the cluster's address where there is one.
 - name: Run the caching proxy
   ansible.builtin.include_role:
     name: container_service

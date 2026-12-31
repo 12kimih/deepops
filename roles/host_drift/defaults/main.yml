@@ -4,7 +4,7 @@
 # core the stale_files report also uses): files under the audited directories
 # (host_audit_config_dirs, roles/deepops_paths) and unit overrides no package owns and
 # no component record claims, conffile edits and the copies their prompts leave, apt
-# runs a person typed, and PAM stacks pam-auth-update would rewrite (2026-12-02: a hand
+# runs a person typed, and PAM stacks pam-auth-update would rewrite (a hand
 # edit had kept pam_systemd off on the compute nodes, and break_glass's pam-auth-update
 # put it back on all of them). roles/prometheus rules host-drift.yml alerts on them.
 # docs/deepops/host-drift.md.

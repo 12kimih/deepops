@@ -307,7 +307,7 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
         """TEXT to whoever used a command, a shortcut or a button, where they did, seen by
         them alone: through the request's own response_url, which Slack gives for every
         place. chat.postEphemeral reaches only a channel the bot is in, so /<cluster> help in
-        a DM or another channel ended in channel_not_found and no answer (2026-12-13)."""
+        a DM or another channel ended in channel_not_found and no answer."""
         said = {**rich.message(text), "response_type": "ephemeral", "replace_original": False}
         dms.permit("response_url", said)
         sent = respond(**said)
@@ -682,7 +682,7 @@ def build(cfg, engine, queue=None, unban=None, project=None, data=None, quota=No
     # Registered last, so every handler above is asked first. A link button made
     # elsewhere (a notice's, from the docs, under an action id Slack gave it) opens its
     # address itself and still tells the app: unanswered, Slack shows the person a
-    # warning beside the button (2026-12-06, "Unhandled request" at each click of a
+    # warning beside the button ("Unhandled request" at each click of a
     # notice's button). An action that is no link and has no handler is counted.
     @app.action(re.compile(r".*"))
     def any_other(ack, action, body):

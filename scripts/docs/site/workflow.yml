@@ -54,7 +54,7 @@ jobs:
 
   # The pinned hooks run deepops main's code. A job of its own: the run fails, so GitHub
   # mails it, and the site is published all the same. deepops moves many times a day, and a
-  # page's correction waited for a new pin that had nothing to do with it (2026-12-17).
+  # page's correction waited for a new pin that had nothing to do with it.
   pin:
     runs-on: ubuntu-24.04
     steps:

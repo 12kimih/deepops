@@ -1,5 +1,5 @@
 """roles/rsyslog_defaults' rsyslog_validate: a drop-in is checked as rsyslogd will read
-it, inside the whole configuration. 2026-12-02: the client's forward file, checked
+it, inside the whole configuration. The client's forward file, checked
 alone, failed on imfile's "no working directory", which rsyslog.conf sets
 ($WorkDirectory); every host's rsyslog-client run stopped there.
 

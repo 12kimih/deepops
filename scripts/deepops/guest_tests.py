@@ -13,7 +13,7 @@ With --skipping, every file of tests in which a test skips itself somewhere: for
 daemon, a tool, or on another system. It opts in to the containers (DEEPOPS_CONTAINER_TESTS) and
 fails where a test fails, and where one is skipped for a reason a guest of this family can do
 something about. A suite nobody ran let logins in that it says are refused, for eight days, and
-every check was green (2026-12-28).
+every check was green.
 
 Usage:
     guest_tests.py [SUITE..]     every suite that uses dead_mount, or those named

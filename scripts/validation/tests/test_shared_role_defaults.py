@@ -55,7 +55,7 @@ GUARDED = re.compile(
 )
 # Ansible's own names: its magic variables without the ansible_ prefix (every ansible_* is
 # exempt below), as its special variables page lists them, and a loop's item. A hand-picked
-# few left out inventory_dir, which the implicit localhost lacks (2026-11-29).
+# few left out inventory_dir, which the implicit localhost lacks.
 IMPLICIT = {
     "item",
     "group_names",

@@ -201,7 +201,7 @@
 # renders (netplan_nm_profiles_dir), and `netplan apply` starts
 # NetworkManager whenever such a profile was there before it ran (netplan_cli apply.py,
 # old_files_nm), installed or not: a NetworkManager leftover set aside on a host without
-# NetworkManager failed the apply (2026-12-14). Without NetworkManager nothing reads them.
+# NetworkManager failed the apply. Without NetworkManager nothing reads them.
 - name: Find NetworkManager
   ansible.builtin.stat:
     path: "{{ netplan_nm_binary }}"

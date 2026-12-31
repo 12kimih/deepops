@@ -18,7 +18,7 @@ from ansible_yaml import load, render, role_variables  # noqa: E402
 
 SCRIPT = ROOT / "roles/grafana/files/grafana_secrets.py"
 filters = in_tree.load("plugins/filter/grafana.py")
-# The columns the script reads and writes, as Grafana 13.4.1 has them (its database, 2026-12-28).
+# The columns the script reads and writes, as Grafana 13.4.1 has them (its database).
 SCHEMA = """
 CREATE TABLE data_source (org_id, name, uid, json_data, secure_json_data);
 CREATE TABLE plugin_setting (org_id, plugin_id, secure_json_data);
@@ -156,7 +156,7 @@ class Step(unittest.TestCase):
 
 
 class Questions(unittest.TestCase):
-    """2026-12-28: a cluster's first Grafana was asked for a Prometheus that was not there, and
+    """A cluster's first Grafana was asked for a Prometheus that was not there, and
     the run failed; the log server too comes after it."""
 
     TASKS = {t.get("name"): t for t in load("roles/grafana/tasks/present.yml")}

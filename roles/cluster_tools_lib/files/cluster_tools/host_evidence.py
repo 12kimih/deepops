@@ -69,8 +69,8 @@ read them. Node_exporter textfile series, every minute:
       Each unit the host starts at boot (a service, socket, timer or path among
       default.target's dependencies) that ran for STOPPED_AFTER seconds or more since
       boot and is now neither running nor failed: something stopped it. A package's
-      script stopped the accounting database this way and no exporter said so
-      (2026-12-05): node_exporter gives a unit's state, not that it is meant to run.
+      script stopped the accounting database this way and no exporter said so:
+      node_exporter gives a unit's state, not that it is meant to run.
       Left out: a oneshot that does not stay active, a oneshot whose stop runs
       nothing (no ExecStop or ExecStopPost: what it did stays, as a wait-online
       unit's stop when its network manager restarts), a service a timer, path or
@@ -79,20 +79,20 @@ read them. Node_exporter textfile series, every minute:
       Each such unit that runs now because it ended by itself and systemd started it
       again (NRestarts, which a start by hand or a deploy sets back to 0): when this run
       began. It is neither failed nor stopped, so nothing above names it: every
-      container of a controller was removed and back 10 s later, unseen (2026-12).
+      container of a controller was removed and back 10 s later, unseen.
       Left out: a run that began within STOPPED_AFTER of the boot (a service that
       waited for another), and a login prompt, which ends at each logout.
   host_evidence_nft_table_missing_info{family,table}  1
       Each nftables table a unit of roles/nft_table loaded (its note RUN/<unit>.loaded
       names the ruleset, the ruleset its tables) that the kernel no longer holds:
       somebody deleted it or flushed every rule. The unit stays active, so nothing
-      above names it: a controller ran two hours without its inbound filter (2026-12).
+      above names it: a controller ran two hours without its inbound filter.
   host_evidence_dns_server_up{server}
       Each nameserver of /etc/resolv.conf: 1 when it answered a query of this run (any
       answer, DNS_TRIES of DNS_WAIT seconds each), 0 when none came. The libc asks them
       in order and waits five seconds for a silent one before the next, so every name
       still resolves and nothing fails: the nodes of a cluster named a host that ran no
-      DNS server first, and each lookup took five seconds for years (2026-12).
+      DNS server first, and each lookup took five seconds for years.
   host_evidence_boot_unclean
       In the first day after a boot: 1 when the host went down without shutting down
       (power lost, a crash, a reset), 0 after a shutdown, by its journal

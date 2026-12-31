@@ -1,7 +1,7 @@
 ---
 # What the release's etc/profile.d/mamba.sh evaluates, `mamba shell hook --shell posix`,
 # saved: it prints the same text at every load, and asking took each shell of everyone
-# that loads the module 26 ms (2026-12-26). Asked again at every run, so the file is what
+# that loads the module 26 ms. Asked again at every run, so the file is what
 # the installed release prints.
 - name: Read what mamba gives a shell
   ansible.builtin.command:

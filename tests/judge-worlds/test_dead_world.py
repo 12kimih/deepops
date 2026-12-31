@@ -2,7 +2,7 @@
 
 Who waits at one ends by no signal while its device is open, and a world served it from a thread
 of its own: the process that waited there held the device itself. A cancelled run left 13, Slurm
-could not end its step, and the node was taken out of service (2026-12-27).
+could not end its step, and the node was taken out of service.
 """
 
 import contextlib

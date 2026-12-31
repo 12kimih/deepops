@@ -15,7 +15,7 @@ infiniband.ports roles/facts read from sysfs), CONF the nhc.conf that is install
 sysfs does not say whether a port that is down has a cable, so what a port was once is the
 only sign that it should be up. The deploy wrote the ports up at that moment and forgot
 the others: a port down during a deploy, or trained at a lower rate, was no longer
-missed, and the node it had drained went back to its jobs (2026-12-26). The installed
+missed, and the node it had drained went back to its jobs. The installed
 nhc.conf is the memory: its check_hw_ib lines name each port expected so far, for every
 node of a node image too.
 """

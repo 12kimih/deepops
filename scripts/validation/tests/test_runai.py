@@ -146,7 +146,7 @@ class TestParsers(unittest.TestCase):
         )
 
     def test_a_scheduler_scaled_to_zero_is_not_ready(self):
-        """2026-12-26: its deployment is there and none of its zero replicas is unavailable."""
+        """Its deployment is there and none of its zero replicas is unavailable."""
         up = [deploy(n, 1, 1) for n in (*vr.REQUIRED_DEPLOYMENTS, "kai-scheduler-default")]
         for down in ("binder", "kai-scheduler-default", ""):
             items = [deploy(d["metadata"]["name"], 0, 0) if d["metadata"]["name"] == down else d for d in up]

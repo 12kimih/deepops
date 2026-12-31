@@ -1,8 +1,8 @@
 """A task that evaluates a value read from the kernel's mounts (ansible_facts.mount_points,
 which only roles/facts tasks_from: mounts sets) runs after that read, in every role: from
-tasks/main.yml down each included file, in order. 2026-12-15: host_baseline's access-time
+tasks/main.yml down each included file, in order. host_baseline's access-time
 default came to ask deepops_root_in_memory, and every host's run stopped at the first
-task that asked it. A template asks as much as a task does (2026-12-26: a unit's
+task that asked it. A template asks as much as a task does (a unit's
 directories followed where / is, and its template stopped the run)."""
 
 import re

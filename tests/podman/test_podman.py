@@ -25,7 +25,7 @@ def held(root):
 
 class Order(unittest.TestCase):
     def test_the_settings_go_in_before_the_package(self):
-        """2026-11-29: the install started the package's auto-update timer, root's podman
+        """The install started the package's auto-update timer, root's podman
         made its database under the package's storage driver (""), and the storage.conf
         written next ("overlay") made every later root podman refuse to start."""
         names = [t.get("name", "") for t in yaml.safe_load((ROLE / "tasks/present.yml").read_text())]
@@ -41,7 +41,7 @@ class Order(unittest.TestCase):
 
     def test_the_packages_version_beside_the_setting_goes(self):
         """rpm lays its storage.conf beside the one written before it, which the drift check of
-        every new Rocky Linux host named as a hand change (2026-12-26)."""
+        every new Rocky Linux host named as a hand change."""
         tasks = yaml.safe_load((ROLE / "tasks/present.yml").read_text())
         names = [t["name"] for t in tasks]
         install, remove = (names.index(n) for n in ("Install rootless Podman",
@@ -59,8 +59,8 @@ class Order(unittest.TestCase):
 
     def test_roots_store_is_named_only_where_a_user_never_gets_it(self):
         """Podman 6 (Rocky Linux 10) takes storage.conf's graphroot for a rootless user
-        too, over rootless_storage_path: with root's there no user could run podman
-        (2026-12-26). An older podman refuses a file without it ("runroot must be set")."""
+        too, over rootless_storage_path: with root's there no user could run podman.
+        An older podman refuses a file without it ("runroot must be set")."""
         env = jinja2.Environment(undefined=jinja2.StrictUndefined, trim_blocks=True, autoescape=False)
         template = env.from_string((ROLE / "templates/storage.conf.j2").read_text())
         names = {"ansible_managed": "x", "_podman_runroot": "/r", "_podman_graphroot": "/g"}

@@ -240,7 +240,7 @@ class Share(unittest.TestCase):
                         self.assertEqual(rank, cpus // on_node if on_node > 1 or told else 0)
 
     def test_a_partition_of_one_thread_a_core_beside_one_of_two(self):
-        """2026-12-26: there the cluster's most threads were taken for every partition's, and each
+        """There the cluster's most threads were taken for every partition's, and each
         GPU of the other got twice its CPUs and memory."""
         variables = site(2, 12, 9280, other=(10, 5056))
         two = variables["hostvars"]["n3"]["slurm_node_conf"]
@@ -300,7 +300,7 @@ class Share(unittest.TestCase):
                     self.allocated(got, nodes, tasks, threads, 12, 9280)
 
     def test_a_cpu_jobs_memory_is_its_cpus_whatever_threads_it_uses(self):
-        """2026-12-26: Slurm gives DefMemPerCPU for each thread a task uses, so a job of one thread
+        """Slurm gives DefMemPerCPU for each thread a task uses, so a job of one thread
         a core held its cores whole and half their memory."""
         for threads in (1, 2):
             variables = site(threads, 12, 9280, other=(12, 6000))

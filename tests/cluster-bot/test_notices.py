@@ -259,7 +259,7 @@ class Reconcile(Base):
         self.assertEqual({r["metadata"]["event_type"] for r in (label, earlier)}, {slack_lib.RECORD})
 
     def test_every_post_carries_the_mention_earlier_ones_gain_it_unrecorded(self):
-        """Each notice carries @here, the earlier ones too; 2026-12-02: it
+        """Each notice carries @here, the earlier ones too; It
         opens the closing line, where to ask, as part of that sentence. The edit notifies no
         one again and keeps no "이전 내용" copy: nothing said changed."""
         self.doc = {"notices": [md_notice("qos", "2026-02-01", ASK), md_notice("ssh", "2026-02-02", ASK)]}
@@ -314,7 +314,7 @@ class Reconcile(Base):
         self.assertIn("with 1 of its replies", entry[0][0])
 
     def test_a_site_that_moves_edits_each_post_and_posts_none_again(self):
-        """A docs site's repository was renamed (2026-12-10): its address, every notice's
+        """A docs site's repository was renamed: its address, every notice's
         id until then, changed, so the bot would have deleted every notice post and posted
         every notice again, each with the channel's mention."""
         self.run_round("2026-01-01")

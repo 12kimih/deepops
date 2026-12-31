@@ -196,7 +196,7 @@ shows a person's share and time held on each disk against these levels; preview 
 the cancels due now would tell, cancelling nothing, with
 `sudo /usr/local/libexec/slurm-usage-report --io --to <your Slack member ID>`.
 
-Why by person and added up (2026-12-04): judged one job at a time, a person at 57 % of
+Why by person and added up: judged one job at a time, a person at 57 % of
 the disk over several jobs (the largest 37 %) passed a 40 % level, and a clock that
 began again whenever the clients were fast for 15 minutes never reached two hours in an
 afternoon of stalls that came and went. Judged per node, a rule misses one person's jobs
@@ -357,9 +357,7 @@ is larger, each counted only while the cluster's load is at
 operations but stats, which the client's cache mostly answers at once, at
 `slurm_usage_report_fs_slow_ms` or more on average, or a Storage Scale
 waiter at `slurm_usage_report_fs_waiter_seconds`). It is recorded whatever the rule
-does. After a week or two of the site's own load, counted from the deploy of 2026-12-28 at
-the earliest (stats were not counted before it, and they change every source's share of the
-metadata operations and how often the least load is reached):
+does. After a week or two of the site's own load:
 
 1. On the dashboard, over the whole range, read the nodes' mean metadata time and the
    waiters at the moments people complained, and on a quiet day: set

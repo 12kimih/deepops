@@ -1,4 +1,4 @@
-"""roles/container_service refuses a bind of a single file (2026-12-02). A file bind pins
+"""roles/container_service refuses a bind of a single file. A file bind pins
 the file as it was at the container's start: dpkg and Ansible's copy and template replace
 a file by a rename, so the container kept the old /etc/hosts and, after a Slurm upgrade,
 the exporter's old commands. A directory bind shows what it holds now. Run on localhost
@@ -94,7 +94,7 @@ def _rendered(text, values, depth=5):
 
 
 class EveryRole(unittest.TestCase):
-    """2026-12-03: the guard refused dcgm-exporter's bind of its counters file at deploy,
+    """The guard refused dcgm-exporter's bind of its counters file at deploy,
     after the sweep that added it had checked three named binds only. Every role's binds
     are read here, so a file-shaped source fails before any deploy."""
 

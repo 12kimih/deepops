@@ -35,7 +35,7 @@
   tags: [people]
 
 # The settings go in before the package: the package's own units start at once (its
-# auto-update timer ran root's podman within the install, 2026-11-29), and root's podman
+# auto-update timer ran root's podman within the install), and root's podman
 # records the storage driver it first starts with in its database, refusing any other
 # after ("database configuration mismatch"). Written first, no podman ever runs under the
 # package's defaults; dpkg keeps a settings file that is already there.
@@ -98,7 +98,7 @@
     install_recommends: "{{ false if ansible_facts.os_family == 'Debian' else omit }}"
 
 # Written before the package, so root's first podman reads it; rpm then lays the package's
-# version beside it, which a host's drift check took for a hand change (2026-12-26).
+# version beside it, which a host's drift check took for a hand change.
 - name: Remove the package's storage.conf laid beside the role's (RHEL family)
   ansible.builtin.file:
     path: /etc/containers/storage.conf.rpmnew

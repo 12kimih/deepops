@@ -60,7 +60,7 @@ class Tree(unittest.TestCase):
 
     def test_what_no_commit_holds_is_linked_the_environment_too(self):
         """A step looks up .venv in the tree it runs in: in a tree without one no pass of a
-        worktree's check was found, and each commit ran every test (2026-12-26)."""
+        worktree's check was found, and each commit ran every test."""
         for name in (".venv", "collections"):
             (self.repo / name).mkdir()
         tree = self.base / "linked" / "tree"

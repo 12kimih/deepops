@@ -967,7 +967,7 @@ def queued(user, jobs_data, assoc_data, qos_data, cfg):
     MaxSubmitJobsPerUser (max.jobs.per.user in QOS_DATA), per QoS; array tasks count one
     each, as Slurm counts them. An account outside CFG's job_accounts (job_account) only
     while the caller has jobs in it. A cluster whose accounting deepops does not write holds
-    its caps on the QoS only (one cluster's 200 was shown as no limit, 2026-12-14)."""
+    its caps on the QoS only (one cluster's 200 was shown as no limit)."""
     job_accounts = cfg["job_accounts"]
     counts, by_qos = {}, {}
     for job in jobs_data.get("jobs", []):

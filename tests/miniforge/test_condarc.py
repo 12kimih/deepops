@@ -1,6 +1,6 @@
 """roles/miniforge, the base installation's .condarc: the installer's own keys, conda-forge
 as the channel, under the site's. With no setting of the site the role removed the file,
-and conda then had no channel to install from (NoChannelsConfiguredError, 2026-12-26)."""
+and conda then had no channel to install from (NoChannelsConfiguredError)."""
 
 import sys
 import unittest

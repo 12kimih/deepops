@@ -6,7 +6,7 @@ The server's unit runs this before every start (ExecStartPre, as its user), so i
 while the server is stopped: the copy is the whole history, with nothing writing beside it
 (a move done by a playbook while that playbook recorded through the running server lost the
 results written after the copy, and the old server, its home bound into its sandbox, kept
-writing to the old directory: ARA 453, 2026-11-29).
+writing to the old directory: ARA 453).
 
   LINK a link to DATA_DIR   nothing to do
   LINK a directory          its database copied into DATA_DIR (sqlite's online backup,

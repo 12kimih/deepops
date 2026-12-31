@@ -87,8 +87,8 @@ class ExclusiveGroups(unittest.TestCase):
         self.assertEqual(accounts.local_people(self.GETENT, 1000, 60000), ["alice", "bob"])
 
     def test_a_service_account_in_the_range_stays(self):
-        """deepops' service accounts may hold numbers in the range (slurm's 22078,
-        2026-12-15): never a person to take out of a group."""
+        """deepops' service accounts may hold numbers in the range (slurm's 22078):
+        never a person to take out of a group."""
         getent = {**self.GETENT, "cluster-bot": ["x", "22081"]}
         self.assertEqual(accounts.local_people(getent, 1000, 60000, [22081]), ["alice", "bob"])
 

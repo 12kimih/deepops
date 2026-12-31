@@ -1,7 +1,7 @@
 ---
 # raid_policy -- each Broadcom MegaRAID virtual drive held at its declared cache policy
 # (cluster_tools.raid_policy, with storcli): a drive keeps the policy it was created with
-# until someone sets another by hand (2026-12-03: two drives created write-through ran so
+# until someone sets another by hand (two drives created write-through ran so
 # for years, and the fix was a hand storcli command). A deploy sets what differs and
 # nothing else. docs/deepops/raid.md.
 

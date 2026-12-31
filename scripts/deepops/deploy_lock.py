@@ -360,7 +360,7 @@ def give_way(held, checkouts=(), base=None, shared_base=None, most=5):
     (hold_checkouts) have its turn: a deploy between two playbooks, which takes them again
     next. Who waits is read before: the kernel strikes a waiter off its table as it wakes it,
     and on a busy host the deploy was back at the lock before the sync had run (158 turns of
-    200 lost so, 2026-12-27). Its turn has come once it holds the lock it waited for. MOST
+    200 lost so). Its turn has come once it holds the lock it waited for. MOST
     seconds: it may wait for another run as well."""
     asked = [(path, pid) for path in _checkout_paths(checkouts, base, shared_base) for pid in waiting(path)]
     while held:

@@ -4,7 +4,7 @@ still written.
 An alert reads a file's series and says nothing when there are none. Twenty-seven files
 could be missing for good unseen (a program failing since a boot emptied the textfile
 directory: the runs that enforce the GPU and I/O rules among them), and six had no alert
-on their age (2026-12-26). rules/textfiles.yml holds a table of the programs
+on their age. rules/textfiles.yml holds a table of the programs
 without rules of their own; each textfile a role names is in it, has a ...NeverReported
 alert and one on its age of its own (OWN), or is one no program must keep writing (EXEMPT,
 with why). A role that gains a textfile fails here until it is one of them."""

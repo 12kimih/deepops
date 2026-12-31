@@ -349,7 +349,7 @@
 # own facts say it has the hardware. A host this run has no hardware facts of (left out by
 # -l, its cached facts a day old and expired) is asked for them now (roles/peer_read):
 # read as none, a run on the Prometheus host alone dropped every DCGM and IPMI target of
-# the hosts it left out (2026-12-14). One that does not answer keeps the targets the file
+# the hosts it left out. One that does not answer keeps the targets the file
 # in place gives it.
 - name: Read the hardware of the hosts this run has no facts of
   ansible.builtin.include_role:

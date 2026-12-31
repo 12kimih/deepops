@@ -114,7 +114,7 @@ class Folders(unittest.TestCase):
         self.assertEqual([x["path"] for x in f.ranked(100 * cleanup.DAY, 30, 5)], ["/scratch/p/ours"])
 
     def test_every_folder_is_sized_the_largest_of_each_person_first(self):
-        """2026-12-06: a person 14 TB over the coming limit ran du on their home for
+        """A person 14 TB over the coming limit ran du on their home for
         100 minutes to find what to delete. The scan's own walk says it."""
         self.f.add("/home/alice/runs/a", "alice", 30, NOW)
         self.f.add("/home/alice/runs/b", "alice", 20, NOW)

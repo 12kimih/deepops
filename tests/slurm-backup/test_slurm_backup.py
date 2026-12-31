@@ -266,7 +266,7 @@ class Backup(Controller):
         self.assertIn("slurm_backup_last_run_timestamp_seconds", self.prom())
 
     def test_the_dump_waits_for_a_server_that_catches_up(self):
-        """2026-12-24: a host of a Galera cluster booted, its missed backup ran at once, and
+        """A host of a Galera cluster booted, its missed backup ran at once, and
         the dump was refused ("WSREP has not yet prepared node", 1047) seconds before the
         server was in step. One cut off for good fails the dump, and says why."""
         waiting = (
@@ -285,7 +285,7 @@ class Backup(Controller):
                 sb.await_database(5, sleep=slept.append, clock=lambda: next(clock))
 
     def test_a_lone_server_is_not_waited_for_whatever_its_wsrep_status_says(self):
-        """A lone MariaDB 12.3 reports wsrep_ready OFF and Disconnected (2026-12-25)."""
+        """A lone MariaDB 12.3 reports wsrep_ready OFF and Disconnected."""
         alone = "wsrep_cluster_status\tDisconnected\nwsrep_ready\tOFF\n"
         for setting in ("wsrep_on\tOFF\n", ""):
             with mock.patch.object(

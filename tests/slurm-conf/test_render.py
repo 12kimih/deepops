@@ -74,7 +74,7 @@ def lines(text):
 
 
 class DefaultQos(unittest.TestCase):
-    """2026-12-26: slurmdbd makes the QoS `normal` anew at each start unless DefaultQOS names
+    """Slurmdbd makes the QoS `normal` anew at each start unless DefaultQOS names
     the site's own, so one deleted at a deploy was back at the next restart."""
 
     def line(self, default, **site):
@@ -364,7 +364,7 @@ class Equivalence(unittest.TestCase):
                 )
                 self.assertEqual(sc.slurm_conf_risky(diff), [])
         # Listed all the same: slurmctld shows the value as written, and the restart's guard
-        # lets a setting change only where a difference names it (2026-12-10, ARA 1141:
+        # lets a setting change only where a difference names it (ARA 1141:
         # the pid files' spelling vanished from the list and the guard undid the switch).
         pid = sc.slurm_conf_diff(cases[0][1], cases[0][2], "slurm.conf")
         self.assertEqual([(d["key"], d["old"], d["new"], d.get("same")) for d in pid],
@@ -412,7 +412,7 @@ class Role(unittest.TestCase):
                 self.assertFalse({k.lower() for k in v[defaults]} & {k.lower() for k in v[computed]})
 
     def test_pmix_keeps_its_files_where_every_task_can_write(self):
-        """2026-12-13: without PMIxCliTmpDirBase the pmix plugin names TmpFS, the private
+        """Without PMIxCliTmpDirBase the pmix plugin names TmpFS, the private
         directories' base only root writes, and Open MPI 4 hung in MPI_Init under srun."""
         private = role_variables("slurm_paths")["slurm_job_private_dirs"]
         self.assertEqual(

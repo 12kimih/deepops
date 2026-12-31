@@ -91,7 +91,7 @@ class Broadcast(Configs):
 
 class Machines(Configs):
     def test_a_list_made_from_a_group_itself_is_reported(self):
-        """2026-12-16: a banner's links read each login's address, and the image being built
+        """A banner's links read each login's address, and the image being built
         is a host of the logins' group without one: the build stopped near its end."""
         loop = "x: >-\n  {%- for h in GROUP -%}{{ h }}{%- endfor -%}\n"
         self.write("x: 1\n", loop.replace("GROUP", "groups['slurm-login']"))
@@ -116,7 +116,7 @@ class ClusterNames(Configs):
 
 class Order(Configs):
     """The partitions of one cluster took `urgent,high,low` where sq, qos and every message
-    said low first: a site's lists were its own to order (2026-12-28)."""
+    said low first: a site's lists were its own to order."""
 
     ACCOUNTING = (
         "qos:\n  low: {}\n  high: {priority: 20, preempt: [low]}\naccounts:\n  a: {qos: [low, high]}\n"
@@ -173,7 +173,7 @@ class Order(Configs):
         self.assertEqual(cl.check_cpu_caps(), [], "no license marks them: cpu is the one way")
 
     def test_the_lines_people_copy_name_no_qos_that_is_gone(self):
-        """2026-12-31: with one high for every team, the job examples still told of high_* of
+        """With one high for every team, the job examples still told of high_* of
         each team's: they are data, so no test of the code and no page's check read them."""
         (self.site / "files/slurm/examples").mkdir(parents=True)
         (self.site / "files/slurm/accounting.yml").write_text(
@@ -344,7 +344,7 @@ class Removals(Configs):
 
 
 class Switches(Configs):
-    """2026-12-16: the quota switch stood on the one host that sets the quotas, and every
+    """The quota switch stood on the one host that sets the quotas, and every
     other host, asking where the quotas are, read its own switch: off."""
 
     OWNERS = owned(app_on=False)
@@ -389,7 +389,7 @@ class Homes(Configs):
     OWNERS = owned(directory_service="none", people_manage_accounts=False)
 
     def test_a_directory_needs_a_host_that_makes_the_homes(self):
-        """2026-12-16: the accounts moved to a directory and no host made the homes: the
+        """The accounts moved to a directory and no host made the homes: the
         next person added to the roster would have had none."""
         self.write("{}\n", "directory_service: ldap\n")
         (found,) = cl.check_homes()
@@ -613,7 +613,7 @@ class DocRepeats(unittest.TestCase):
 
 
 class CodeComments(unittest.TestCase):
-    """2026-11-27: a comment named a script that never existed; only the
+    """A comment named a script that never existed; only the
     *.md pages were checked."""
 
     def test_comments_and_docstrings_are_read_and_code_is_not(self):
@@ -627,7 +627,7 @@ class CodeComments(unittest.TestCase):
         )
 
     def test_a_file_named_by_its_place_in_a_role_must_be_there(self):
-        """Three comments named a tasks file by the name it had before (2026-12-28)."""
+        """Three comments named a tasks file by the name it had before."""
         known = {"roles/a/tasks/main.yml", "roles/a/tasks/new.yml", "roles/b/vars/main.yml"}
         ends = {"a/tasks/main.yml", "tasks/main.yml", "tasks/new.yml", "vars/main.yml", "main.yml"}
 
@@ -743,7 +743,7 @@ class Vaulted(unittest.TestCase):
 
 
 class Reach(Configs):
-    """2026-12-14: a site set login_private_dirs_admins to people_admins, which only
+    """A site set login_private_dirs_admins to people_admins, which only
     people_defaults defines and no role of the login-private-dirs play loaded: the deploy
     stopped there on an undefined variable."""
 
@@ -784,7 +784,7 @@ class Reach(Configs):
 
 class Usage(unittest.TestCase):
     def test_every_check_is_described_in_the_usage(self):
-        """2026-12-14: the usage listed 14 of 21 checks; each is described by its name at
+        """The usage listed 14 of 21 checks; each is described by its name at
         the start of a line, so --help names every check that runs."""
         described = set(re.findall(r"(?m)^([a-z][a-z-]+)(?:\s|$)", cl.__doc__))
         self.assertEqual(sorted(set(cl.CHECKS) - described), [])

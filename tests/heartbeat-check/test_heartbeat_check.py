@@ -1,5 +1,5 @@
 """The Alertmanager's heartbeat check made through the Healthchecks API (roles/alertmanager):
-the role's own tasks run against an API in this process. 2026-12-24: nothing had ever run
+the role's own tasks run against an API in this process. Nothing had ever run
 them, and the check's name failed to render at the first deploy that made one, on servers
 whose Prometheus already sent its alerts to the new Alertmanagers."""
 

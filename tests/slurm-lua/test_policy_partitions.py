@@ -62,7 +62,7 @@ def check(slurm_conf=None, variables=None, **policy):
 
 
 class PolicyDefaults(unittest.TestCase):
-    """2026-12-26: a site's policy replaced the role's whole, so one that left out
+    """A site's policy replaced the role's whole, so one that left out
     strict_gpu_type stopped the play in the template ("object of type 'dict' has no
     attribute 'strict_gpu_type'"), while other keys had a default there."""
 
@@ -172,7 +172,7 @@ class PolicyPartitions(unittest.TestCase):
                     self.assertIn("without CR_ONE_TASK_PER_CORE", out)
 
     def test_a_gpu_partition_says_what_a_gpu_brings(self):
-        """2026-12-26: a GPU partition added without a DefCpuPerGPU gave a job of any number of
+        """A GPU partition added without a DefCpuPerGPU gave a job of any number of
         GPUs one CPU, where the policy lets nobody ask for more, and the watch of the jobs'
         sizes, which compares with that default, had nothing to say."""
         one = {"cpus": 8, "memory": 2, "core_cpus": 2, "mixed": False}

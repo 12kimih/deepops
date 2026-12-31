@@ -1,5 +1,5 @@
 """cluster_bot.scopes: the scopes Slack granted the bot token against those it needs, as
-metrics and once in the administrators' channel. 2026-11-27: a feature added since the
+metrics and once in the administrators' channel. A feature added since the
 app's manifest was imported failed with missing_scope at the first person who used it."""
 
 import contextlib

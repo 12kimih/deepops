@@ -39,8 +39,7 @@ class SharedExport(unittest.TestCase):
         self.assertEqual(self.modes(["/"]), ["0o1777", "0o755"], "a trailing slash is the same directory")
 
     def test_any_other_export_keeps_its_mode_and_a_new_one_is_0755(self):
-        """A project's folder, 2770 by its own role, was open to everyone after each run
-        (2026-12-28)."""
+        """A project's folder, 2770 by its own role, was open to everyone after each run."""
         self.assertEqual(self.modes([]), ["0o1777", "0o755"])
 
 

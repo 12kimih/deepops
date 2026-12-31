@@ -1,7 +1,7 @@
 """plugins/callback/run_lock.py: one run that changes hosts at a time per cluster.
 
 A rolling upgrade rebooted a node while a Slurm deploy run beside it was configuring
-it (2026-11-23). A second real run against the same inventory, or against the same
+it. A second real run against the same inventory, or against the same
 cluster from another account or clone, now stops before its first play, naming the
 first; previews and other inventories run. Another account is stood in for by another
 home (its own account locks) sharing one temporary directory as the shared one.
@@ -80,7 +80,7 @@ class Lock(unittest.TestCase):
 
 
 class Wait(unittest.TestCase):
-    """2026-12-24: two tools that each run several playbooks met between two of them, and the
+    """Two tools that each run several playbooks met between two of them, and the
     one that came second lost the rest."""
 
     def test_a_lock_is_waited_for_said_once_and_given_up_past_the_wait(self):

@@ -9,7 +9,7 @@
         tasks_from: foreign_architectures
 
     # A role that names nothing, or only packages not installed (docker's conflicting
-    # packages on every host, 2026-11): the removal and what follows it run clean.
+    # packages on every host): the removal and what follows it run clean.
     - name: Remove nothing
       ansible.builtin.include_role:
         name: host_baseline

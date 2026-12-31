@@ -118,7 +118,7 @@ class DrmModule(unittest.TestCase):
 
 class Layout(unittest.TestCase):
     """What counts is the layout as nvidia-mig-parted reads it, never the file's bytes: a comment
-    changed in the site's file asked for a drained node (2026-12-27)."""
+    changed in the site's file asked for a drained node."""
 
     ASKED = next(t for t in PLAY["tasks"] if "is in place" in str(t.get("name")))
     SAID = next(t for t in PLAY["tasks"] if "Say why" in str(t.get("name")))

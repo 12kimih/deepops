@@ -1,7 +1,7 @@
 """A textfile a timer writes survives a reboot. node_exporter's textfile directory is a
 tmpfs: a writer that runs daily or weekly lost its series at every boot until its next
 run, and with them the last success its staleness alert counts from (a reboot after the
-04:00 container cleanup left ContainerStorageCleanupNeverReported pending, 2026-11-23).
+04:00 container cleanup left ContainerStorageCleanupNeverReported pending).
 
 A role that writes a textfile (it names node_exporter_prom_dir) from a timer either has
 that timer run again soon after boot (OnBootSec, OnUnitActiveSec or OnUnitInactiveSec of
@@ -30,8 +30,7 @@ KEEPS_ITS_OWN = {
 # Writers whose timer runs rarely and whose run does work besides measuring, or measures
 # at a cost a deploy must not add: a deploy does not run them, and why. Every other rare
 # writer runs at deploy (roles/textfile_keep, tasks_from: refresh), so what the deploy
-# changed shows at once, not at the next run (the source digests showed a day late,
-# 2026-11-26).
+# changed shows at once, not at the next run (the source digests showed a day late).
 NOT_AT_DEPLOY = {
     "container_storage_gc": "its run removes container images",
     "rolling_updates": "its run asks Slurm to reboot a compute node",

@@ -219,7 +219,6 @@ overwrite it; `roles/requirements.yml` lists only what is used unmodified.
 │   ├── nvidia-dcgm-exporter
 │   ├── nvidia-dgx-firmware
 │   ├── nvidia-dgx
-│   ├── nvidia-gpu-operator-node-prep
 │   ├── nvidia-gpu-operator
 │   ├── nvidia-k8s-gpu-device-plugin
 │   ├── nvidia-mig-manager

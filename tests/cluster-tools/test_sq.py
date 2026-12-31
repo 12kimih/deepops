@@ -182,7 +182,7 @@ class TableTests(unittest.TestCase):
         self.assertRegex(nodes, r"gpu7 +down\+not_responding")
 
     def test_a_node_reads_as_one_of_five_states(self):
-        """2026-12-05: sinfo's codes (mix-, comp, drng, idle~) asked people to know its
+        """Sinfo's codes (mix-, comp, drng, idle~) asked people to know its
         suffixes. A node's state is its class, the word its colour and the free count
         follow; --detail has Slurm's full state."""
         nodes = ANSI.sub("", out("-N", "--no-queue", "--no-users"))
@@ -293,7 +293,7 @@ class TieredClusterTests(unittest.TestCase):
 
     def test_the_cpu_jobs_partition_counts_what_gpu_jobs_leave_of_a_gpu_node(self):
         """It said every CPU, all the memory and the GPUs of the nodes it shares with the GPU
-        jobs, of which its own jobs get a part and no GPU (2026-12-30)."""
+        jobs, of which its own jobs get a part and no GPU."""
         nodes = {"nodes": [_node("c1", ["cpu"], 32, alloc=6),
                            _node("g1", ["cpu", "gpu"], 32, gpus=4, res_cores=3, alloc=4 + 12, gpu_used=2)]}  # fmt: skip
         for n in nodes["nodes"]:
@@ -431,7 +431,7 @@ class GpuUserTests(unittest.TestCase):
 
     def test_a_qos_beside_the_tiers_is_never_counted_as_one(self):
         """A team's own QoS of the first priority was counted under HIGH, beside the QoS
-        high: neither figure was that QoS' own (2026-12-26)."""
+        high: neither figure was that QoS' own."""
         held = [{"user": "u", "qos": q, "alloc_types": {"a30": n}, "alloc": {"gres": n}}
                 for q, n in (("lab1", 2), ("high", 1), ("high_t1", 4), ("", 3))]  # fmt: skip
         self.assertEqual(
@@ -754,7 +754,7 @@ class FailureTests(unittest.TestCase):
 
     def test_the_interval_backs_off_while_slurm_fails(self):
         # In-process, the clock and the reads faked: a real process under timeout(1) printed
-        # nothing in time on a loaded host (2026-11-24). Doubling from the interval, capped.
+        # nothing in time on a loaded host. Doubling from the interval, capped.
         waits = []
 
         def sleep(seconds):
@@ -858,7 +858,7 @@ class PoolTests(unittest.TestCase):
         )
 
     def test_jobs_go_by_pool_node_qos_user_and_id(self):
-        """2026-12-26: the list went by priority, so the jobs of one node stood far apart."""
+        """The list went by priority, so the jobs of one node stood far apart."""
 
         def job(id, partition, hosts=(), user="kim", qos="low"):
             return {

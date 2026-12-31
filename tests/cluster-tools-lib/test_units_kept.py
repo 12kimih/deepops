@@ -3,7 +3,7 @@ run on the new boot, or the node's health check fails and Slurm does not resume 
 
 The rolling update upgrades inside Slurm's RebootProgram, where no play watches. A full
 upgrade may remove packages and runs their scripts (a removed package's purge stopped the
-accounting database, 2026-12-05), so the same units Ansible holds a removal to are
+accounting database), so the same units Ansible holds a removal to are
 written down before the upgrade and read again after the reboot."""
 
 import json
@@ -147,7 +147,7 @@ class Kept(unittest.TestCase):
         self.assertTrue(os.path.exists(h.file + ".verified"))
 
     def test_a_healthy_node_is_not_drained_for_what_ran_at_the_boot_before_alone(self):
-        """2026-12-28: a node was back from its rolling update and drained 4.5 minutes later for
+        """A node was back from its rolling update and drained 4.5 minutes later for
         systemd's units of a first boot."""
         h = Host(self)
         h.states({"ldconfig.service": {"enabled": "static"}})

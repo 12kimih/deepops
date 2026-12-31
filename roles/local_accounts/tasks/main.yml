@@ -34,11 +34,10 @@
 
 # A node Warewulf boots has its server's accounts and its image's: the runtime overlay
 # writes both into its /etc/passwd and /etc/group every minute (roles/warewulf), so one
-# made here is gone before the play has used it ("Group ... does not exist", 2026-12-26).
+# made here is gone before the play has used it ("Group ... does not exist").
 # One the image has reaches the booted node within that minute, without a reboot. So does
 # its membership of the groups it joins, and one given here alone is taken again: a check
-# that wrote its result through such a group lost it a minute after each deploy
-# (2026-12-26).
+# that wrote its result through such a group lost it a minute after each deploy.
 - name: Refuse an account a node's image does not have yet
   ansible.builtin.assert:
     that: _lacks | length == 0

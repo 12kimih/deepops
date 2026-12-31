@@ -295,7 +295,7 @@ class Kept(unittest.TestCase):
 
     def test_a_unit_that_stops_with_the_changes_own_goes_with_it(self):
         """A driver switch: the power cap is PartOf the persistence daemon the switch
-        stops, so systemd stops it too, and the guard counted it as left down (2026-12-21).
+        stops, so systemd stops it too, and the guard counted it as left down.
         Requires= and BindsTo= stop a unit the same way; through a chain too."""
         show = (
             "Id=nvidia-persistenced.service\nLoadState=loaded\nActiveState=active\n\n"
@@ -554,7 +554,7 @@ esac
                          {"changed": False, "stopped": {}, "disabled": [], "restarted": [], "on_demand": []})  # fmt: skip
 
     def test_a_failed_unit_gone_with_its_package_leaves_systemds_list(self):
-        # 2026-12-13: apache2 and the portal's sign-in stayed listed as failed, not-found.
+        # apache2 and the portal's sign-in stayed listed as failed, not-found.
         (self.root / "started").write_text("")
         (self.root / "failed").write_text("")
         for check in (True, False):

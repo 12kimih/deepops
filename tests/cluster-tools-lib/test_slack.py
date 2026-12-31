@@ -261,7 +261,7 @@ class SlackTests(unittest.TestCase):
         self.assertEqual((spent.exception.code, urlopen.call_count), ("over_budget", 2))
 
     def test_a_read_cut_short_is_sent_again_a_post_never(self):
-        """2026-11-30: conversations.list's answer was cut short (IncompleteRead) and the
+        """conversations.list's answer was cut short (IncompleteRead) and the
         restyle stopped with a traceback. A read, or a write whose second sending changes
         nothing, is sent again; a post is not (Slack may have taken it); each failure
         is an Error, never a traceback."""
@@ -293,7 +293,7 @@ class SlackTests(unittest.TestCase):
                 self.assertEqual(urlopen.call_count, calls)
 
     def test_a_post_with_no_answer_is_sent_again_only_when_it_did_not_land(self):
-        """2026-12-21: the day's disk report was lost to one timeout of its post. A post
+        """The day's disk report was lost to one timeout of its post. A post
         carries its own mark; one Slack gave no answer to is looked for by it, and sent
         again only when it is not there; when that cannot be read, never."""
 
@@ -408,7 +408,7 @@ class DmLogTests(unittest.TestCase):
 
     def test_a_dm_at_slacks_limit_is_copied_as_it_went(self):
         """Merged with the line naming it, a DM of 50 blocks was past Slack's limit
-        (2026-11-30, msg_blocks_too_long): its copy is a reply of its own, as Slack took it."""
+        (msg_blocks_too_long): its copy is a reply of its own, as Slack took it."""
         blocks = [rich.section(f"line {i}") for i in range(50)]
         Sender(self.ch).dm("U1", "many", blocks, kind="io", login="kim")
         [day] = self.days()

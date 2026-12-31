@@ -10,7 +10,7 @@
   block:
     # A removal that takes exactly the named packages, each shipping only its
     # documentation (the other userspace's metapackage, whose dependencies the target
-    # keeps), takes no file a job runs from: it needs no drain (2026-12-09: the
+    # keeps), takes no file a job runs from: it needs no drain (the
     # headless metapackage beside the full driver held four nodes from every fix to it).
     # Told from apt's simulation and dpkg's file lists; a dnf switch (another branch or
     # flavour) always takes the running driver.

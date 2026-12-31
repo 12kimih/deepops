@@ -1,6 +1,6 @@
 """Which scenarios a change needs (scripts/deepops/scenarios_reached.py): read from how the roles
 hang together. A change to how roles/component_record removes packages failed eight roles'
-scenarios on main while its own passed (2026-12-27)."""
+scenarios on main while its own passed."""
 
 import sys
 import unittest

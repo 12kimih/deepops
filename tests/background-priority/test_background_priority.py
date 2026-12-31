@@ -4,13 +4,13 @@ use, mq-deadline and none, a priority protects nobody: mq-deadline reads only th
 everyone's level, and the idle class gets the disk only when nothing else wants it, so
 on a busy disk (a home server's) a scan or a backup in it may never finish
 (2026-11-23); none reads nothing. The lines read as a protection and were none
-(2026-12-06: a weekly walk of every file took a home server's disk for most of a day
+(a weekly walk of every file took a home server's disk for most of a day
 at "the lowest priority"). What holds a scan back is a cap on its reads
 (IOReadIOPSMax, roles/disk_quota disk_quota_scan_read_iops); never a cap on writes,
 which stalls a journaled filesystem for everyone (tests/systemd-unit
 test_write_throttles). The scripts too: check.sh ran in the idle class, and with the disk
 83% busy three of five 4 KiB reads took 10 to 12 s (mq-deadline's prio_aging_expire), 17
-to 25 ms at best-effort 7 (2026-12-07)."""
+to 25 ms at best-effort 7."""
 
 import re
 import sys

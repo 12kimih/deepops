@@ -81,8 +81,8 @@ class ProjectFilesystems(unittest.TestCase):
 
 
 class MountOptionsPending(unittest.TestCase):
-    """XFS accepts a quota option on a remount and leaves it off (gpu8's /scratch,
-    2026-11-23): what the kernel has mounted decides whether a reboot is needed."""
+    """XFS accepts a quota option on a remount and leaves it off (gpu8's /scratch):
+    what the kernel has mounted decides whether a reboot is needed."""
 
     pending = staticmethod(_mounts.mount_options_pending)
     DECLARED = {

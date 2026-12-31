@@ -4,7 +4,7 @@
 
 A disk judges itself (SMART) and counts its errors and wear, and nothing read either: an
 SSD had written seven times what it is made for and said so (NVMe critical warning
-"reliability degraded"), and no alert told anyone (2026-12-30). This asks each disk with
+"reliability degraded"), and no alert told anyone. This asks each disk with
 smartctl's JSON output and writes:
 
   disk_health_info{device,serial,model,protocol}  1

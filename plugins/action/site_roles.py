@@ -9,7 +9,7 @@ It reads the playbook and those it imports as text on the controller, in no time
 loading them: each play whose hosts name this one, its roles and the roles its tasks include,
 under the conditions around them, each read with the defaults of the role it is on, as the
 play reads it (nvidia_ecc_mode decides whether its play runs nvidia_ecc: left out as not known,
-the role stopped a deploy two hours in, 2026-12-27). What only the run itself can say is left
+the role stopped a deploy two hours in). What only the run itself can say is left
 out, not guessed: a group a play makes on the way, a condition on something not set yet, a file
 of tasks. A
 component's role counts only where the component map gives it something to do here

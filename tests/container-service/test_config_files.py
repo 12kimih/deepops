@@ -59,7 +59,7 @@ class Request(unittest.TestCase):
         self.assertEqual(len(unread(asked)), 1)
 
     def test_the_log_search_reads_its_password(self):
-        # Its role's own arguments and file (the first deploy was refused, 2026-12-26).
+        # Its role's own arguments and file (the first deploy was refused).
         v = role_variables("log_search")
         asked = service(
             args=render("{{ _log_search_args }}", v),
@@ -138,7 +138,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(cfg["proxy"]["ttl"], "168h")
         self.assertEqual(cfg["storage"]["delete"], {"enabled": True})
         self.assertEqual(cfg["http"]["debug"]["addr"], "127.0.0.1:5001")
-        # 2026-12-24: killed without a shutdown, the cache lost the last seconds of its
+        # Killed without a shutdown, the cache lost the last seconds of its
         # expiry list, and the next run took what it had fetched for a push. Under the 10 s
         # docker stop waits.
         self.assertRegex(cfg["http"]["draintimeout"], r"^[1-9]s$")
@@ -175,7 +175,7 @@ class Pushed(unittest.TestCase):
             (revision / "link").write_text(f"sha256:{digest}")
 
     def test_an_expired_manifest_leaves_a_directory_and_was_not_pushed(self):
-        # 2026-12-24: a cache nobody pulled through for a week was stopped as pushed to.
+        # A cache nobody pulled through for a week was stopped as pushed to.
         with tempfile.TemporaryDirectory() as d:
             self.store(d, "library/ubuntu", "aaa", link=False)
             (Path(d) / "scheduler-state.json").write_text("{}")

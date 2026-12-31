@@ -3,7 +3,7 @@
 # that tells nobody). Its Slack token (cluster_bot.scopes): every scope
 # the bot needs there, as Slack granted it, read daily and at each deploy of the bot. The app's
 # settings change only when the owner imports its manifest again, so a feature added
-# since failed with missing_scope at the first person who used it (2026-11-27). What
+# since failed with missing_scope at the first person who used it. What
 # people sent it that it did not answer as asked (cluster_bot.unanswered). Its rounds
 # (cluster_bot.rounds): each one's last success.
 groups:
@@ -29,7 +29,7 @@ groups:
       # (cluster_bot.unanswered): its slash command under a name other than the bot's
       # (answered, but Slack's copy of the app keeps the name until the owner imports the
       # manifest again: /cluster went unanswered for two days after the command became the
-      # cluster's name, 2026-12-15), a request no handler takes (the same import, or a form
+      # cluster's name), a request no handler takes (the same import, or a form
       # or button of a message from before a deploy), a handler that raised. Each request
       # counted, the first one too.
       - alert: ClusterBotRequestUnanswered

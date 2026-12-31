@@ -1,6 +1,6 @@
 """The shared software tree (sm_prefix) has one writer a cluster: over NFS a client's root may
 write nothing (root_squash), and every host making its directories at once failed a login
-node's first deploy (2026-12-26). A role that runs on more hosts writes there only where the
+node's first deploy. A role that runs on more hosts writes there only where the
 tree is on the host's own disk, or on one host it chooses."""
 
 import re

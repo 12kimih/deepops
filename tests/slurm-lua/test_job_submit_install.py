@@ -79,8 +79,8 @@ class Compile(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("lua5.4") or shutil.which("lua"), "no Lua here")
 class Tried(unittest.TestCase):
-    """2026-12-26: only a syntax error was found before the script was put in place; one
-    that fails as slurmctld loads it stops slurmctld at its next start. 2026-12-28: one that
+    """Only a syntax error was found before the script was put in place; one
+    that fails as slurmctld loads it stops slurmctld at its next start. One that
     loaded wrote nil into the account of a job that named none, and every such job was
     refused; the check after the install submits as root, whose jobs keep their account."""
 

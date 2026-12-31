@@ -118,7 +118,7 @@ class FailoverOrder(unittest.TestCase):
     PICK = re.compile(r"machines\([^)]*\)[^}]*(?:\|\s*first\b|\)\s*\[0\])")
 
     def test_the_rule_on_picks_sees_each_form(self):
-        """2026-12-22: the directory's server, written with [0], stood on the inventory's
+        """The directory's server, written with [0], stood on the inventory's
         first server after every other one-host service had moved to the primary."""
         for line, seen in {
             "{{ groups | machines('slurm-master') | first }}": True,

@@ -103,7 +103,7 @@ class NodesHardware(unittest.TestCase):
         self.assertFalse(components.has_hardware(components.nodes_hardware({"n": none}), "gpus"))
 
     def test_a_fact_a_node_lacks_is_unknown_not_none(self):
-        """2026-12-14: an image built on facts cached before infiniband.fact existed read
+        """An image built on facts cached before infiniband.fact existed read
         no InfiniBand on nodes that all had it and left out the RDMA userspace."""
         from ansible.errors import AnsibleFilterError
 

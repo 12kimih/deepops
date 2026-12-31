@@ -59,7 +59,7 @@ groups:
       # Whether a GPU is busy now, for the alerts on GPUs outside Slurm: the graphics
       # engine's active share (DCGM's profiling, averaged over its sample), NVML's
       # utilisation only where a GPU has no profiling. NVML's is a sample that can stay at
-      # 100% after a job ends with no context left (2026-11-28: 20 minutes at 1.0 with
+      # 100% after a job ends with no context left (20 minutes at 1.0 with
       # engine and SM activity 0 and idle power, which paged as a hung GPU).
       - record: host_device:dcgm_busy_ratio:max
         expr: |
@@ -381,8 +381,7 @@ groups:
           evidence: "Share of the default: {{ with printf `(topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) * on (partition) group_left (partition_place) deepops:partition_place:info or label_replace((topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) unless on (partition) deepops:partition_place:info, \"partition_place\", \"~\", \"\", \"\")` $labels.host $labels.what $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"partition_place\" (sortByLabel \"partition\" (sortByLabel \"user\" (sortByLabel \"job_id\" .))) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
       # The jobs an earlier policy or slurm.conf sized otherwise than now: after a fault was
       # mended, those that still wait can be put right, those that run keep it to their end.
-      # Without this nobody saw them any more, and a node half used looked like a new fault
-      # (2026-12-26).
+      # Without this nobody saw them any more, and a node half used looked like a new fault.
       - alert: SlurmJobSizeOffEarlier
         expr: count by (instance, host, what) (slurm_job_off_default{policy="earlier"})
         for: 5m
@@ -564,7 +563,7 @@ groups:
   # a record, slurmctld keeps it in its own queue (sdiag's "DBD Agent queue size", served
   # on slurmctld's metrics endpoint) and, past MaxDBDMsgs, drops it; sacct, sacctmgr and
   # every tool reading accounts or QoS fail meanwhile. A package's script stopped the
-  # database for three hours and nothing said so (2026-12-05): the queue grew from the
+  # database for three hours and nothing said so: the queue grew from the
   # first minute, and the database's unit was inactive, which is not failed.
   - name: slurm-accounting
     rules:

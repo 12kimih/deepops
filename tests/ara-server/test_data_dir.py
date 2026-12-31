@@ -5,7 +5,7 @@ one path every client uses, links there. The unit makes it so before every start
 The database sat in the home, on disks every user's jobs read: under their 1 GB/s of reads a
 checkpoint waited past every timeout and results went unrecorded (ARA 446-451). The first
 move was a playbook's own tasks, done while that playbook recorded through the running
-server: results written after the copy were lost (ARA 453, 2026-11-29)."""
+server: results written after the copy were lost (ARA 453)."""
 
 import contextlib
 import sqlite3

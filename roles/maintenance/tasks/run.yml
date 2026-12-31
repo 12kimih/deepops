@@ -70,7 +70,7 @@
 
     # Slurm may have put a reason of its own on the node meanwhile (an invalid
     # registration: "gres/gpu count reported lower than configured"), and a rerun after
-    # the fix then saw a node someone else took out and left it drained (2026-12-20).
+    # the fix then saw a node someone else took out and left it drained.
     # The run's own reason goes back on, with the step that failed, so the rerun returns
     # it (drain.yml: "<reason> : ..." is the run's).
     - name: Keep the run's reason on the node it took out

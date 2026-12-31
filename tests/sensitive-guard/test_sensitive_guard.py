@@ -113,7 +113,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.guard("staged")[0], 1)
 
     def test_a_korean_particle_hides_no_word(self):
-        """2026-12-14: Python's \\w counts Hangul, so 'alice01님' and 'LabSite의' passed."""
+        """Python's \\w counts Hangul, so 'alice01님' and 'LabSite의' passed."""
         (self.repo / "k.txt").write_text("alice01님이 LabSite의 노드\n")
         self.git("add", "k.txt")
         code, out = self.guard("staged")
@@ -273,8 +273,8 @@ class GuardTest(unittest.TestCase):
 
     def test_the_guards_of_the_tree_that_pushes(self):
         """The hook runs where setup.sh linked it, the main worktree, which can be far
-        behind the worktree pushing: its old guard refused a word a fixed one allows
-        (2026-12-14). It runs the pushing tree's own guards where it has them."""
+        behind the worktree pushing: its old guard refused a word a fixed one allows.
+        It runs the pushing tree's own guards where it has them."""
         self.remote()
         own = self.repo / "scripts" / "deepops"
         own.mkdir(parents=True)
@@ -364,7 +364,7 @@ class GuardTest(unittest.TestCase):
         self.assertIn("labname==>example", self.guard("replace-text")[1], "history is scrubbed of it")
 
     def test_the_private_repositorys_own_name_never_passes(self):
-        """2026-12-14: a site's public docs named its private config repository; the
+        """A site's public docs named its private config repository; the
         site's public: rules let its name through. The repository holding the site file
         is refused by its own name everywhere, its site's public repositories too."""
         site = self.repo / "config"
@@ -382,7 +382,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.guard("--site-public", "tree")[0], 0, "only the whole name")
 
     def test_a_hooks_git_environment_names_no_other_repository(self):
-        """2026-12-14: under a hook git sets GIT_DIR to the repository being committed, so
+        """Under a hook git sets GIT_DIR to the repository being committed, so
         the site file's own repository was read as that one, and its name refused."""
         self.git("remote", "add", "origin", "git@example.com:org/tools.git")
         site = self.repo / "config"

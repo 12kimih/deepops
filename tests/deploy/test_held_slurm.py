@@ -1,7 +1,7 @@
 """A site that holds Slurm back keeps it in the whole deploy too, which every node image
 runs: an image built meanwhile would have given its nodes a slurmd newer than their
 slurmctld, and none would have joined at its next boot. What of the role needs neither a new
-version nor a new slurm.conf comes all the same (2026-12-26: a held site's images and nodes
+version nor a new slurm.conf comes all the same (a held site's images and nodes
 kept an epilog whose security fix was in the checkout), in place of the held part."""
 
 import sys

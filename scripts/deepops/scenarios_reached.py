@@ -2,7 +2,7 @@
 
 A role other roles build on (component_record, host_baseline, systemd_unit, repo_package) is
 shown by their scenarios, not by its own alone: a list passed under a name a task registers
-failed eight roles' scenarios on main while every check was green (2026-12-27). What a
+failed eight roles' scenarios on main while every check was green. What a
 scenario stands on is read from the tree, by the one reader of how the roles hang together
 (component_source.Closure), never from a list kept by hand:
 

@@ -78,7 +78,7 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
             )
 
     def test_what_each_image_was_deployed_from_for_each_node_that_boots_it(self):
-        """2026-12-23: no image said it, so none could be known to be behind the checkouts."""
+        """No image said it, so none could be known to be behind the checkouts."""
         self.assertEqual(self.run_once(), 0)
         text = self.textfile.read_text()
         self.assertEqual(
@@ -105,7 +105,7 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
         self.assertEqual(os.stat(self.textfile).st_mode & 0o777, 0o644)
 
     def test_without_the_command_each_node_its_image_alone(self):
-        """2026-12-26: os_updates_metrics off, and every deploy of the server failed here."""
+        """os_updates_metrics off, and every deploy of the server failed here."""
         self.assertEqual(self.run_once(command=""), 0)
         series = [line for line in self.textfile.read_text().splitlines() if not line.startswith("#")]
         self.assertEqual(
@@ -133,7 +133,7 @@ basename "$(dirname "$2")" | sha256sum | cut -c1-16
             self.assertEqual(self.run_once(), 1)
 
     def test_an_image_that_is_not_whole_is_never_asked(self):
-        """2026-12-26: the registry named an image whose import took an hour, rpm --root made its
+        """The registry named an image whose import took an hour, rpm --root made its
         directory, and the import took that for the image."""
         root = self.dir / "chroots/logins/rootfs"
         (root / "etc/os-release").unlink()

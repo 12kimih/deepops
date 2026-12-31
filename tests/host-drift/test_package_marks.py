@@ -1,6 +1,6 @@
 """Every package transaction of deepops' own carries deepops_package_mark (roles/deepops_paths),
 so apt's and dnf's history tell it from a person's (roles/host_drift): setup.sh's install
-of the checks' tools read as a hand install on the head node (2026-12-09). apt-get carries
+of the checks' tools read as a hand install on the head node. apt-get carries
 it as an option, dnf as the transaction's comment."""
 
 import re
@@ -32,7 +32,7 @@ DNF_CHANGING = {
 def runs(text):
     """The dnf command lines in TEXT (an argv, a list or its Jinja, a script), each from
     its dnf to the next: a script asked its repositories first and installed after, and
-    its install went unseen (2026-12-23)."""
+    its install went unseen."""
     return re.split(r"(?<![\w./-])(?=dnf(?![\w.-]))", text)[1:]
 
 

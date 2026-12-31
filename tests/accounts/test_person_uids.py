@@ -65,7 +65,7 @@ RENDERED = ("defaults", "vars", "tasks", "handlers", "templates")
 
 class NoServiceIsAPerson(unittest.TestCase):
     """deepops' service accounts hold fixed numbers that may lie in the range (slurm's
-    22078). 2026-12-15: node_user_policy's reserved-ports table read the range alone,
+    22078). node_user_policy's reserved-ports table read the range alone,
     dropped what slurmctld sent, and no client reached the controller; cluster-bot's
     forced commands were a person's processes on every jobs-only node."""
 

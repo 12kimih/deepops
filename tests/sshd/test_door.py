@@ -216,7 +216,7 @@ class KeysTasks(unittest.TestCase):
             self.assertFalse(keys.exists(), "no administrator's key: no file")
 
     def test_a_run_does_not_take_away_the_key_it_came_in_with(self):
-        """2026-12-28: a new host was set up as its last-resort account with a key the roster
+        """A new host was set up as its last-resort account with a key the roster
         did not have, and the run after the one that wrote these files could not sign in."""
         other = "ssh-rsa AAAAB3NzaC1yc2EAAAAother deployer@head"
         me = getpass.getuser()

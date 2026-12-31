@@ -1,6 +1,6 @@
 """roles/journald: the system journal sized so its size decides how far back it reaches,
 never journald's 100-file default (a file per user evicted the system journal after 11
-hours on a login host, 2026-11-27), and cluster_tools.journald, which measures
+hours on a login host), and cluster_tools.journald, which measures
 how far back it reaches for JournalRetentionShort."""
 
 import contextlib
@@ -155,7 +155,7 @@ class DropIn(unittest.TestCase):
         )
 
     def test_it_keeps_free_no_more_than_the_journal_may_take(self):
-        """2026-12-22: 15% of a 1.6T root was 249G, so people filling it to 95% left the
+        """15% of a 1.6T root was 249G, so people filling it to 95% left the
         journal a week."""
         large = [{"mount": "/", "fstype": "ext4", "size_total": 1600 * 2**30}]
         self.assertIn("SystemKeepFree=32768M", dropin(large))

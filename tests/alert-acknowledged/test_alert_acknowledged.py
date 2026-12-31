@@ -1,7 +1,7 @@
 """cluster_tools.alert_acknowledged: alerts acknowledged in the config are Alertmanager
 silences deepops owns; reruns converge; a changed entry is made again; one no longer
 listed expires; silences made by hand are never touched, only counted; an entry whose day
-is over does nothing. 2026-12-03: an alert waiting for a part on order (a RAID CacheVault)
+is over does nothing. An alert waiting for a part on order (a RAID CacheVault)
 would repeat daily, and the only way to quiet it was a silence made by hand."""
 
 import base64

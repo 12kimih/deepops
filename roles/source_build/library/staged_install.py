@@ -13,7 +13,7 @@ listed, as the release this install supersedes left it (an earlier plain `make i
 
 `make install` alone keeps no such list, so what an old release installed under a
 shared prefix outlived it, and the build tree had to be kept for `make uninstall`
-(2026-11-20: Slurm's contrib, Perl API and documentation under /usr/local).
+(Slurm's contrib, Perl API and documentation under /usr/local).
 """
 
 import glob

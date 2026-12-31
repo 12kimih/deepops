@@ -122,7 +122,7 @@ class Ingress(Scripts):
 
     def test_it_is_done_when_its_pods_run(self):
         """helm --wait asks nothing of a DaemonSet on one node, where a lab saw the controller
-        at 0/1 after the script had ended (2026-12-28); a second run asks again."""
+        at 0/1 after the script had ended; a second run asks again."""
         for _ in range(2):
             self.assertNotEqual(self.run_script("deploy_ingress.sh", ROLLOUT_RC="1")[0].returncode, 0)
         self.assertEqual(self.run_script("deploy_ingress.sh")[0].returncode, 0)
@@ -158,7 +158,7 @@ class LoadBalancer(Scripts):
 
     def test_a_sites_values_lie_over_ours(self):
         """A lab's copy of an older metallb.yml brought BGP daemons, and no node would have
-        announced the addresses (2026-12-28)."""
+        announced the addresses."""
         site = self.root / "config/helm/metallb.yml"
         site.parent.mkdir(parents=True)
         site.write_text("controller: {}\n")

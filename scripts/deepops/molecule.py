@@ -70,7 +70,7 @@ INOTIFY_LIMIT = Path("/proc/sys/fs/inotify/max_user_instances")
 # container writes is memory charged to it: the default (.config/molecule/config.yml,
 # MEMORY_FLOOR) is too little for a scenario that writes a node image (warewulf's, some
 # 4 GiB) or installs a CUDA toolkit (its runfile, the unpacked copy and the tree, some
-# 19 GiB), and the kernel kills it (rc -9; a fixed 16g did that to CUDA's, 2026-12). Each
+# 19 GiB), and the kernel kills it (rc -9; a fixed 16g did that to CUDA's). Each
 # container may use an equal share of what the storage has free, never less than the floor.
 MEMORY_FLOOR = 4 << 30
 

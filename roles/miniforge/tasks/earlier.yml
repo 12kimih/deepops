@@ -3,7 +3,7 @@
 # miniforge_keep_days after it was replaced: its path is in the shells `conda init` wrote
 # it into, in job scripts (module load miniforge/<version>) and in running jobs, none of
 # which this role can see. Each deploy of a new release deleted the one before under all of
-# them (found in a preview, 2026-12-24). An install that stopped goes at once.
+# them (found in a preview). An install that stopped goes at once.
 - name: Find the earlier releases
   find_present:
     paths: "{{ miniforge_root }}"

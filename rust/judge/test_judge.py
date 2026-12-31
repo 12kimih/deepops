@@ -175,7 +175,7 @@ class Fitting(unittest.TestCase):
 
 class DeadFilesystems(unittest.TestCase):
     """A cancelled run left 13 processes at filesystems that answered nothing, and the node was
-    drained for them (2026-12-27): only a guest runs such a case."""
+    drained for them: only a guest runs such a case."""
 
     def judged(self, *argv, guest=False):
         cases = {"x": [Case("alive", "x"), Case("gone", "x", files=world.files({"dead": ["/net"]}))]}

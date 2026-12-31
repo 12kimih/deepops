@@ -7,7 +7,7 @@ syntax check of the same playbook over and over.
 For each playbook a linted one imports, ansible-lint starts an ansible-playbook
 --syntax-check of its own (ansible_compat's Runtime.has_playbook) to decide whether to go
 on into it; a failure there is no finding, only a line in its log. The whole Slurm deploy
-imports 114, and that was 72 s of its 95 (2026-12-26), after a syntax check of the deploy
+imports 114, and that was 72 s of its 95, after a syntax check of the deploy
 with all it imports. An imported playbook that is a part of its own (lint_paths.py: a step
 that lints it, and checks its syntax as a finding) is taken as there; any other, a
 submodule's, is asked about as before.

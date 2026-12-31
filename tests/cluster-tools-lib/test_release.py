@@ -84,7 +84,7 @@ class Release(unittest.TestCase):
 
 class Stale(unittest.TestCase):
     """A package switched by one play leaves a service that imports it on the old modules
-    until something restarts it (the bot, 2026-11-29): every run of the release does."""
+    until something restarts it (the bot): every run of the release does."""
 
     SHOW = (
         "Id=bot.service\nActiveState=active\nActiveEnterTimestamp=@999\n\n"

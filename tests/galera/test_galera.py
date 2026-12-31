@@ -109,7 +109,7 @@ class Decision(unittest.TestCase):
 class Packages(unittest.TestCase):
     """The RHEL family's own MariaDB keeps Galera's library and what starts a cluster in
     other places than MariaDB's packages: the role stopped the one server and then had no
-    galera_new_cluster to start it with (Rocky Linux 9, 2026-12-26)."""
+    galera_new_cluster to start it with (Rocky Linux 9)."""
 
     def of(self, family, branch, installed="10.5", series=""):
         values = {**role_variables("mariadb"), **role_variables("galera"), "mariadb_branch": branch,
@@ -185,7 +185,7 @@ class Settings(unittest.TestCase):
         """A failover order that moved (galera_hosts is slurm_db_hosts, in that order)
         changes no host's settings nor the CA: a change would restart every server, and a
         CA made anew elsewhere would sign every certificate again, the hosts trusting the
-        old and the new refusing each other (2026-12-21)."""
+        old and the new refusing each other."""
         base = {
             **role_variables("galera"),
             "hostvars": {h: {"ansible_host": f"10.0.0.{h[1]}"} for h in HOSTS},

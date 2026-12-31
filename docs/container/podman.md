@@ -170,7 +170,7 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   writes the settings before it installs the package: the package starts root's
   podman at once (its auto-update timer), and root's podman keeps the storage driver it
   first ran with in its database, refusing any other after ("database configuration
-  mismatch", 2026-11-29). A database made that way earlier, in a store that holds
+  mismatch"). A database made that way earlier, in a store that holds
   nothing, is made again by the deploy; one in a store that holds anything stops it.
 - **Auto-update.** The package's daily `podman auto-update` as root
   (`podman-auto-update.timer`) pulls newer images for containers labelled for it, a
@@ -264,7 +264,7 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   between, but by size only, and it undercounts on overlay2.
 - **The host's name files.** Docker copies `/etc/hosts` and `/etc/resolv.conf` into a
   host-network container when it starts, and the container keeps that copy: a node
-  added to `/etc/hosts` or a resolver changed stays unknown inside (2026-12-02: every
+  added to `/etc/hosts` or a resolver changed stays unknown inside (every
   running container lost DNS). `docker-name-files.path` (`roles/docker`) watches both
   files and restarts, through its unit, each running container deepops started whose
   copy says otherwise (comments, blank lines and order aside); the deploy runs it once

@@ -29,7 +29,7 @@ class NoticeTests(unittest.TestCase):
         self.assertEqual(notices.due(["a", "b"], told, at + 2 * CLEARED + 300), ["a"], "a new start")
 
     def test_a_flapping_state_is_told_once(self):
-        """2026-12-03: an I/O share hovering at the level went under for one run, and the
+        """An I/O share hovering at the level went under for one run, and the
         person was told again 50 minutes later; a state under for less than CLEARED has
         not cleared."""
         told, sent = {}, []

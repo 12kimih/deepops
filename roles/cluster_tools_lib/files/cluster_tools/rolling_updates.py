@@ -27,7 +27,7 @@ One node is in the round at a time. When none is, every node still pending is re
   take the node as having updates, and say so. A node that boots an image (Warewulf)
   is upgraded in its image, never by its reboot program: what it has to do is to boot
   its image's newest build, and one that runs it has nothing (a round rebooted each such
-  node every month for "updates unknown", 2026-12-26);
+  node every month for "updates unknown");
 - of the rest, the node whose jobs end soonest is taken (an idle one first, a job
   without an end last, the configured order between equals), so the round waits least.
 

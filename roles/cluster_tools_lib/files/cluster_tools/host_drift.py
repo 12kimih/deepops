@@ -5,7 +5,7 @@
 
 A hand change (a file under /etc, a conffile edit, a unit, a package a person
 installed, a PAM stack edited around pam-auth-update) shows nowhere until someone
-looks, and the next deploy or package run may undo or redo it (2026-12-02: a hand edit
+looks, and the next deploy or package run may undo or redo it (a hand edit
 had kept pam_systemd off on the compute nodes; break_glass's pam-auth-update put it
 back on all of them, and SSH logins left their jobs' cgroups). This runs the stale_files
 audit's core (host_audit, the very module roles/stale_files reports with) on a timer
@@ -44,7 +44,7 @@ any of it new; one that appears later is new for new_hours (the alert that asks 
 look at once, roles/prometheus host-drift.yml), then joins the list. One a component
 record claimed at the run before is not new either: the claim went, nobody changed the
 file (a role put a package's file back and dropped its claim, and the kept list called
-it a new hand change on every host, 2026-12).
+it a new hand change on every host).
 
 CONFIG (roles/host_drift): textfile, state (the whole list, root's), config_dirs,
 records (the component records fact file), manifests (staged installs), apt_history

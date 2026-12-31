@@ -1,7 +1,7 @@
 ---
 # Every program slurm.conf names for this host's daemon (slurm_programs_keys) is
 # installed here: a missing one fails silently at run time (a MailProg whose role never
-# ran sent no job notice, 2026-11-23), so the deploy stops instead, naming it. The
+# ran sent no job notice), so the deploy stops instead, naming it. The
 # value's first word is the program (RebootProgram="/bin/systemctl reboot").
 #
 # As the release the role installs reads it: which older one a host left out of the run may

@@ -4,7 +4,7 @@ no Slack to ask (auth.test answered here, the response_url a local server).
 
 test_handlers.py drives the handlers through a stand-in; this proves what only Bolt
 decides: which listener a request reaches, and that a request no listener takes reaches
-the app's error handler. 2026-12-15: the command became the cluster's name, Slack's copy
+the app's error handler. The command became the cluster's name, Slack's copy
 of the app still sent /cluster, and Bolt took it for no listener: two days of slash
 commands went unanswered, each a journal line only."""
 

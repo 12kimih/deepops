@@ -23,7 +23,7 @@
 
 # Once a run on each host: the checkout does not change within it, and every later role
 # that depends on this one would publish the same release again (54 times, about 1,100
-# tasks, in one node image's deploy, 2026-12-12).
+# tasks, in one node image's deploy).
 - name: Publish the package
   ansible.builtin.include_tasks: publish.yml
   when:

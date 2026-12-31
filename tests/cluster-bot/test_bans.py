@@ -315,7 +315,7 @@ class Watch(unittest.TestCase):
         self.assertEqual([m["ts"] for m in self.slack.thread(ts)], [record])
 
     def test_a_lost_record_finds_the_list_and_posts_no_second(self):
-        """2026-11-26: two copies of the list in the admin channel."""
+        """Two copies of the list in the admin channel."""
         self.round()
         self.seen.pop("list")
         self.slack.__dict__.pop("_kept_scanned")  # a restart
@@ -337,7 +337,7 @@ class Watch(unittest.TestCase):
         )
 
     def test_a_first_round_that_read_no_host_tells_nothing_new_after(self):
-        """The bot's key was refused on every host in its first round (2026-11-26): the
+        """The bot's key was refused on every host in its first round: the
         next round, the first that read them, told all 57 bans as new."""
         for h in self.hosts.values():
             h.down = True
@@ -409,7 +409,7 @@ class Services(unittest.TestCase):
         self.assertEqual(argv[argv.index("-i") + 1], "/k")
 
 
-# What ssh said for each of the 9 hosts on 2026-11-25 (the owner's #admin paste).
+# What ssh said for each of 9 hosts.
 DENIED = (
     "no reply\nsign using hostkey ssh-ed25519 SHA256:AAAA failed\n"
     "cluster-bot@192.0.2.10: Permission denied (publickey,password,hostbased).\n"

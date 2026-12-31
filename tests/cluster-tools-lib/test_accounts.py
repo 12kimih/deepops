@@ -37,7 +37,7 @@ class Accounts(unittest.TestCase):
         self.assertFalse(accounts.is_person(65534, 1000, 60000, services))
 
     def test_facts_that_do_not_say_are_no_answer(self):
-        """2026-12-26: without the file, or with a broken one, no account was a service, so
+        """Without the file, or with a broken one, no account was a service, so
         each was a person to the rules that end and remove."""
         for i, text in enumerate((None, "{", "[]", "{}", '{"service_uids": 472}', '{"service_uids": ["x"]}')):
             path = self.d / f"facts{i}.json"
@@ -67,7 +67,7 @@ class Accounts(unittest.TestCase):
 
 class DirectoryPeople(unittest.TestCase):
     """SSSD answers for a login asked for and lists none (enumerate = false): a list of the
-    accounts held no person of the directory (2026-12-25), so no container had an owner and
+    accounts held no person of the directory, so no container had an owner and
     no cache left the system disk."""
 
     def setUp(self):

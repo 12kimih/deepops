@@ -88,7 +88,7 @@ class Decide(unittest.TestCase):
     def test_a_repeat_block_lasts_factor_times_the_last_up_to_the_cap(self):
         """A client that reconnects as fast as it may once a block ends: each block within
         repeat_hours of the last one's end lasts block_factor times as long, up to
-        block_max_minutes (2026-12-20: 100 blocks a day of 10 minutes taught one nothing)."""
+        block_max_minutes (100 blocks a day of 10 minutes taught one nothing)."""
         cfg = {**CFG, "block_factor": 2, "repeat_hours": 24, "block_max_minutes": 1440}
         data, t, lengths = opened(5), NOW, []
         for _ in range(9):
@@ -286,7 +286,7 @@ class Pam(unittest.TestCase):
 
 class WarnLevel(unittest.TestCase):
     def test_the_warn_level_is_the_fraction_up_to_a_whole_session(self):
-        """2026-12-09: the role took ceil, the docs round half to even (25 at 0.9: 23, 22)."""
+        """The role took ceil, the docs round half to even (25 at 0.9: 23, 22)."""
         got = [
             ssh_rate.warn_sessions(r, f) for r, f in ((100, 0.9), (25, 0.9), (5, 0.9), (1, 0.4), (10, 0.7))
         ]

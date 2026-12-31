@@ -78,7 +78,7 @@ def refuse_foreign(method, message, bot_id):
 def refuse_foreign_words(channel, text):
     """A message to CHANNEL, a place written in English (cluster_tools.slack.LANGUAGE),
     with Korean in it: a tool the tests of the reports do not know posts there too
-    (2026-12-24: the maintenance window's lines were the last in Korean)."""
+    (the maintenance window's lines were the last in Korean)."""
     import re
 
     if found := re.findall("[\uac00-\ud7a3]+", text):
@@ -88,7 +88,7 @@ def refuse_foreign_words(channel, text):
 def refuse_blocks(blocks):
     """Slack's answer to a message whose BLOCKS give one block_id twice (invalid_blocks) or
     are more than 50 (msg_blocks_too_long).
-    The one rule of every fake, so no test's Slack is kinder (2026-11-30: a copy of two
+    The one rule of every fake, so no test's Slack is kinder (a copy of two
     messages kept their ids)."""
     from cluster_tools.slack import Error
 
@@ -104,7 +104,7 @@ def stored(blocks, salt=""):
     gets an id of Slack's own when it has none (block_id), a header's and a plain text's
     emoji flag, a mrkdwn text its verbatim flag, a button its action_id, an emoji element its
     unicode, and a rich text's text split at its line breaks into elements of their own.
-    What a message shows is the same; its JSON is not what was sent (2026-12-03: restyle
+    What a message shows is the same; its JSON is not what was sent (restyle
     compared JSON and edited the same messages on every run). SALT varies the ids."""
     import copy
     import hashlib

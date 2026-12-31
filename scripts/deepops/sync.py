@@ -4,7 +4,7 @@ under a running deploy.
 
 A deploy reads roles, templates and config files from these checkouts while it runs,
 some of them only when a task reaches them; moving the checkout under it can hand it a
-mix of two commits. That happened twice in one evening (2026-11-23), each time from a
+mix of two commits. That happened twice in one evening, each time from a
 hand-written "is a run going?" check that was wrong. This holds exclusive the checkouts
 locks every ansible-playbook run holds shared for its whole life (previews too;
 scripts/deepops/deploy_lock.py): each checkout's own, in the account's directory and in

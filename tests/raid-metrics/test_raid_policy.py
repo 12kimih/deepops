@@ -22,7 +22,7 @@ from cluster_tools.config import ConfigError  # noqa: E402
 from cluster_tools.exits import CannotRun, NoAnswer  # noqa: E402
 from fake_storcli import ANSWERS, VALL, ok  # noqa: E402
 
-# What a set answers: no Response Data, its message "-" (AVAGO 3108 and 9361, 2026-12-25).
+# What a set answers: no Response Data, its message "-" (AVAGO 3108 and 9361).
 SET = {"Controllers": [{"Command Status": {
     "Controller": 0, "Status": "Success", "Description": "VD is currently operating in WT mode.\n",
     "Detailed Status": [{"VD": 0, "Property": "wrCache", "Value": "WB", "Status": "Success", "ErrCd": 0,
@@ -103,7 +103,7 @@ class Run(unittest.TestCase):
         self.assertEqual(status, rp.AT_RISK)
 
     def test_the_drives_cache_said_for_every_drive_is_the_hard_disks(self):
-        """2026-12-29: a controller refused to turn an SSD's off ("SSD Physical drive is present"),
+        """A controller refused to turn an SSD's off ("SSD Physical drive is present"),
         so a policy of one word for every drive could never be held on a host with both."""
         path, _ = fake_storcli.storcli(self, fake_storcli.answers(**{"/c0/vall show all": write_back()}))
         cfg, _ = self.config(path, vd={"disk_cache": "off"})

@@ -112,7 +112,7 @@ class AbsentPlay(unittest.TestCase):
 
     def test_what_an_earlier_run_removed_is_no_change_of_this_one(self):
         # Removed but not purged, on every converged run: a service that restarted by itself
-        # was told of as "After removing ..." (2026-12-27).
+        # was told of as "After removing ...".
         done, calls = self.run_absent(["deepops-gone"], dpkg="rc  deepops-gone\n")
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
         self.assertIn("Read the units the host keeps up before the change", done.stdout)

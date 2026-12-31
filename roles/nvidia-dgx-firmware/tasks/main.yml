@@ -45,8 +45,8 @@
 
   # Shut down the services that hold the GPUs, and unload the drivers. Only the ones
   # running are stopped, never disabled, and they are started again below whatever the
-  # update did: they used to be stopped and disabled for good. docker.socket goes first,
-  # or a client's call would start dockerd again in the middle of the flash.
+  # update did. docker.socket goes first, or a client's call would start dockerd again in
+  # the middle of the flash.
   - name: Read which services run
     installed:
       services: "{{ nv_services | map('regex_replace', '$', '.service') | list }}"

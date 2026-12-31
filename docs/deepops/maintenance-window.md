@@ -128,9 +128,8 @@ confirmed opens it as any window's does.
 
 A schedule entry is not the go-ahead. The window is stated, and announced, days or
 weeks ahead; the go-ahead is given by a person who knows it is still wanted, close
-enough to it to remember. On 2026-12-21 a window stated and announced a week before
-started at its hour while the person responsible had forgotten it, and nothing had asked
-them again.
+enough to it to remember. A window stated and announced a week before would
+otherwise start at its hour while the person responsible has forgotten it.
 
 ### At short notice
 

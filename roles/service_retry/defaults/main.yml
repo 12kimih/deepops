@@ -14,7 +14,7 @@
 #
 # A unit's own RestartPreventExitStatus= is emptied: fail2ban's names 255, the status of
 # every failed start of it, and one that lost a file under it while the journal was being
-# moved at boot stayed down, with nothing banned, until someone looked (2026-12-29).
+# moved at boot stayed down, with nothing banned, until someone looked.
 #
 # Only systemd reads the drop-in: the service needs no restart for it. A unit deepops
 # writes itself has the lines in it (deepops_service_retry_unit and _service), and one its

@@ -2,7 +2,7 @@
 # Before snapd itself goes (tasks/absent.yml): snapd's purge removes every snap it still
 # has and fails on a mount it cannot take down, which leaves snapd half removed (the
 # firefox snap's host-hunspell bind mount: "rm: cannot remove
-# '/var/snap/firefox/common/host-hunspell': Device or resource busy", 2026-11-22). So,
+# '/var/snap/firefox/common/host-hunspell': Device or resource busy"). So,
 # as Ubuntu removes snapd: each snap through snapd first (applications, then the bases,
 # snapd's own snap last), then the snap mount units are stopped and whatever is still
 # mounted from /snap or /var/snap unmounted; snapd's purge then finds nothing left. A host where

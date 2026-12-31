@@ -95,7 +95,7 @@ class Lookup(unittest.TestCase):
 
 
 class TokenForms(unittest.TestCase):
-    """2026-12-17: a Slack token stored as Grafana's client secret failed only at each
+    """A Slack token stored as Grafana's client secret failed only at each
     person's sign-in (Slack: bad_client_secret); a token of the wrong kind fails as late.
     The deploy now refuses both, by the forms Slack documents for each kind."""
 
@@ -149,7 +149,7 @@ class Order(unittest.TestCase):
 
 
 class OneMention(unittest.TestCase):
-    """2026-11-26: critical alerts still said @channel after the group was found, from a
+    """Critical alerts still said @channel after the group was found, from a
     site value of alertmanager_slack_critical_mention, one of two per-role copies of the
     mention. Now there is one, derived from the ID, and a site cannot set it."""
 

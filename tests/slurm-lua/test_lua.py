@@ -190,7 +190,7 @@ class PackageBuild(unittest.TestCase):
 
     def test_every_build_holds_an_http_parser_its_platform_has(self):
         """slurmctld's metrics endpoints need an http_parser plugin, which configure
-        builds only where its library is (2026-12-15: an RPM build without one)."""
+        builds only where its library is (an RPM build without one)."""
         cases = {
             ("Debian", "24"): ("libhttp-parser-dev", "http_parser_libhttp_parser.so", "25.11"),
             ("RedHat", "9"): ("http-parser-devel", "http_parser_libhttp_parser.so", "25.11"),
@@ -385,7 +385,7 @@ class PyxisPackage(unittest.TestCase):
 class PyxisEntry(unittest.TestCase):
     """The slurm role that installs pyxis also writes its `required` plugstack entry, in
     every run: an entry left by another play named a plugin path the upgrade deleted and
-    stopped every slurmd (2026-11-20)."""
+    stopped every slurmd."""
 
     PLUGSTACK = load("roles/slurm/tasks/plugstack.yml")
 

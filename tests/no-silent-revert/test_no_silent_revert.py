@@ -236,7 +236,7 @@ class NoSilentRevertTests(unittest.TestCase):
         self.assertNotIn(b[:12] + ":", out.stdout)
 
     def test_a_long_push_with_many_side_branches_starts_few_gits(self):
-        """One git for each question took six minutes for 135 commits (2026-12-26)."""
+        """One git for each question took six minutes for 135 commits."""
         r = self.repo
         r.commit("base", {f"f{n}": f"{n}\n" for n in range(8)})
         base = r.git("rev-parse", "HEAD")

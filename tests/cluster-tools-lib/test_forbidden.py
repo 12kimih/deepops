@@ -78,7 +78,7 @@ class Act(unittest.TestCase):
         self.assertEqual(said, ["r: a of kim: ended", "r: b of lee: not ended: no", "r: c of kim: still there after SIGKILL"])  # fmt: skip
 
     def test_nothing_is_ended_of_an_account_without_a_name(self):
-        """2026-12-26: a silent directory made an exempt administrator a number, and the
+        """A silent directory made an exempt administrator a number, and the
         rule ended the processes of 2004, no name of the exempt."""
         found = [
             {"user": "2004", "what": "a"},

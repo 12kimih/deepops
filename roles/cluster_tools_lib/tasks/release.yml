@@ -183,7 +183,7 @@
 
 # A service that imports the package keeps the modules it loaded: each one running since
 # before the live package last switched is restarted, whichever play switched it (an
-# earlier playbook of the same run did, 2026-11-29). Each says so in its unit file
+# earlier playbook of the same run did). Each says so in its unit file
 # (X-Imports-Cluster-Tools=yes; files/release.py, stale).
 - name: Find the services that import the cluster_tools package
   ansible.builtin.command:

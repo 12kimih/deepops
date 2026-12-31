@@ -2,7 +2,7 @@
 distribution's AppArmor profile, through the profile's own local include. Ubuntu loads
 that profile in complain mode, where every access it does not list is an audit line: a
 login node whose containers came and went wrote 1,200 of them in six hours into the
-kernel log (2026-12-06). The rules are read by AppArmor's own parser where it is
+kernel log. The rules are read by AppArmor's own parser where it is
 installed, without loading anything."""
 
 import shutil

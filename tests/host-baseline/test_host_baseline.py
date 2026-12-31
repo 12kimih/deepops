@@ -232,7 +232,7 @@ class UnsourcedPackages(unittest.TestCase):
 class FilesKeptByRecord(unittest.TestCase):
     def test_a_file_a_staying_component_claims_is_put_back_whatever_the_removal_did(self):
         # nvidia-docker2 shipped /etc/docker/daemon.json, which roles/docker writes: its
-        # removal moved the file aside, from Docker, which stays (2026-12-21).
+        # removal moved the file aside, from Docker, which stays.
         record = {
             "components": {"docker": {"state": "present"}, "dnf_automatic": {"state": "removing"}},
             "items": {
@@ -269,7 +269,7 @@ class KeptByPattern(unittest.TestCase):
 
 class VersionedPackages(unittest.TestCase):
     """One kernel's or one driver release's packages: what apt keeps or lets go as a whole,
-    purged by os_updates once apt calls them unneeded (2026-12-20: a host kept four kernels)."""
+    purged by os_updates once apt calls them unneeded (a host kept four kernels)."""
 
     def test_one_release_s_packages(self):
         names = ["linux-image-6.8.0-106-generic", "linux-headers-6.8.0-106", "linux-tools-6.8.0-106:amd64",
@@ -415,7 +415,7 @@ class ManualPackages(unittest.TestCase):
         self.assertIn("software_declared_packages", claimed)
 
     def test_every_host_with_disks_has_what_reads_their_health(self):
-        """The alert of a failing disk says to run smartctl, and neither node image had it (2026-12-28)."""
+        """The alert of a failing disk says to run smartctl, and neither node image had it."""
         role = ROOT / "roles/deploy_defaults"
         tools = yaml.safe_load((role / "defaults/main.yml").read_text())["software_disk_tools"]
         declared = yaml.safe_load((role / "vars/main.yml").read_text())["software_declared_packages"]
@@ -435,7 +435,7 @@ class ManualPackages(unittest.TestCase):
 
 class NeededPackagesStay(unittest.TestCase):
     """What the host needs is marked installed by name before a removal is planned, so a
-    desktop's purge cannot autoremove libopengl0 whichever role ran first (2026-11-22)."""
+    desktop's purge cannot autoremove libopengl0 whichever role ran first."""
 
     TASKS = {t.get("name"): t for t in walk(yaml.safe_load(ABSENT.read_text()))}
     NAMES = list(TASKS)
@@ -469,7 +469,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_what_a_kept_server_set_holds_is_marked_as_a_protected_pattern_is(self):
         """The refusal holds a kept set too: a bare Ubuntu with its desktop set kept could not
-        lose fwupd, which had brought udisks2 (2026-12-26)."""
+        lose fwupd, which had brought udisks2."""
         got = self.unmarked([], ["udisks2", "libatasmart4"],
                             host_baseline_plan_freed={"stdout": "Remv fwupd [2]\nRemv udisks2 [2]\nRemv libatasmart4 [0]\n"},
                             host_baseline_installed=["fwupd"],
@@ -542,7 +542,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_a_package_one_that_stays_needs_is_left_to_it(self):
         """disk_quota's removal listed quota, which nfs-utils needs on Rocky Linux: refused, and
-        the NFS server's deploy ended there (2026-12-26)."""
+        the NFS server's deploy ended there."""
         needed = _packages.packages_needed_by_kept
         dnf = {"quota": ["nfs-utils"], "lua": [], "a": ["b"], "b": ["other"]}
         self.assertEqual(needed(dnf, ["nfs-utils", "b"]), ["quota"], "b itself goes")
@@ -555,7 +555,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_components_retired_together_free_the_package_they_share(self):
         # nis-client.yml on a host with the NIS client and server, both retired: yp-tools,
-        # recorded by both, was refused whichever went first (ARA 256, 2026-11-23).
+        # recorded by both, was refused whichever went first (ARA 256).
         items = {"package:yp-tools": ["nis_client", "nis_server"], "package:ypbind-mt": ["nis_client"],
                  "package:munge": ["munge"], "unit:ypbind": ["nis_client"]}  # fmt: skip
         both = {"nis_client": "absent", "nis_server": "absent", "munge": "present"}
@@ -573,7 +573,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_a_component_that_goes_releases_its_own_packages(self):
         # DCGM records a pattern; its own removal named the same pattern, so every DCGM
-        # package was protected from it (nvidia_dcgm's absent scenario, 2026-12-10).
+        # package was protected from it (nvidia_dcgm's absent scenario).
         items = {"package:datacenter-gpu-manager*": ["dcgm"], "package:munge": ["munge"]}
         removal = ["datacenter-gpu-manager-4-core", "datacenter-gpu-manager-4-cuda13"]
         pattern = ["datacenter-gpu-manager*"]
@@ -588,7 +588,7 @@ class NeededPackagesStay(unittest.TestCase):
 
     def test_component_record_needs_no_library_of_the_host(self):
         """It runs on every host, and community.docker's modules want a Python library there: a
-        component that went from twenty nodes could not take its container along (2026-12-27)."""
+        component that went from twenty nodes could not take its container along."""
         used = set()
         for path in tracked("roles/component_record/tasks/*.yml"):
             used |= {key for task in walk(yaml.safe_load(path.read_text())) for key in task if "." in key}
@@ -674,7 +674,7 @@ class NeededPackagesStay(unittest.TestCase):
 
 class SnapsBeforeSnapd(unittest.TestCase):
     """snapd's purge failed on a snap mount it could not take down and left snapd half
-    removed (2026-11-22): the snaps go through snapd first, then any mount left."""
+    removed: the snaps go through snapd first, then any mount left."""
 
     SNAPS = ROOT / "roles" / "host_baseline" / "tasks" / "snaps.yml"
     TASKS = {t.get("name"): t for t in walk(yaml.safe_load(SNAPS.read_text()))}
@@ -690,7 +690,7 @@ class SnapsBeforeSnapd(unittest.TestCase):
         task = self.TASKS["Remove each snap through snapd, applications first"]
         order = render(task["loop"], {**task["vars"], "host_baseline_snaps": {"stdout_lines": self.LISTED}})
         self.assertEqual(order, ["firefox", "htop", "bare", "core24", "snapd"])
-        # What runs is each snap's name, never its whole line (2026-11-23: every removal
+        # What runs is each snap's name, never its whole line (every removal
         # failed with "not found", the line given as the name).
         argv = [render(task["change_command"]["argv"], {"item": name}) for name in order]
         self.assertEqual(argv[0], ["snap", "remove", "--purge", "firefox"])
@@ -722,7 +722,7 @@ class SnapsBeforeSnapd(unittest.TestCase):
 class MaskedUnits(unittest.TestCase):
     def test_a_server_that_keeps_a_desktop_still_has_no_power_daemon(self):
         """The hub's desktop is not deepops' to remove, so its set stays; the power daemon a
-        session there starts stops tuned all the same (2026-12-23)."""
+        session there starts stops tuned all the same."""
         defaults = yaml.safe_load((ROOT / "roles/host_baseline/defaults/main.yml").read_text())
 
         def masked(kept):

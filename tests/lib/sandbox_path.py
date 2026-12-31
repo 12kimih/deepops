@@ -17,7 +17,7 @@ command neither provides is not found, as on a host without it.
 
 A shell's PATH may put a stand-in before one (a guard on rm, say) that looks for the next
 of its name on PATH: linked into a PATH that has no next, it found none, and twenty tests
-failed on "rm: command not found" (2026-12-26). So a test names the program it means.
+failed on "rm: command not found". So a test names the program it means.
 """
 
 import atexit

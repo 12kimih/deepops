@@ -3,7 +3,7 @@
 
 The judge leaves a program out whose break names a line that moved, and refuses a run whose cases
 have fewer breaks than before with no word why: both seen only after the push, when a release was
-judged and its Rust was wanted (seven times on 2026-12-30)."""
+judged and its Rust was wanted (seven times)."""
 
 import sys
 import unittest

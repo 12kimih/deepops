@@ -283,7 +283,7 @@ names the host.
 The directory is the hard one. `getpwuid(3)`, `getent` and `nss_sss` itself say "no such account"
 for an account that never was and for everybody's while sssd is out of reach. An exemption is a
 list of logins, so an exempt administrator without a name was on no list, and
-`host_evidence` ended their processes (2026-12-26). Every rule passes `accounts.unnamed` now
+`host_evidence` ended their processes. Every rule passes `accounts.unnamed` now
 (`cluster_tools.forbidden`, `cluster_tools.ladder`).
 
 No comparison finds such a fault, as two versions of a program do the same wrong thing. It is found by

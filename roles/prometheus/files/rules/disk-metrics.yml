@@ -1,6 +1,6 @@
 ---
 # What each disk says of its own health (roles/disk_metrics, cluster_tools.disk_metrics): an
-# SSD past its rated life said so for months and no alert read it (2026-12-30). The drives
+# SSD past its rated life said so for months and no alert read it. The drives
 # of a hardware RAID controller are raid-metrics.yml's.
 groups:
   - name: disk-metrics

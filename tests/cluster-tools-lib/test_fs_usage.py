@@ -312,7 +312,7 @@ class Program(unittest.TestCase):
 
     def test_each_call_is_counted_at_a_function_the_kernels_pass(self):
         """A probe on a function its callers have folded in attaches and never fires: no stat,
-        splice or fdatasync was counted on any platform (2026-12-28)."""
+        splice or fdatasync was counted on any platform."""
         text = re.sub(r"//.*", "", PROGRAM.read_text())
         probed = set(re.findall(r"^f(?:entry|exit):(\w+)$", text, re.M))
         self.assertLessEqual({"vfs_getattr_nosec", "splice_file_to_pipe", "splice_direct_to_actor"}, probed)

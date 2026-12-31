@@ -285,7 +285,7 @@ class Run(unittest.TestCase):
         self.assertEqual(self.calls, ["dpkg"])
 
     def test_a_file_put_back_as_its_claim_goes_is_no_item_and_a_hand_edit_still_is(self):
-        """2026-12: a role took its block out of a package's file and dropped its claim
+        """A role took its block out of a package's file and dropped its claim
         between two slow reads; the kept list called it a new hand change on every host."""
         hd.run(self.cfg, now=1000)
         self.put_back = {"/etc/edited.conf"}

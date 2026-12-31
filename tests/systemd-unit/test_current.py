@@ -2,7 +2,7 @@
 deepops_unit_age.py): a unit is restarted for what its host holds, not for what this run
 changed. A run that stopped between writing a file and the restart left the file right, so
 the next one restarted nothing: a Galera server went on with the certificate it had, DCGM's
-host engine on TCP while every check asked its socket (2026-12-26)."""
+host engine on TCP while every check asked its socket."""
 
 import datetime
 import os

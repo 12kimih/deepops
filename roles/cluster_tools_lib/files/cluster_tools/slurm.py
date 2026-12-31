@@ -1165,7 +1165,7 @@ def waiting_size(job, threads, config):
 
 # --- What a job's GPUs and CPUs bring --------------------------------------------------
 # Read from Slurm alone, never from what the submit policy was told: the policy sizes some
-# jobs and Slurm the others, and only a judge apart from both sees them differ (2026-12:
+# jobs and Slurm the others, and only a judge apart from both sees them differ (once
 # jobs naming their tasks held half their GPUs' memory for three days, unseen).
 
 
@@ -1267,7 +1267,7 @@ def off_default(job, defaults, nodes, config, gpu_jobs=True, cpu_jobs=True):
         if waiting_cpus(job, nodes["nodes"]):
             return {}  # its node sizes it as it starts
         # Without Slurm's note somebody set its CPUs, and it takes them to any node it starts on
-        # (2026-12-31: seventeen jobs waited for days with the CPUs of no node there is).
+        # (seventeen jobs waited for days with the CPUs of no node there is).
         each = _own_cpus(job, nodes["nodes"])
         if each:
             return _off("cpu", cpus, [max(each, key=lambda want: (abs(1 - cpus / want), want))])

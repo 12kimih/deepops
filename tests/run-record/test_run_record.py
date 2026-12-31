@@ -198,7 +198,7 @@ class Recording(unittest.TestCase):
         self.assertEqual({h["name"]: h["skipped"] for h in hosts}, {"h1": 2, "h2": 2})
 
     def test_each_playbook_of_one_command_has_its_own_hosts(self):
-        # 2026-12-03: ARA kept the first playbook's hosts, so the later ones listed none and
+        # ARA kept the first playbook's hosts, so the later ones listed none and
         # their per-host summary overwrote the first one's.
         base = Path(tempfile.mkdtemp()) / "ara"
         self.addCleanup(subprocess.run, ["rm", "-rf", str(base.parent)])

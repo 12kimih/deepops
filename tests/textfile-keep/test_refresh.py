@@ -1,6 +1,6 @@
 """roles/textfile_keep, tasks_from: refresh: a producer that ends without an error and
 leaves its textfile empty or missing fails the run (neighbour-metrics wrote an empty one
-every minute and its deploy said ok, 2026-12-07). Run on localhost, systemctl faked: a
+every minute and its deploy said ok). Run on localhost, systemctl faked: a
 start runs the test's command, and keeps a start limit of one start (systemd.unit(5):
 reset-failed flushes it)."""
 
@@ -88,7 +88,7 @@ class Refresh(unittest.TestCase):
         self.assertEqual(self.accepted, [])
 
     def test_a_start_limit_never_refuses_a_deploys_run(self):
-        # one deploy runs a producer once per role that feeds it (tls-expiry, 2026-12-21)
+        # one deploy runs a producer once per role that feeds it (tls-expiry)
         rc, out = self.refresh("echo 'x 1' > {out}", runs=2)
         self.assertEqual(rc, 0, out)
 

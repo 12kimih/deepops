@@ -327,7 +327,7 @@ pass_key="$(check_pass_key . "${DEEPOPS_CONFIG_DIR:-config}" "${checked_tree}" |
 usable="$("${python}" roles/cluster_tools_lib/files/cluster_tools/cpus.py)"
 # Never more than the host has cores: a step on each hardware thread runs little faster
 # in all, and whatever else the host does, niced against or not, shares its core with
-# one (a deploy beside a check took twice as long, 2026-12-17).
+# one (a deploy beside a check took twice as long).
 cores="$(lscpu -p=CORE,SOCKET 2>/dev/null | grep -v '^#' | sort -u | wc -l || true)"
 if [ "${cores:-0}" -gt 0 ] && [ "${usable}" -gt "${cores}" ]; then usable="${cores}"; fi
 general=$((usable / ${CHECK_SLOT_CPUS:-4} - 1))
@@ -338,7 +338,7 @@ running="$(check_slots_held)"
 share=$((usable * check_slot_shares / (running > 0 ? running : 1)))
 jobs_max="${CHECK_JOBS:-$((share > 0 ? share : 1))}"
 # The share is taken again before each step: a run that began beside others kept their
-# share long after they had ended (2026-12-06).
+# share long after they had ended.
 jobs_now() {
     [ -z "${CHECK_JOBS:-}" ] || { echo "${CHECK_JOBS}"; return; }
     local alive now
@@ -397,7 +397,7 @@ export ANSIBLE_VAULT_PASSWORD_FILE="${logs}/vault-pass"
 # Facts cached in the run's own directory: ansible.cfg names the operator's ~/.cache, where one
 # checkout's test wrote its own interpreter for localhost and every later localhost play
 # in another checkout failed once it was gone ("The module interpreter ... was not
-# found": the runai role tests, 2026-11-24).
+# found": the runai role tests).
 mkdir -m 0700 "${logs}/facts"
 export ANSIBLE_CACHE_PLUGIN_CONNECTION="${logs}/facts"
 # What a task started in the background leaves (async), in ~/.ansible_async otherwise.

@@ -4,7 +4,7 @@
 
 Linux sees a hardware RAID volume as one disk, so node_exporter's md and disk metrics
 cannot tell a degraded array, a failing drive or a cache that fell back to
-write-through (2026-12-03: /home's RAID5 ran write-through because its CacheVault was
+write-through (/home's RAID5 ran write-through because its CacheVault was
 absent, and every NFS write waited on the disks). This asks the controller itself, with
 storcli's JSON output (`J`), and writes:
 

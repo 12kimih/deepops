@@ -1,7 +1,7 @@
 """A command an alert, a guide, a message or a doc tells an administrator to run with sudo is
 one sudo finds. The RHEL family's sudo looks in no directory of /usr/local, where deepops
 installs its own, so `sudo cluster-bot unban` answered "command not found" on every host of
-one cluster (2026-12-27); roles/cluster_sudoers gives sudo Ubuntu's order there. One more was
+one cluster; roles/cluster_sudoers gives sudo Ubuntu's order there. One more was
 found on no platform: installed in /usr/local/libexec, for a timer, and told by its name."""
 
 import re

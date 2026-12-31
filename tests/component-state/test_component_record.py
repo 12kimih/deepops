@@ -189,7 +189,7 @@ class Sources(unittest.TestCase):
 class Looked(unittest.TestCase):
     """A whole deploy that finds a host without the hardware a component needs: neither never
     deployed there, nor asked for the version its image brought (CPU nodes that boot
-    the GPU nodes' image, 2026-12-27)."""
+    the GPU nodes' image)."""
 
     FACT = {"kind": "gpus", "fact": {"count": 0}}
 
@@ -258,7 +258,7 @@ class Named(unittest.TestCase):
 class Claims(unittest.TestCase):
     """What deepops writes besides its components (action claim, tasks_from: claim), and
     the files it edits in place (edit: items): recorded for the hand-change report and
-    stale_files, never removed (2026-12-03: thirteen such files were a special list in
+    stale_files, never removed (thirteen such files were a special list in
     roles/host_drift instead of in their roles' records)."""
 
     def test_a_claim_is_the_owners_whole_set_and_removes_nothing(self):
@@ -271,7 +271,7 @@ class Claims(unittest.TestCase):
 
     def test_a_repository_goes_with_the_last_role_that_names_its_files(self):
         # docker names its repository's files; the repository claims one more (a .gpg key):
-        # both stayed on a host after the role went (the web portal's, 2026-12-13).
+        # both stayed on a host after the role went (the web portal's).
         files = ["file:/etc/apt/x.sources", "file:/etc/apt/x.asc"]
         rec, _, _ = run(EMPTY, "c", "present", files)
         rec, _, _ = run(rec, "package_repo:x", "claim", [*files, "file:/etc/apt/x.gpg"])
@@ -299,7 +299,7 @@ class Claims(unittest.TestCase):
 
     def test_a_writers_own_claim_goes_with_the_last_component(self):
         # cluster_tools_lib claims each command it installs by the command's own name; a
-        # role that installed one and goes left it behind (ssh_rate, 2026-12-12).
+        # role that installed one and goes left it behind (ssh_rate).
         cmd = "cluster_command:/usr/local/libexec/x"
         rec, _, _ = run(EMPTY, "c", "present", ["file:/usr/local/libexec/x", "file:/etc/c"])
         rec, _, _ = run(rec, cmd, "claim", ["file:/usr/local/libexec/x"])
@@ -477,7 +477,7 @@ class Run(unittest.TestCase):
 
     def test_a_silent_docker_stops_a_host_and_no_node_image(self):
         # No daemon runs in an image: the container a component let go there was asked for,
-        # and the build of every image stopped at it (2026-12-27).
+        # and the build of every image stopped at it.
         docker = self.base / "bin" / "docker"
         docker.parent.mkdir()
         docker.write_text("#!/bin/sh\necho 'failed to connect to the docker API' >&2\nexit 1\n")
@@ -802,7 +802,7 @@ class RunSources(unittest.TestCase):
         self.assertEqual(self.recorded("b"), self.expected("b"))
 
     def test_the_implicit_localhost_records_nothing_and_stops_nothing(self):
-        # 2026-11-29: ara-server.yml (hosts: localhost, not in the inventory) failed here,
+        # ara-server.yml (hosts: localhost, not in the inventory) failed here,
         # its host having no inventory_dir
         local = self.base / "local.yml"
         local.write_text(SOURCE_PLAY.replace("- hosts: all", "- hosts: localhost", 1))
@@ -821,7 +821,7 @@ class RunSources(unittest.TestCase):
         return self.play("-e", json.dumps(extra), ok=ok)
 
     def test_a_written_record_runs_what_exports_it_and_a_converged_rerun_does_not(self):
-        # 2026-11-26: the new digests showed a day late, at the daily measurement
+        # The new digests showed a day late, at the daily measurement
         self.set_upstream("ntp.example.invalid")
         absent = {"name": "deepops-test-not-installed.service", "textfile": "x.prom",
                   "playbook": "playbooks/x.yml", "on": True}  # fmt: skip
@@ -836,7 +836,7 @@ class RunSources(unittest.TestCase):
         self.assertTrue(ran())
 
     def test_a_reader_on_but_not_installed_warns_with_its_playbook_and_off_is_left(self):
-        # 2026-11-27: the record's new reader was on no host yet, and the refresh said nothing
+        # The record's new reader was on no host yet, and the refresh said nothing
         self.set_upstream("ntp.example.invalid")
         reader = {"name": "deepops-test-not-installed.service", "textfile": "x.prom",
                   "playbook": "playbooks/x.yml", "on": True}  # fmt: skip
@@ -862,7 +862,7 @@ class RunSources(unittest.TestCase):
 
 
 class RecordOwner(unittest.TestCase):
-    """2026-12-02: directory-secrets.yml's play makes the directory's secrets on the
+    """directory-secrets.yml's play makes the directory's secrets on the
     controller as the operator (become: false); its play-end record took that and failed
     writing /etc/ansible/facts.d (Permission denied). Writing the record never takes the
     play's become: the host's own record is written as root, a test's at its own path not."""

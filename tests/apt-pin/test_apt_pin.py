@@ -101,7 +101,7 @@ class VersionsHeld(unittest.TestCase):
 
 
 class OnlyMetapackages(unittest.TestCase):
-    """2026-12-09: the full driver's nodes kept the headless metapackage, and the purge
+    """The full driver's nodes kept the headless metapackage, and the purge
     guard asked a drain for removing it, which takes no file a job runs from: the
     persistence fix could reach none of the four. Exactly the named packages, each
     shipping only its documentation, needs no drain; anything more does."""

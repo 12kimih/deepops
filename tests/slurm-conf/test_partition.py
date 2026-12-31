@@ -113,8 +113,8 @@ class Partition(unittest.TestCase):
         self.assertEqual(memory("big", big=reserved), str(5344), "CPUSpecList, in whole cores")
 
     def test_a_node_people_log_in_to_keeps_the_same_from_its_jobs(self):
-        """Its logins were held off the system's share and its jobs were not
-        (2026-12-26): one figure (cluster_tools_system_reserve) for both."""
+        """Its logins were held off the system's share and its jobs were not:
+        one figure (cluster_tools_system_reserve) for both."""
         local = {"topology": {"cpu_topology": {"logical_cpus": 128, "sockets": 2, "cores_per_socket": 32,
                                                "threads_per_core": 2}}, "memory": {"total_mb": 489500}}  # fmt: skip
 

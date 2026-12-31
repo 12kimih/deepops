@@ -2,7 +2,7 @@
 An administrator without a Slack member (a shared admin login) is left out of the
 approvers; looking that login up in the members failed the whole configuration on
 ansible-core 2.19 and newer, where a missing key is an error, not a value to drop
-(ARA 308, 2026-11-25)."""
+(ARA 308)."""
 
 import sys
 import unittest

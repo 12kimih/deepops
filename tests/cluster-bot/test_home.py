@@ -1,7 +1,7 @@
 """The bot's Home tab (cluster_bot.home_blocks.home): one header per part, in the
 glossary's nouns; the rule rows the CLI's usage prints, each led by its state's mark; the
 commands as lists in sections, never in a context block (small print is for notes); all
-within Slack's limits. The owner found it messy (2026-11-27): one section held every rule
+within Slack's limits. The owner found it messy: one section held every rule
 row, and one context block every command."""
 
 import sys

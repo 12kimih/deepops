@@ -144,8 +144,8 @@ def stream(argv, *, silence):
         # SIGTERM lets the program end cleanly (bpftrace detaches its probes); SIGKILL then
         # takes whatever of its session is left, sent while the leader is not yet reaped
         # (an exited leader stays a zombie, so its pid still names the group and no other
-        # process can have it). A child forked as the SIGTERM went out escaped it (seen
-        # 2026-12-07 on a loaded host); the SIGKILL does not depend on that race.
+        # process can have it). A child forked as the SIGTERM went out escapes it (on a
+        # loaded host); the SIGKILL does not depend on that race.
         # A leader the caller reaped already (child.wait()) may have lent its pid to
         # another process since: no signal goes by it then.
         if child.returncode is None:

@@ -161,7 +161,7 @@
     state: started
     enabled: true
 
-# Every host showed the three units failed (HostSystemdUnitFailed, 2026-11-23). Which there
+# Every host showed the three units failed (HostSystemdUnitFailed). Which there
 # are is the package's: sssd-pam-priv.socket is gone from a newer sssd (2.12, Ubuntu 26.04).
 - name: Look for the socket units of the monitor's responders
   find_present:

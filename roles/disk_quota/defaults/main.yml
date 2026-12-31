@@ -111,7 +111,7 @@ disk_quota_scan_read_iops: {}
 # What the scan's unit may hold in memory before the kernel reclaims from it (systemd's
 # MemoryHigh=): nearly all a walk is charged for is the kernel's cache of the inodes and
 # directory entries it looked up (Documentation/admin-guide/cgroup-v2.rst, "Memory"),
-# which on a home server crowds out what NFS serves (a walk of 2026-11 peaked at 107
+# which on a home server crowds out what NFS serves (a walk peaked at 107
 # GiB). The walk's own memory is a few hundred MiB; above the bound the kernel takes the
 # cache back first. "infinity": no bound.
 disk_quota_scan_memory_high: 4G

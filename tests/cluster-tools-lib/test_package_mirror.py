@@ -159,7 +159,7 @@ class Mirror(unittest.TestCase):
     def test_a_package_is_checked_against_its_repositorys_key_alone(self):
         """reposync reads no gpgkey: it asked the host's own keyring, so a package any key
         the host trusts had signed was kept, and a repository whose key it did not hold lost
-        every package (2026-12-26). Each fetch has a keyring of its own."""
+        every package. Each fetch has a keyring of its own."""
         self.sync("2026-12-01")
         imports = [a for a in self.calls if a[0] == "rpmkeys"]
         fetches = [a for a in self.calls if "reposync" in a]

@@ -434,7 +434,7 @@ class MonitoringImages(unittest.TestCase):
             time.sleep(1)
         logs = docker("logs", name, check=False)
         self.assertEqual(set(expected) - {d["uid"] for d in found}, set(), logs.stderr[-3000:])
-        # 2026-12-06: the search manifest watcher warned at every poll (the first a
+        # The search manifest watcher warned at every poll (the first a
         # few seconds after the start) until [log] filters held it to its errors.
         noisy = [
             line

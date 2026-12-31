@@ -48,7 +48,7 @@ groups:
       # resolve by itself on the eighth day; while its exporter answers (a dead exporter
       # is ExporterDown's), so a host whose GPUs all vanish counts too. Only of a host
       # this Prometheus scrapes now: one taken out of its watch (a scope that became
-      # each host its own, 2026-12-14) is no longer its to miss.
+      # each host its own) is no longer its to miss.
       - record: host:gpus_expected:max
         expr: |
           max by (host) (
@@ -94,7 +94,7 @@ groups:
       # the last week) with no DCGM target at all: GpuMissing and ExporterDown both read
       # the target, so a target Prometheus was never given went unnoticed. Every DCGM
       # target of a cluster went that way when a run limited with -l saw no GPUs on the
-      # nodes it left out (2026-12-14).
+      # nodes it left out.
       - alert: GpuMetricsMissing
         expr: host:gpus_expected:max > 0 unless on (host) up{module="dcgm-exporter"}
         for: 30m

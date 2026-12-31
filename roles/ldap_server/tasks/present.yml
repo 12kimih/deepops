@@ -42,7 +42,7 @@
   tags: [always]  # each included task answers to its own tags (people)
 
 # With the people's share: people.py --apply runs it at the end of a roster run, and met the
-# server's older one, which knew no --first (2026-12-24).
+# server's older one, which knew no --first.
 - name: Install the command that gives a person a new password
   ansible.builtin.template:
     src: directory-password.sh.j2

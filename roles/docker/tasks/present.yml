@@ -80,7 +80,7 @@
   when: docker_daemon_options.get("default-address-pools", []) | length > 0
 
 # A full copy of docker.service in /etc shadows the package's unit, so no package update
-# reaches it again (a kubespray-era copy kept a 2026-06 unit under Docker 29). Settings go
+# reaches it again (an old copy ran under Docker 29). Settings go
 # in daemon.json or a drop-in; a copy stops the run until the site retires it.
 - name: Look for a copy of the Docker unit in /etc
   ansible.builtin.stat:
@@ -168,7 +168,7 @@
 # A dockerd that made its own API socket (a retired unit passing -H unix://...) removes
 # the socket file when it stops, and the package's dockerd that follows serves the
 # socket docker.socket handed it with that file gone: every client then finds no
-# daemon (2026-11-22: retiring a kubespray-era unit). So on every run, after any
+# daemon (a unit file taken out). So on every run, after any
 # restart, the API is asked, and where it does not answer docker.socket recreates the
 # file (dockerd stops first, live-restore keeps the containers). That stop is a restart:
 # with docker_daemon_restart false the run stops instead and says so.

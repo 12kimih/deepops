@@ -214,7 +214,7 @@ def part(facts, settings, names):
 
 # What any role makes says whether another's item is right, so this is no step a share: the
 # roles are read by as many processes, and judged together. In one it took three minutes,
-# the longest step of the check (2026-12-26).
+# the longest step of the check.
 READERS = 6
 
 

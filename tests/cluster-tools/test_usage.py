@@ -1,6 +1,6 @@
 """usage, end to end against the fake Slurm: the exit status an agent reads (2 you called
 it wrong, 3 retry later), the help naming the JSON keys, one completion of every
-subcommand (the owner's single command, 2026-11-27)."""
+subcommand (the owner's single command)."""
 
 import json
 import tempfile
@@ -92,7 +92,7 @@ class Usage(unittest.TestCase):
 
 class ScreenTests(unittest.TestCase):
     """What a person reads: four columns, a line where something of theirs is, the figures
-    first (2026-12-26: a column of commands and one mostly empty took the room)."""
+    first (a column of commands and one mostly empty took the room)."""
 
     def screen(self, rows, cols=120, **kw):
         with i18n.language(i18n.EN_LANG):

@@ -6,7 +6,7 @@ Ansible asks whether each of a role's files is there, and resolves each part of 
 every time it loads the role: a test that loads every role as often as it is included asked
 two hundred thousand times about eight hundred paths, and under the step cache's tracer
 (scripts/deepops/check_cache.py), which stops a process at each question, that was two
-thirds of its time (2026-12-26). In a process that changes nothing in the checkout, start()
+thirds of its time. In a process that changes nothing in the checkout, start()
 has os.path answer from what it said before, for a path under the checkout alone.
 
     path(REST)

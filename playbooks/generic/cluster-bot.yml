@@ -29,7 +29,7 @@
 # Proven as the bot: every host it uses answers for the service it uses there
 # (roles/cluster_bot, reach.yml), or the run fails with the playbook that offers it. The
 # first play's roles are recorded here, once proven: recorded there, a bot that reached
-# nobody was deployed (2026-12-26).
+# nobody was deployed.
 - hosts: "{{ hostlist | default('slurm-cluster:server-cluster') }}"
   become: true
   roles:

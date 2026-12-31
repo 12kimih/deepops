@@ -1,5 +1,5 @@
 """cluster_tools.slack_apps: each Slack app kept as the manifest the deploy writes for it,
-at each deploy and daily (a renamed command went unanswered for two days, 2026-12-15).
+at each deploy and daily (a renamed command went unanswered for two days).
 Slack is a fake here: no test calls it."""
 
 import contextlib
@@ -76,7 +76,7 @@ class FakeSlack:
     def apps_manifest_update(self, token, app_id, manifest):
         self._app(app_id)
         self.apps[app_id] = json.loads(manifest)
-        return {"ok": True, "permissions_updated": True}  # Slack's, whatever changed (2026-12-16)
+        return {"ok": True, "permissions_updated": True}  # Slack's, whatever changed
 
     def writes(self):
         return [

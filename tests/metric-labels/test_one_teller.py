@@ -1,7 +1,7 @@
 """The series of Slurm's state (slurm_gpu_*, slurm_node_*) come from the host that asks the
 controller, and for as long as two hosts tell of the same nodes (a controller moved, a second
 exporter) each is there twice. A sum or a count of the series as they are is then doubled: a
-job's GPUs on a node passed the limit that cancels it (2026-12). Take one of each first:
+job's GPUs on a node passed the limit that cancels it. Take one of each first:
 sum(max by (node) (slurm_node_gpus))."""
 
 import re

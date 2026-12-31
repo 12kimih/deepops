@@ -13,7 +13,7 @@
 # block. The operators (/etc/localusers) are let in before pam_slurm_adopt runs:
 # pam_slurm_adopt initialises Slurm for every user but root and fatal()s the sshd
 # process when it cannot (no slurm.conf, no slurmd cache, no slurmctld), so behind it
-# any Slurm failure locked the operators out with everyone (2026-11-20). Someone in the
+# any Slurm failure locked the operators out with everyone. Someone in the
 # list is not adopted into a job of theirs; everyone else is, as before.
 - name: Locate the pam_slurm_adopt module
   ansible.builtin.stat:

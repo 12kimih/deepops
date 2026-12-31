@@ -284,7 +284,7 @@ class FailedTools(unittest.TestCase):
         self.assertEqual(run("check_pcie_acs", "/nonexistent/pcie-acs"), (0, ""))
 
     def test_the_units_kept_before_an_upgrade(self):
-        """2026-12-05: a package's script stopped a unit that was not its own. A rolling
+        """A package's script stopped a unit that was not its own. A rolling
         update's upgrade runs such scripts where no play watches, so the node's units are
         compared on the new boot (cluster_tools.units_kept) before it takes jobs."""
         with tempfile.TemporaryDirectory() as tmp:

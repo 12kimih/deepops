@@ -471,7 +471,7 @@ class Cleanup(Base):
         self.assertTrue(os.path.isdir(os.path.join(self.projects, "team")), "the folder itself stays")
 
     def test_kept_collaboration_folders_are_measured_and_never_listed_or_removed(self):
-        """2026-12-17: the shared projects and the shared data are kept, and what goes
+        """The shared projects and the shared data are kept, and what goes
         unused in them is the administrators' to decide on (ProjectFolderUnused)."""
         self.cfg["projects_kept"] = True
         shared = self.file("projects/team/data.bin", 70)

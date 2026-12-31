@@ -67,7 +67,7 @@ class Runs(unittest.TestCase):
         self.assertIn("== Model B: GPUs 2 (exit 0)", out)
 
     def test_the_power_test_aims_one_watt_under_the_lowest_enforced_limit(self):
-        # 2026-12-24: DCGM's own target for a model was its limit, and the test refused it.
+        # DCGM's own target for a model was its limit, and the test refused it.
         def run(argv):
             calls.append(argv)
             if argv[0] == "nvidia-smi":

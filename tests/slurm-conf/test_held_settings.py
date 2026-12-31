@@ -79,7 +79,7 @@ class Carry(unittest.TestCase):
 
     def test_a_gpus_cpus_stay_with_the_flag_that_says_how_they_count(self):
         """12 whole cores under CR_ONE_TASK_PER_CORE are 24 CPUs without it: the number alone,
-        with the flag kept back, gave each GPU 24 cores (a preview, 2026-12-29)."""
+        with the flag kept back, gave each GPU 24 cores (a preview)."""
         flag = "SelectTypeParameters=CR_Core_Memory,CR_ONE_TASK_PER_CORE\n"
         running = flag + "PartitionName=gpu Nodes=n2 DefCpuPerGPU=12 AllowQos=short\n"
         wanted = (

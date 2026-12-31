@@ -343,7 +343,7 @@ def keep(textfile, names):
     """What TEXTFILE says of any round but NAMES, those that run here, taken out: its last
     success and the hosts that refused it; the ban list's go with the bans'. By the rounds
     that run, not by a list of those that stopped: one given a new name was on no such list,
-    and its old name alerted for good (2026-12-28). The rounds that were there."""
+    and its old name alerted for good. The rounds that were there."""
     names = {*names, *([LIST] if "bans" in names else [])}
     gone = {k: of for k, of in _said(textfile).items() if of not in names}
     count_in_textfile(textfile, drop=list(gone))

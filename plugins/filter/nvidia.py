@@ -124,7 +124,7 @@ _BRANCH = re.compile(r"-(\d{3,}(?:-server)?)(?=-|$)")
 # The kernel a precompiled package is built for ends its name (6.8.0-155-generic): its
 # ABI number is no branch. linux-signatures-nvidia-<kernel> carries no branch at all
 # (one per kernel, for every branch); read as branch 155 it went as another branch's,
-# and the driver it signs came back with the install, on every run (2026-12-20).
+# and the driver it signs came back with the install, on every run.
 _KERNEL = re.compile(r"-\d+\.\d+\.\d+-\d+(?:-[a-z0-9]+)*$")
 # Named with the bare branch, for the archive's -server driver of that branch.
 _SERVER_COMPANIONS = ("nvidia-fabricmanager-", "libnvidia-nscq-")

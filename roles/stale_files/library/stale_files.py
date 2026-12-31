@@ -4,7 +4,7 @@
 A `make install`, a `pip install` or a `gem install` keeps no record a package manager
 can undo, so what it put under /usr/local outlives its replacement: removal by the
 names of the new packages missed whatever was named differently or deliberately
-skipped (2026-11-20: Slurm's contrib commands, Perl modules, documentation and an old
+skipped (Slurm's contrib commands, Perl modules, documentation and an old
 pyxis plugin, besides the runtimes of interpreters gone with the previous OS).
 
 Each rule names its evidence, never a guess from a file name alone:

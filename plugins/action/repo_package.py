@@ -18,7 +18,7 @@ fails under --check with removals pending, repo_package asks apt about the host 
 run leaves it: apt-get simulates the install against a copy of dpkg's status without
 the removed packages (-o Dir::State::status). One transaction that removes and installs
 is not the run: apt resolves it as a whole and refused what the run's removal, then its
-install, does (an i386 library holding its amd64 twin, 2026-11). apt's answer is the
+install, does (an i386 library holding its amd64 twin). apt's answer is the
 preview, a change when it would succeed, the failure (with apt's reason) when not.
 
 A preview names what it would install (repo_package_installs: apt's simulation lists
@@ -32,7 +32,7 @@ stays as it is), a preview reads its own answer, and an install that would bring
 refused package fails naming it and the reason. A separate apt-get simulation named every
 package, upgrading the ones present, and refused installs the module never makes. A
 driver install that pulled a new kernel onto some nodes only (the archive's prebuilt
-NVIDIA modules for the newer kernel, 2026-11) is refused that way: kernels change on
+NVIDIA modules for the newer kernel) is refused that way: kernels change on
 every node at once, in a maintenance upgrade.
 
 The packages unattended upgrades hold back (os_updates_held_back: one list, the site's
@@ -57,7 +57,7 @@ is present already as it was: installed as another package's dependency, it stay
 and leaves with that package (dnf's clean_requirements_on_remove, on by default, and
 autoremove): Warewulf 3's removal would have taken the hub's MariaDB, the Slurm
 accounting database the slurm role installs by name, which Warewulf 3 had pulled in
-first (2026-12-12). After a dnf install repo_package marks each named package that is
+first. After a dnf install repo_package marks each named package that is
 installed as a dependency as installed by the user (dnf mark install; dnf5 mark user).
 
 An install whose packages are all on the host already changes nothing, and the host's
@@ -71,7 +71,7 @@ task, the repositories' metadata with it: ten minutes of a whole deploy to 31 ho
 `automatic: true` (apt) is for packages that come and go with another (a kernel's headers,
 roles/host_baseline kernel_packages): one that is there stays as it is marked. Without it
 the module marks it manual again in every run, and the mark the caller sets after an install
-was a change each time (2026-12-26).
+was a change each time.
 
 `files` (in place of `name`) is a list of package files on the host installed in one
 transaction, as `apt install ./a.deb ./b.deb` and `dnf install ./a.rpm ./b.rpm` do: an
@@ -114,13 +114,13 @@ What an install brings is downloaded first, within deepops_package_download_limi
 from the package manager's cache: plugins/packages/bounded.sh, as every apt-get and dnf
 command line of the roles is run. The module has no such limit: apt and dnf both wait for
 ever for a server that sends a few bytes a second, and dnf gives up the whole transaction
-when one package's transfer broke four times (NVIDIA's, 2026-12-26). What is downloaded is
+when one package's transfer broke four times (NVIDIA's). What is downloaded is
 the transaction the module's preview resolved, each package at its version (fetch_argv);
 a download that did not end in time fails with nothing installed, and any other trouble
 is left for the module to name.
 
 The index can change before the install: another process renews it, or the next mirror asked
-holds another day's (nvidia_dcgm on Rocky 9, 2026-12-27). What the module then resolves is not
+holds another day's (nvidia_dcgm on Rocky 9). What the module then resolves is not
 what was previewed and downloaded. dnf, held to its cache, refuses it (CACHE_LACKS); apt would
 download the other versions itself, unbounded, and no refusal or hold had seen them, so apt is
 asked again after the download. Either way the install is previewed and judged anew, downloaded

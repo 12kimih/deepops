@@ -37,7 +37,7 @@ link() {  # <repository> <hook name> <script under scripts/deepops>
 # git's own upkeep after a commit or a fetch ends with the command that began it. Detached,
 # as git has it by itself, it outlived the command, and a batch job's end killed it holding
 # packed-refs.lock: nobody could move a branch of the shared clone until someone found the
-# file (2026-12-26).
+# file.
 upkeep_in_front() {  # <repository>
     git -C "$1" config gc.autoDetach false && git -C "$1" config maintenance.autoDetach false
 }

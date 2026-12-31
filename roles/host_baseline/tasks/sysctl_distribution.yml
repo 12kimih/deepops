@@ -2,7 +2,7 @@
 # The distribution's kernel settings files (/etc/sysctl.conf and /etc/sysctl.d) as their
 # packages ship them. Roles once removed their keys' lines from them (now a role's file
 # is applied last instead), and people added lines by hand (/etc/sysctl.conf on two
-# nodes, 2026-11-23), which left the package manager's configuration files changed: dpkg
+# nodes), which left the package manager's configuration files changed: dpkg
 # keeps a changed conffile at every upgrade, and rpm one marked %config(noreplace) (the
 # package's version goes beside it, .rpmnew), so the package's own updates to it never
 # arrived, and a hand line decides a kernel setting nothing records. A changed one is

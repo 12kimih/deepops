@@ -7,7 +7,7 @@
 A rule with an age (tmpfiles.d(5), "Age") removes what is older, by the timestamps its
 age-by names, when systemd-tmpfiles-clean runs (daily). A rule that silently removes
 nothing is seen only when the disk fills: the client log expiry counted access, which
-every reader renews, and kept 500 days for 90 (2026-12). This measures each rule the
+every reader renews, and kept 500 days for 90. This measures each rule the
 way systemd-tmpfiles 255 judges it (src/tmpfiles/tmpfiles.c dir_cleanup): entries on
 the rule directory's own filesystem, an entry kept while any of its age-by times is
 newer than the cutoff, a directory removed once empty, "~" keeping the first level, and

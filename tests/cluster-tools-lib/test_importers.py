@@ -321,7 +321,7 @@ class Preflight(unittest.TestCase):
         self.assertEqual(found, set(release.PROGRAMS))
 
     def test_a_unit_that_stays_active_on_the_package_says_it_imports_it(self):
-        """2026-12-26: the unit that keeps the system's memory (a oneshot that stays active)
+        """The unit that keeps the system's memory (a oneshot that stays active)
         did not say so, so four servers kept what its older code had set at their boot."""
         commands = set()
         for path in tracked("roles/*/tasks/*.yml"):

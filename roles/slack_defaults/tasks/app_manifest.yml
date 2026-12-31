@@ -5,7 +5,7 @@
 # (cluster_tools.slack_apps) reads Slack's copy, replaces it where it differs and says what
 # changed now, and the one that runs the one-host services daily after,
 # so an app cannot lag behind the code that answers it (a renamed command went unanswered
-# for two days, 2026-12-15), nor stay as someone edited it in Slack. Without the token
+# for two days), nor stay as someone edited it in Slack. Without the token
 # nothing runs: the manifest is imported by hand.
 #
 # Input: slack_app_manifest_name (the app's file there: lowercase, digits, underscores),

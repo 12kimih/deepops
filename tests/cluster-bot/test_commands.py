@@ -130,7 +130,7 @@ class Commands(unittest.TestCase):
         )
 
     def test_help_and_home_list_the_cluster_commands_with_their_own_summaries(self):
-        # 2026-11-27: the help named only /cluster subcommands, never the cluster commands
+        # The help named only /cluster subcommands, never the cluster commands
         import importlib
 
         names = ["sq", "usage"]
@@ -201,7 +201,7 @@ class Commands(unittest.TestCase):
         self.assertLessEqual(len(m["features"]["slash_commands"][0]["description"]), 100)
 
     def test_the_manifest_states_the_app_home_slack_exports(self):
-        # Slack's export of the app (2026-12-16) states the messages tab read-only, true; a
+        # Slack's export of the app states the messages tab read-only, true; a
         # setting the manifest left out counts as false (slack_apps.drift), so the app
         # was replaced every day.
         exported = {
@@ -215,7 +215,7 @@ class Commands(unittest.TestCase):
     def test_the_deploy_generates_the_manifest_with_the_path_it_gives(self):
         """The deploy runs the manifest on the controller (roles/cluster_bot present.yml):
         in a process of its own, with only the path the task gives, so a package import
-        the task does not provide fails here, not in the deploy (2026-11-28: the
+        the task does not provide fails here, not in the deploy (the
         library import the bot's package gained broke the deploy's manifest step)."""
         import yaml
 

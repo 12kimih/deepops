@@ -109,7 +109,7 @@
     - config
 
 # A slurmd that does not run (a new node's) starts below, with this file: nothing to restart. It
-# was told to drain, and its next deploy restarted it for a file it had started with (2026-12-26).
+# was told to drain, and its next deploy restarted it for a file it had started with.
 - name: Read whether slurmd runs
   ansible.builtin.command:
     argv: [systemctl, is-active, slurmd.service]
@@ -212,7 +212,7 @@
 # instead, and go stale.
 # Removed only once the running slurmd has that cache (node_registered.yml): every Slurm client on the node,
 # pam_slurm_adopt in sshd among them, dies with "Could not establish a configuration
-# source" when it finds neither (2026-11-20: a slurmd that failed to start, with the
+# source" when it finds neither (a slurmd that failed to start, with the
 # copies already gone, closed every SSH login to the nodes).
 - name: Check that slurmd runs on the controller's configuration
   ansible.builtin.include_tasks:

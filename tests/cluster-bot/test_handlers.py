@@ -207,7 +207,7 @@ class Harness(unittest.TestCase):
 
 class Handlers(Harness):
     def test_a_link_button_made_elsewhere_is_answered_and_any_other_action_is_counted(self):
-        """2026-12-06: a notice's link button carries an action id Slack gave it; each
+        """A notice's link button carries an action id Slack gave it; each
         click was an "Unhandled request" and a warning beside the button. The answer for
         any action comes last, after every handler of its own; one that is no link is
         counted (cluster_bot.unanswered)."""
@@ -237,7 +237,7 @@ class Handlers(Harness):
             self.assertIsNotNone(self.app.find("command", c["command"]), c["command"])
 
     def test_the_slash_command_is_answered_under_any_name_and_another_is_counted(self):
-        """2026-12-15: the command became the cluster's name, Slack's copy of the app kept
+        """The command became the cluster's name, Slack's copy of the app kept
         /cluster until the manifest was imported, and every /cluster went unanswered for
         two days. Socket Mode brings only this app's commands: each is answered, and a
         name other than the bot's is counted for the administrators."""

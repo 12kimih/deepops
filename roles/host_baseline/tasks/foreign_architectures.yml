@@ -3,7 +3,7 @@
 # more: one left behind (i386, for a desktop driver's 32-bit libraries) keeps apt
 # fetching its package lists and lets its packages hold their native twins (a Multi-Arch:
 # same library is one version in every architecture: an i386 build from the CUDA
-# repository held the archive driver's amd64 library, 2026-11). An extra architecture's
+# repository held the archive driver's amd64 library). An extra architecture's
 # packages are removed first (tasks_from: absent, its preview and its protected-package
 # refusal), then the architecture; a missing one is added. Debian family.
 - name: Keep the declared foreign architectures (Debian)

@@ -4,7 +4,7 @@ and those it shares with Ansible's, for a test that runs a program of it outside
     package_release.into(directory)     # directory/cluster_tools; a sys.path for its programs
 
 A copy of the role's folder alone lacks the shared ones: every program that asks for a path's
-filesystem ends at its import (2026-12-28).
+filesystem ends at its import.
 """
 
 import contextlib

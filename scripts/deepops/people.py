@@ -187,7 +187,7 @@ def accounting_file(config):
 def accounting(config):
     """The site's accounting file as read (its qos and accounts), or None where the site names
     none. One it names and does not have is refused: read as none, every account and QoS an
-    edit names passed unchecked (2026-12-26)."""
+    edit names passed unchecked."""
     path = accounting_file(config)
     if path is None:
         return None

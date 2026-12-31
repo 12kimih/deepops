@@ -2,7 +2,7 @@
 # Packages removed but not purged (dpkg rc): their configuration, init scripts and, for a
 # kernel, its module tree stay behind. Purging one runs the package's own postrm, written
 # for the release it came from: an old release's database package, purged beside the one
-# that replaced it, stopped the accounting database (2026-12-05). Only a purge proven the
+# that replaced it, stopped the accounting database. Only a purge proven the
 # package's own is made (purge_plan.yml); the rest stays and is reported. Debian family
 # only.
 - name: Plan the purge of the packages removed but not purged

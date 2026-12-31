@@ -717,7 +717,7 @@ def place(text, name):
 def unjudged(tree, comp, rs, changed, old):
     """[(record, requirement, anchor)] of COMP's open requirements whose anchored place the
     change alters while the requirement stays as it was: mended, it would stay open in the
-    record for good (68 of 103 did, by 2026-12-28). OLD gives a file's text
+    record for good (68 of 103 did, by). OLD gives a file's text
     before the change (None: there was none)."""
     before = parse(old(f"{RECORDS}/{comp}.yml") or "") or {}
     was = [q for r in before.get("upstreams") or [] for q in r.get("requirements") or []]

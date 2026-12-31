@@ -12,7 +12,7 @@ configuration files it still lists; removing an installed one runs its prerm and
 with "remove" (Debian Policy 6.6 and 6.8). A script runs whenever that happens, years
 after its release too: an OS release upgrade leaves an old database server package removed
 beside the one that replaced it, and its postrm stopped the unit the new package runs
-(the accounting database was down for three hours, 2026-12-05).
+(the accounting database was down for three hours).
 
 The judgment is an allow-list. Every command the script would run with the argument is
 read (a branch on "$1" that cannot be taken is skipped), and each must be one known to

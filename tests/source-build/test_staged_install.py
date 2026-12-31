@@ -70,7 +70,7 @@ class StagedInstall(unittest.TestCase):
 
     def test_what_it_places_gets_the_label_of_its_place(self):
         """The copies brought the stage's SELinux label (var_t): mandb was denied each of the
-        thousand man pages of Open MPI, and each denial analysed (Rocky Linux 10, 2026-12-28)."""
+        thousand man pages of Open MPI, and each denial analysed (Rocky Linux 10)."""
         self.install(self.stage("1", {"/usr/local/bin/tool": "1", "/usr/local/share/man/man1/tool.1": "m"}))
         host = str(self.host)
         self.assertEqual(sorted(self.labelled), [f"{host}/usr/local/{p}" for p in (

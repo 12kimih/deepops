@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installed by roles/nfs. Exit 0 when nfs-server.service failed to START and no nfsd is
 # running or stuck, so restarting it is safe; 1 otherwise (systemd ExecCondition= then
-# skips the restart helper). On 2026-11-18 rpc.nfsd hung in the kernel while stopping:
-# OnFailure= fired for the failed stop, and restarting a hung nfsd only stacks more stuck
+# skips the restart helper). rpc.nfsd can hang in the kernel while stopping:
+# OnFailure= fires for the failed stop, and restarting a hung nfsd only stacks more stuck
 # tasks. Arguments override the sources, for the tests: RESULT THREADS_FILE PS_OUTPUT.
 result=${1:-$(systemctl show -P Result nfs-server.service)}
 threads_file=${2:-/proc/fs/nfsd/threads}

@@ -19,7 +19,7 @@ that the journal has no more, or without its shutdown, ended in a crash. The hea
 runs before a node takes its first job, so a boot that took any is in it.
 
 A journal file journalctl cannot read it leaves out: it says so on stderr and exits 0 (tried on
-all four platforms, 2026-12). A boot written down whose file that is counts as a crash all the same:
+all four platforms). A boot written down whose file that is counts as a crash all the same:
 a crash is what cuts a file short, and one of these would be missed. What journalctl said is passed on.
 
 A host whose journal is not on disk (its root filesystem in memory) forgets each boot

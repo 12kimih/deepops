@@ -1,5 +1,5 @@
 """What a run wrote and was cut before applying is applied by the next one: the host is asked,
-not the run (2026-12-27). Each task's own condition, over what the host says after such a run,
+not the run. Each task's own condition, over what the host says after such a run,
 where this run changed nothing."""
 
 import base64

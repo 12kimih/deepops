@@ -121,8 +121,8 @@ class FleetDrift(unittest.TestCase):
         self.assertTrue(drift[0].startswith("machine-id shared by a,b:"), drift)
 
     def test_a_model_s_settings_are_compared_between_its_machines_alone(self):
-        """A new node had its fans on another mode than its twins, and no NUMA nodes
-        (2026-12-28): nothing on its disks says so."""
+        """A new node had its fans on another mode than its twins, and no NUMA nodes:
+        nothing on its disks says so."""
         read = fleet.fleet_hardware(["M1: fan mode\tfull", "M1: NUMA nodes\t2", "a warning"])
         self.assertEqual(read, {"M1: fan mode": "full", "M1: NUMA nodes": "2"})
         drift = fleet.fleet_drift(
@@ -135,7 +135,7 @@ class FleetDrift(unittest.TestCase):
         self.assertEqual(drift, ["setting of M1: fan mode: full on a; unread, no ipmitool on b"])
 
     def test_a_component_the_twins_have_is_missing_on_the_new_one(self):
-        """The BMC playbook, run by hand, had never run on a new node (2026-12-28)."""
+        """The BMC playbook, run by hand, had never run on a new node."""
         alike = {"model": "M1"}
         drift = fleet.fleet_drift(
             {
@@ -149,7 +149,7 @@ class FleetDrift(unittest.TestCase):
         self.assertEqual(drift, ["component bmc of M1: on a,b,e, not on c"])
 
     def test_a_component_not_meant_for_a_host_is_not_missing_there(self):
-        """A controller of the login nodes' model lacked five of theirs (2026-12-28)."""
+        """A controller of the login nodes' model lacked five of theirs."""
         login = {**state(), "model": "M1", "components": ["bmc", "local_tmp"]}
         controller = {**state(), "model": "M1", "components": [], "unmeant": ["local_tmp"]}
         drift = fleet.fleet_drift({"l1": login, "l2": login, "c": controller})

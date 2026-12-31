@@ -212,7 +212,7 @@ class Submitting(unittest.TestCase):
         )
 
     def test_a_job_in_a_reservation_goes_to_its_nodes_alone(self):
-        """The first idle node was one outside it, and Slurm refused every job (2026-12-28)."""
+        """The first idle node was one outside it, and Slurm refused every job."""
         free = [
             dict(n, name=name, reservation="") for n in NODES if n["name"] == "node4" for name in ("a1", "a2")
         ]
@@ -232,7 +232,7 @@ class Submitting(unittest.TestCase):
         self.assertEqual(fake.submitted(), [])
 
     def test_a_refused_request_fails_the_job_and_skips_what_it_would_prove(self):
-        """2026-12-16: a site's policy refused the suite's memory option, every step of the
+        """A site's policy refused the suite's memory option, every step of the
         tier was skipped, and the suite said ok."""
         ctx = vup.Context(args(), Path(tempfile.gettempdir()))
         job, probe = vup.STEPS["job_batch"], vup.STEPS["job_podman"]
@@ -357,7 +357,7 @@ class Submitting(unittest.TestCase):
         self.assertIn("@@begin job_ssh_adopt", script)
 
     def test_only_pam_slurm_adopts_own_refusal_proves_that_ssh_is_refused(self):
-        """2026-12-26: any failure to connect passed for a refusal."""
+        """Any failure to connect passed for a refusal."""
         refused = f"{vup.ADOPT_REFUSED}: you have no active jobs on this node\nConnection closed by node1"
         self.assertEqual(vup.judge_ssh_refused("node1", 255, refused)[0], "pass")
         self.assertEqual(vup.judge_ssh_refused("node1", 0, "")[0], "fail")
@@ -497,7 +497,7 @@ class JobEnvironment(unittest.TestCase):
 
 
 class CudaDefault(unittest.TestCase):
-    """The default CUDA module is what `module load cuda` loads (2026-12-15: a .modulerc
+    """The default CUDA module is what `module load cuda` loads (a .modulerc
     named 13.0, `module -t avail` marked nothing, and the step judged 13.5)."""
 
     AVAIL = "/sw/modules/all:\ncuda/12.9\ncuda/13.0.3(@cuda/13.0)\ncuda/13.0\ncuda/13.5\n"
@@ -636,7 +636,7 @@ class NodeChoice(unittest.TestCase):
         self.assertTrue(how.startswith("idle: 40 GPU-restricted CPUs"))
 
     def test_where_no_core_is_restricted_a_gpu_job_counts_every_free_one(self):
-        """2026-12-26: only restricted cores were counted, so on nodes that keep none for their
+        """Only restricted cores were counted, so on nodes that keep none for their
         GPUs the GPU tier found no node to run on, and skipped, on any cluster of such."""
         plain = [{**n, "gpu_spec": ""} for n in NODES]
         node, how = vup.choose_node(plain, JOBS, None, None, "a100", 1, defaults=DEFAULTS)
@@ -791,7 +791,7 @@ class GpuTier(unittest.TestCase):
         return {n: r["status"] for n, r in ctx.results.items() if n.startswith("gpu_rule_")}
 
     def test_a_refusal_proves_a_rule_only_where_the_plain_job_is_taken(self):
-        """2026-12-26: with every job refused (no account), each rule passed but the plain one."""
+        """With every job refused (no account), each rule passed but the plain one."""
         rules = self.rules(lambda argv: (1, "", "sbatch: error: Invalid account"))
         self.assertEqual(rules.pop("gpu_rule_baseline"), "fail")
         self.assertNotIn("pass", rules.values(), rules)
@@ -877,7 +877,7 @@ class SubmitRules(unittest.TestCase):
         self.assertFalse(case[2])
 
     def test_gpu_jobs_ask_for_a_count_the_partitions_take(self):
-        """2026-12-15: a site whose GPU partitions take whole nodes and halves (8 or 4)
+        """A site whose GPU partitions take whole nodes and halves (8 or 4)
         failed gpu_rule_baseline and gpu_rule_untyped, which asked for one GPU."""
         halves = self.policy(gpus_per_node=[], gpus_per_node_by_partition={"a100-1": [8], "a100-2": [4]})
         cases = {c[0]: c for c in vup.refusal_cases(halves, "a100", ["a100", "h100"])}
@@ -899,7 +899,7 @@ class SubmitRules(unittest.TestCase):
         self.assertEqual(vup.gpu_job_count(None, "a100"), 1)
 
     def test_the_policy_is_the_published_one_where_slurmctld_runs_it(self):
-        """2026-12-15: a configless login has no job_submit.lua, and the policy tier
+        """A configless login has no job_submit.lua, and the policy tier
         skipped every rule there."""
         config = "JobSubmitPlugins        = lua\n"
         with (
@@ -1085,7 +1085,7 @@ class JobOutput(unittest.TestCase):
             vup.judge_gpu_allocation(text.replace("DefCpuPerGPU=10", "DefCpuPerGPU=8"), 0)
 
     def test_the_gpu_allocation_counts_each_gpu_in_whole_cores(self):
-        """2026-12-15: where every task takes whole cores (CR_ONE_TASK_PER_CORE, two
+        """Where every task takes whole cores (CR_ONE_TASK_PER_CORE, two
         threads a core) a 4-GPU job naming no tasks got DefCpuPerGPU=12 x 4 x 2 = 96
         CPUs and DefMemPerCPU for each."""
         text = (
@@ -1134,7 +1134,7 @@ class Facts(unittest.TestCase):
             self.assertEqual(vup.promised_names(Path(f.name)), ["A", "B", "C"])
 
     def test_a_long_name_set_in_place_is_read_at_once(self):
-        """2026-12-15: a 31-letter name with `=` after it took the old pattern 2**30 tries."""
+        """A 31-letter name with `=` after it took the old pattern 2**30 tries."""
         line = (
             '[ -n "${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-}" ] || export COPILOT_CUSTOM_INSTRUCTIONS_DIRS=/x\n'
         )
@@ -1165,7 +1165,7 @@ class Facts(unittest.TestCase):
 
 class Web(unittest.TestCase):
     """A step's surprise is that step's failure, and a site reached by its address is judged
-    on what its certificate can say (2026-12-16: the whole run ended in a traceback)."""
+    on what its certificate can say (the whole run ended in a traceback)."""
 
     def test_a_host_given_by_its_address_has_no_name_to_check(self):
         for url, named in (
@@ -1199,7 +1199,7 @@ class Web(unittest.TestCase):
                         vup.docs_links(mock.Mock())
 
     def test_the_banner_is_read_at_its_widest(self):
-        """The login shell prints it (2026-12-31), each width its own: a narrow one breaks a path."""
+        """The login shell prints it, each width its own: a narrow one breaks a path."""
         self.assertIn(
             f"_cluster_tools_banner_hook: {vup.BANNER}\n",
             (HERE.parents[2] / "roles/cluster_tools/vars/main.yml").read_text(),
@@ -1228,7 +1228,7 @@ class Web(unittest.TestCase):
             return vup.web(mock.Mock(args=mock.Mock(web_url="https://dash.example.org")))
 
     def test_a_certificate_near_its_end_still_serves_people(self):
-        # 2026-12-27: "a command people use does not work" while every page answered.
+        # Else "a command people use does not work" is said while every page answers.
         self.assertIn("certificate valid 4 days", self.web(4))
         self.assertIn("certificate valid 0 days", self.web(0))
         # One that has ended the handshake refuses: test_what_a_step_did_not_expect_is_its_failure.

@@ -1,6 +1,6 @@
 """plugins/packages/fetched.sh, a fetch that ends in time and is tried again, and that every
 task which brings an image or a repository from another server is run by it. `wwctl image
-import` stood for 57 minutes on a stalled connection until its guest was ended (2026-12-28)."""
+import` stood for 57 minutes on a stalled connection until its guest was ended."""
 
 import os
 import re

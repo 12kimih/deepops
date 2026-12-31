@@ -1,6 +1,6 @@
 """Root gets no Lmod (roles/lmod lmod_configure_args): configure's --with-allowRootUse
 defaults to yes, and a root login then loaded the standard set, whose compilers and
-libraries went first in root's PATH and LD_LIBRARY_PATH (2026-12-15). The build turns it
+libraries went first in root's PATH and LD_LIBRARY_PATH. The build turns it
 off, and the standard set's file stays quiet in a shell without `module`: an unguarded one
 printed "module: command not found" at every root login."""
 

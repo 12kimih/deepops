@@ -5,8 +5,8 @@
 # later notice and posts the first nowhere else. The role that turns the edits on keeps
 # what they would take away, beside Alertmanager, with the bot token alone: a cluster
 # whose Slack app only posts (cluster_bot.commands SHAPES) runs no cluster
-# bot, and a copy kept by that bot was lost wherever it did not run (the review of
-# 2026-12-10). Installed either way; run only while the bot posts.
+# bot, and a copy kept by that bot would be lost wherever it does not
+# run. Installed either way; run only while the bot posts.
 - name: Install the alert notices command
   ansible.builtin.include_role:
     name: cluster_tools_lib

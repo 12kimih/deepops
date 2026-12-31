@@ -58,7 +58,7 @@
     # Everything below needs something declared absent on the host, and only that: one
     # guard, so no task reads a fact noted for a removal that is not happening; and a file
     # of its own, so where nothing is there it is one skipped task, not forty: some twenty
-    # seconds over 31 hosts, eight times a deploy (2026-12-26).
+    # seconds over 31 hosts, eight times a deploy.
     - name: Remove what of them is on the host
       ansible.builtin.include_tasks: absent_remove.yml
       when: host_baseline_present | length > 0

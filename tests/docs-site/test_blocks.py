@@ -115,7 +115,7 @@ class Blocks(unittest.TestCase):
 
     def test_a_rule_is_stated_from_the_registers_values(self):
         """The pages typed each rule's numbers apart from the register `usage` and the DMs
-        act on (2026-12-04: the docs still named retired commands and how people were told then)."""
+        act on (the docs still named retired commands and how people were told then)."""
         self.assertEqual(blocks.body(DATA, "rule:gpu-idle"), blocks.idle_rule(DATA))
         self.assertEqual(blocks.body(DATA, "rule:gpu-idle:title"), "GPU 유휴 잡\n")
         self.assertEqual(blocks.body(DATA, "rule:gpu-idle:check"), "`tool part`\n")
@@ -508,7 +508,7 @@ class Blocks(unittest.TestCase):
         )
 
     def test_the_running_limits_are_said_only_where_something_limits(self):
-        """2026-12-22: a cluster without one told its people each QoS had its limits."""
+        """A cluster without one told its people each QoS had its limits."""
 
         def said(tiers=None, **policy):
             commands = {**DATA["commands"], "qos": DATA["commands"]["tool"]}
@@ -613,7 +613,7 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("1 TiB당", mixed, "no ratio where the site sets none")
 
     def test_sizes_and_counts_as_the_limits_are_set(self):
-        """2026-12-09: 50 GiB went through 0.049 TiB and tens of GiB; a 5 GiB limit read 0 GiB."""
+        """50 GiB went through 0.049 TiB and tens of GiB; a 5 GiB limit read 0 GiB."""
         self.assertEqual(
             [
                 blocks.size(n)
@@ -759,7 +759,7 @@ class Blocks(unittest.TestCase):
         self.assertIn("캐시는 없습니다", blocks.models(wrong))
 
     def test_an_exceptions_limit_and_its_terms_come_from_the_configuration(self):
-        """2026-12-16: the limits rose and the page still promised half as much again of the old."""
+        """The limits rose and the page still promised half as much again of the old."""
         data = {
             "quota": {"/data": {"exception_bytes": 75 * 2**40}},
             "policy": {"quota_exception": {"factor": 1.5, "days": 60, "people": 5, "per_team": 1}},
@@ -807,7 +807,7 @@ class Blocks(unittest.TestCase):
 
 class Documented(unittest.TestCase):
     def test_every_block_body_writes_is_in_the_generators_list(self):
-        """2026-12-14: blocks the pages used (section:, service:dashboards) were missing
+        """Blocks the pages used (section:, service:dashboards) were missing
         from the list the docs send readers to; every name body() answers is there."""
         import inspect
 
@@ -822,7 +822,7 @@ class Documented(unittest.TestCase):
 
 class EveryCommand(unittest.TestCase):
     """The reference listed options for sq and qos only (2026-11-27 audit); and a command
-    with subcommands (usage storage) had its parts named nowhere (2026-12-04)."""
+    with subcommands (usage storage) had its parts named nowhere."""
 
     def test_every_commands_options_under_its_heading(self):
         data = dict(DATA, commands={**DATA["commands"], "other": {"summary_ko": "x", "options": []}})
@@ -908,7 +908,7 @@ class FromTheData(unittest.TestCase):
             blocks.body(self.data(gpus_by_partition={}), "policy:gpus_by_partition")
 
     def test_the_partitions_table_tells_what_differs(self):
-        """2026-12-14: a page typed its partitions' limits by hand; the table comes from
+        """A page typed its partitions' limits by hand; the table comes from
         slurm.conf, a column only where it tells something."""
         rows = [
             {"name": "short", "default": False, "max_time_seconds": 86400, "tier": 3, "nodes": 4, "gpus": 0,
@@ -969,7 +969,7 @@ class FromTheData(unittest.TestCase):
             blocks.body(dict(self.data(), partitions=[dict(rows[0], cpus=0)]), "partitions:hardware")
 
     def test_the_qos_table_tells_how_a_job_gets_each(self):
-        """2026-12-14: a page typed its QoS by hand; the table comes from the accounting
+        """A page typed its QoS by hand; the table comes from the accounting
         file, how a job gets each from the submit policy."""
         rows = [
             {"name": "fast", "partitions": ["p"], "tier": 2, "preempt": ["slow"], "times": [{"partitions": ["p"], "seconds": 86400}], "shared": False, "cpus_of_cpu_jobs": False,
@@ -1031,7 +1031,7 @@ class FromTheData(unittest.TestCase):
         )
 
     def test_each_kind_of_job_has_its_table_of_the_qos(self):
-        """2026-12-31: one table for both kinds gave a figure of the CPU jobs to the GPU jobs."""
+        """One table for both kinds gave a figure of the CPU jobs to the GPU jobs."""
 
         def tier(name, days, **more):
             return {"name": name, "default": name == "low", "max_seconds": days and days * 86400,
@@ -1069,7 +1069,7 @@ class FromTheData(unittest.TestCase):
             blocks.body(dict(self.data(), tiers={"cpu": [], "gpu": []}), "qos:kinds")
 
     def test_the_qos_by_time_is_said_in_one_line_shortest_first(self):
-        """2026-12-20: two pages typed the time limits that pick a CPU job's QoS."""
+        """Two pages typed the time limits that pick a CPU job's QoS."""
 
         def step(name, top, first=False):
             return {"name": name, "by_time": {"max_seconds": top, "first": first}}

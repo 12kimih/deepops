@@ -72,7 +72,7 @@ class Plan(unittest.TestCase):
         )
 
     def test_a_picked_playbook_brings_the_package_the_rest_need(self):
-        """--only roster was refused on every host whose package was behind (2026-12-23)."""
+        """--only roster was refused on every host whose package was behind."""
         samples = [
             behind("n1", "two", "playbooks/a/two.yml"),
             behind("n2", "one", "playbooks/a/one.yml"),
@@ -99,7 +99,7 @@ class Plan(unittest.TestCase):
 
     def test_an_import_outside_the_tree_is_listed_and_not_read(self):
         """A git tree has no submodule's files: Kubespray's cluster.yml read as None
-        stopped the walk with a TypeError (sync.py, 2026-12-13)."""
+        stopped the walk with a TypeError (sync.py)."""
         files = {
             "playbooks/k8s.yml": "- import_playbook: ../submodules/ks/cluster.yml\n- import_playbook: a/b.yml\n",
             "playbooks/a/b.yml": "- import_playbook: ../c.yml\n",
@@ -128,9 +128,9 @@ class Plan(unittest.TestCase):
 class Monitor(unittest.TestCase):
     """Where deploy.py asks what is behind: the config's own Prometheus, reached through
     Ansible. It read the URL of the machine it ran on, and so told another cluster's
-    backlog when run for the standalone servers (2026-12-14). Each question goes to every
+    backlog when run for the standalone servers. Each question goes to every
     Prometheus in one Ansible run: one per server and question, one after another, took
-    seven minutes for five servers (2026-12-14)."""
+    seven minutes for five servers."""
 
     def config(self, inventory, host_vars=None, scope=None):
         d = Path(tempfile.mkdtemp())
@@ -282,8 +282,8 @@ class Monitor(unittest.TestCase):
         self.assertIn("could not reach s2, s3", str(every.exception))
 
     def test_prometheus_is_deployed_where_the_record_names_it(self):
-        """A new cluster's first deploy.py had no monitoring to ask and stopped
-        (2026-12-14): the host's component record says whether it has one yet."""
+        """A new cluster's first deploy.py had no monitoring to ask and stopped:
+        the host's component record says whether it has one yet."""
 
         def record(components):
             text = json.dumps({"components": components}).encode()
@@ -348,7 +348,7 @@ class Monitor(unittest.TestCase):
     def test_a_host_that_exports_no_record_is_said_and_its_records_start_first(self):
         """No host of a cluster had roles/os_updates, which exports the component
         records: the rules judged none of them, and deploy.py said "nothing is behind"
-        while the roster's and cluster.json's changes waited (2026-12-15)."""
+        while the roster's and cluster.json's changes waited."""
         config, state = self.servers()
 
         def ask(self, prometheuses, expr):
@@ -428,7 +428,7 @@ class Monitor(unittest.TestCase):
 
     def test_the_expected_state_is_written_and_read_before_the_list(self):
         """A Prometheus on another machine kept its last prometheus.yml run's export, so
-        the list missed every change since (2026-12-14)."""
+        the list missed every change since."""
         done, wrote, runs = self.refresh(real=True)
         self.assertEqual(done, {"s2": True})
         self.assertIn("deepops_component_expected_state_info{", wrote[0])
@@ -436,7 +436,7 @@ class Monitor(unittest.TestCase):
 
     def test_what_is_behind_is_worked_out_in_one_evaluation(self):
         """refresh() waits for the group of BEHIND: a record it reads from another group,
-        evaluated at another time, still held the state before (2026-12-24)."""
+        evaluated at another time, still held the state before."""
         groups = [
             g["rules"] for f in deploy.RULES.glob("*.yml") for g in yaml_load.load(f.read_text())["groups"]
         ]
@@ -464,7 +464,7 @@ class Monitor(unittest.TestCase):
         with mock.patch("builtins.print") as said:
             self.assertEqual(self.refresh(scraped_at=None)[0], {"s2": False})
             self.assertEqual(self.refresh(evaluated=49.0)[0], {"s2": False})
-            # between the scrape (51) and the first answer with it (60), 2026-12-24
+            # between the scrape (51) and the first answer with it (60)
             self.assertEqual(self.refresh(scraped_at=51.0, evaluated=55.0)[0], {"s2": False})
             self.assertEqual(self.refresh(failed=True)[0], {"s2": False})
         self.assertEqual(len(said.call_args_list), 4)
@@ -492,7 +492,7 @@ class Runs(unittest.TestCase):
 
     def test_a_run_that_reached_not_every_host_failed(self):
         """A playbook whose plays default to a group the inventory has not ran on no host
-        and ended well, its host still behind (2026-12-18)."""
+        and ended well, its host still behind."""
         self.assertEqual(
             self.go({}, missed={"one": ["n1"]}), ([("one", "no play ran on n1")], ["tools", "one", "two"])
         )
@@ -585,7 +585,7 @@ class Runs(unittest.TestCase):
 
     def test_an_empty_password_gives_sudo_none(self):
         """Ansible refused an empty password file, so no host whose sudo asks for none
-        could be deployed (2026-12-14)."""
+        could be deployed."""
         code, args, got = self.sudo("")
         self.assertEqual((code, got), (0, None))
         self.assertIn("-n", args, "sudo never waits for a password")
@@ -677,7 +677,7 @@ class Images(unittest.TestCase):
 
 
 class Names(unittest.TestCase):
-    """2026-12-24: a misspelt --only said "nothing is behind", a misspelt --skip ran it."""
+    """A misspelt --only said "nothing is behind", a misspelt --skip ran it."""
 
     def test_a_playbook_goes_by_its_name_file_or_path(self):
         for text in ("roster", "roster.yml", "playbooks/roster.yml"):
@@ -717,7 +717,7 @@ class Names(unittest.TestCase):
 class RustMissing(unittest.TestCase):
     def test_a_release_nobody_judged_is_told_before_it_goes_out(self):
         """A release that came from another clone's push had no judged Rust, and the programs that
-        ran it went back to the Python unsaid (2026-12-30)."""
+        ran it went back to the Python unsaid."""
         tools = [(deploy.TOOLS_PLAYBOOK, ["h1"], ["cluster_tools_lib"])]
         with tempfile.TemporaryDirectory() as d:
             builds = Path(d, "builds")

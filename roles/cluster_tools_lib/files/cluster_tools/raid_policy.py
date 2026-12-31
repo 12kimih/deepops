@@ -8,7 +8,7 @@
     raid-policy released CONFIG.json  exit 1 while a patrol read is paused
 
 A virtual drive keeps the policy it was created with until someone sets another by hand
-(2026-12-03: master's two were created write-through and ran so for years; the owner
+(master's two were created write-through and ran so for years; the owner
 set write-back with storcli). CONFIG declares it instead (roles/raid_policy):
 
   storcli   the CLI's path

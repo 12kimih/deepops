@@ -7,7 +7,7 @@ ipmiv2_lan_ping and ipmi_handle_pong: UDP port 623, RMCP version 0x06, sequence 
 0x06 ASF; ASF IANA 0x000011be, type 0x80 ping with a tag; the pong is type 0x40 with the
 same tag). It needs no credentials and no privilege, and only the BMC itself answers it.
 As ipmitool, it does not read the pong's IANA number: some firmware sends it in the other
-byte order (be110000), and two healthy BMCs counted as silent for it (2026-12-08).
+byte order (be110000), and two healthy BMCs counted as silent for it.
 
   bmc_reachability_up{target,address}            1 when a pong came back, 0 when none did
   bmc_reachability_last_success_timestamp_seconds

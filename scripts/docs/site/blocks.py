@@ -1748,7 +1748,7 @@ INLINE = re.compile(r"(<!-- BEGIN GENERATED: (\S+) -->)([^\n]*?)(<!-- END GENERA
 MARKER = r"<!-- (?:BEGIN|END) GENERATED: \S+ -->"
 # A marker on a line of its own goes with its line; one inside a line (an inline value)
 # goes alone and leaves the line's end, or the next line would join it (a list item glued
-# onto the agent rules' line before it, 2026-11-27).
+# onto the agent rules' line before it).
 MARKER_LINE = re.compile(rf"^[ ]*{MARKER}[ ]*\n", re.M)
 MARKERS = re.compile(MARKER)
 

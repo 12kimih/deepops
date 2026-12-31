@@ -16,7 +16,7 @@ and, where it differs from the manifest (drift()), replaces it (apps.manifest.up
 and says what changed; an app the manager does not manage yet is connected to it first
 (apps.connectManager). New scopes take effect only once the app is reinstalled, which
 the run says when the scopes were among what differed (Slack's own permissions_updated
-says true for an update that changed no scope, 2026-12-16). The daily timer and each
+says true for an update that changed no scope). The daily timer and each
 deploy of an app's role run it, so an app edited by hand in Slack, or one a deploy did
 not reach, comes back within a day (a renamed command went unanswered for two days,
 2026-12-15).

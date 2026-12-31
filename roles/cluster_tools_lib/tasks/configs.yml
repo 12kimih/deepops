@@ -5,7 +5,7 @@
 # the live tools still run on their own package and config, naming the playbook that
 # rewrites it. A new
 # required key whose config another playbook writes would otherwise break that tool
-# until its playbook ran (disk quota and the usage report, ARA 243, 2026-11-23). The
+# until its playbook ran (disk quota and the usage report, ARA 243). The
 # roles listed in cluster_tools_lib_configs_skip write and validate their config in this
 # play themselves. A host with no record has no tool to check.
 - name: Look for recorded tool configs

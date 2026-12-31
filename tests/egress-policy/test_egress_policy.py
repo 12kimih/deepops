@@ -143,7 +143,7 @@ class Filters(unittest.TestCase):
 
     def test_a_host_on_two_networks_is_known_by_the_first_named(self):
         """Whatever order its facts list its addresses in: one host of 31 was reached over
-        IPoIB, from where the bot's key was not allowed (2026-12-26)."""
+        IPoIB, from where the bot's key was not allowed."""
         ethernet, ipoib = "10.0.1.7", "10.0.9.7"
         for listed in ([ethernet, ipoib], [ipoib, ethernet]):
             for default in ({}, {"address": ipoib}, {"address": "192.0.2.7"}):
@@ -365,7 +365,7 @@ class Ruleset(unittest.TestCase):
         # Administrators are accepted in the output chain before the user chain.
         output = text[text.index("chain output") : text.index("chain user")]
         self.assertLess(output.index("meta skuid @exempt_uids accept"), output.index("jump user"))
-        # deepops' service accounts too, whatever their number (2026-12-15: slurm's 22078
+        # deepops' service accounts too, whatever their number (slurm's 22078
         # lies in a person's range).
         self.assertLess(output.index("meta skuid @service_uids accept"), output.index("jump user"))
         self.assertRegex(text, r"set service_uids \{ typeof meta skuid; elements = \{ [^}]*\b22078\b")
@@ -449,7 +449,7 @@ class Ruleset(unittest.TestCase):
         self.assertNotIn("audit_", reject)
 
     def test_a_refusal_is_logged_at_the_level_the_site_sets(self):
-        """2026-12-06: nft logs at warn unless told, so each refused connection counted
+        """Nft logs at warn unless told, so each refused connection counted
         among the login node's warnings. The level is the role's setting (info), in
         nft's own order of a log statement's parts: prefix, level, flags."""
         for mode, word in (("reject", ""), ("audit", "audit ")):
@@ -535,7 +535,7 @@ class Ingress(unittest.TestCase):
             self.assertNotIn(absent, text)
 
     def test_a_published_port_is_judged_by_the_rules_of_the_ports_the_host_serves(self):
-        """docker run -p opened a port to everyone, whatever this policy said (to 2026-12-28)."""
+        """docker run -p opened a port to everyone, whatever this policy said (to)."""
         text = self.nft(ingress_policy_tcp_ports=[22], ingress_policy_udp_ports=[443], ingress_policy_mac_binding=True,
                         ingress_policy_tcp_ports_from={5901: ["203.0.113.7", "2001:db8:1::/64"]},
                         ingress_policy_trusted_interfaces=["wg0"], ansible_facts=self.FACTS)  # fmt: skip
@@ -860,7 +860,7 @@ class Resolver(unittest.TestCase):
 
 
 class ResolverAddress(unittest.TestCase):
-    """2026-12-02: the role turned systemd-resolved's stub off and linked resolv.conf to
+    """The role turned systemd-resolved's stub off and linked resolv.conf to
     unbound; every container started before had copied 127.0.0.53 and lost DNS
     (Alertmanager could not reach Slack or its heartbeat). The address clients hold never
     changes: resolv.conf names the stub in both states, and resolved sends every name to
@@ -956,7 +956,7 @@ class ResolverAddress(unittest.TestCase):
 
     def test_the_trust_anchor_is_current_by_what_unbound_anchor_says(self):
         """unbound-anchor(8) exits 0 on an error too, and 1 when it updated the anchor: the
-        packaged key of 2017 no longer verifies the root zone (2026-10-11)."""
+        packaged key of 2017 no longer verifies the root zone."""
         from ansible_yaml import load as load_tasks
         from ansible_yaml import render as render_vars
 

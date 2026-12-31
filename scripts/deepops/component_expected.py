@@ -98,7 +98,7 @@ BY_NAME = {"vars", "lookup", "query", "q", "varnames"}
 class Values(dict):
     """A host's settings ({name: value}) as a template reads them. Ansible's Templar goes
     through every variable it holds at each template it renders, and a host has thousands
-    of settings: most of a state's minute was that walk (2026-12-26). A template is handed
+    of settings: most of a state's minute was that walk. A template is handed
     the settings it reads, to any depth, and no other; all of them where it may read one by
     a name made as it runs (BY_NAME)."""
 
@@ -187,7 +187,7 @@ class Values(dict):
 # (cluster_person_notices) is decided; its content unknown: a result that differs between
 # the two (different text, different length) depends on it and is unknown. Left out, it
 # was undefined, and `default('', true)` read a set token as none: job notices were
-# expected absent where they run (2026-12-17).
+# expected absent where they run.
 VAULTED = ("<vaulted>", "<a vaulted value, its content unknown>")
 
 
@@ -234,7 +234,7 @@ def expected(config, owner_map, exprs, hosts=None):
 # says it does: {series: (help, playbook whose hosts it is for, labels, value)}, labels and
 # value expressions resolved for the host; no series where the value is empty, 0 or needs
 # what only a run knows. A window moved in the schedule and not deployed passed its hour
-# with nothing to say so (2026-12).
+# with nothing to say so.
 PROMISED = {
     "deepops_maintenance_window_expected_timestamp_seconds": (
         "When the maintenance window a host should hold starts (maintenance_window_start).",
@@ -402,10 +402,10 @@ def deployed(tree, config, owner_map, playbooks, registry):
     on each host its playbook (PLAYBOOKS, {host: {component: playbook}}) has a play for,
     where the whole deploy of the host's kind imports it, or the one it ends with
     (roster.yml's own last play; repo_files.KINDS). Without it a host that never
-    had such a component deployed whole was never said (2026-12-13: locale on none).
+    had such a component deployed whole was never said (locale on none).
     Unmanaged where each play for the host applies it under a condition (gate()) that is
     false there: the play leaves it alone, so a change of its code is nothing to deploy
-    there (2026-12-22: a role off on every host was behind on five)."""
+    there (a role off on every host was behind on five)."""
     reach = {group: set(repo_files.imports(tree.text, deploy)) for deploy, group in repo_files.KINDS.items()}
     out = {}
     for host, row in playbooks.items():

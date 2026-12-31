@@ -9,7 +9,7 @@ scheduler, asked over and over, and the shared storage, weighed file by file.
 
 slurmctld holds a person's requests to a rate (SlurmctldParameters=rl_enable) and the
 client waits and asks again, so a loop goes on for days, refused tens of thousands of
-times a day (`watch -n 1 squeue`, 2026-12-23), and every refusal is an answer slurmctld
+times a day (`watch -n 1 squeue`), and every refusal is an answer slurmctld
 gives. A tool that weighs a tree reads every entry of it from the file servers, hours
 long on a large one, which each person's `usage storage` answers at once. Both are known
 to an administrator only as an alert; this ends the program.
@@ -29,7 +29,7 @@ Kinds (KINDS), each with its own mode (enforce, report or off, cluster_tools.enf
              for SIZE_SECONDS or longer: ended. Not one that a schedule started (scheduled():
              cron, at, a systemd service of the person's): nobody waits for it, and what
              started it reads its answer. A nightly backup compared two sizes before it
-             mirrored; its du ended, it read none and passed over that check (2026-12-26)
+             mirrored; its du ended, it read none and passed over that check
 
 Never ended: the shell that leads a session on a terminal (ending it ends the person's
 session): a loop typed at its prompt is published alone. Only a person's login processes

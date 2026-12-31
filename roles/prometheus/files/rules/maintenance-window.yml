@@ -1,9 +1,8 @@
 ---
 # A maintenance window stated in the site's schedule (roles/maintenance_window, its
 # metrics from cluster_tools.maintenance_window every few minutes): what was announced for a
-# day and an hour must be seen to be prepared before it and done after it. The window of
-# 2026-12-05 passed unmet with nothing saying so: its day was in the schedule, read by
-# the notice alone.
+# day and an hour must be seen to be prepared before it and done after it. A window
+# whose day only the notice reads passes unmet with nothing saying so.
 groups:
   - name: maintenance-window
     rules:
@@ -50,7 +49,7 @@ groups:
       # (`maintenance-window <config> confirm`); at a start not confirmed it is called off.
       # A window on report takes nothing and exports no confirmed series.
       # From a week before, so the person who stated it is asked again while there is time
-      # (2026-12-21: a window stated a week before ran while they had forgotten it).
+      # (a window stated a week before ran while they had forgotten it).
       - alert: MaintenanceWindowUnconfirmed
         expr: |
           (maintenance_window_start_timestamp_seconds - time() < 7 * 86400)

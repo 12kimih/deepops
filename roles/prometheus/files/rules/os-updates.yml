@@ -32,7 +32,7 @@ groups:
           evidence: "Pending since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Pending packages: {{ with printf `os_updates_pending_packages{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"kind\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.kind }} {{ $s.Value }}{{ end }}{{ else }}no data{{ end }}."
       # What unattended upgrades installs itself (security fixes and what a role gives it of
       # its own repository, not held back), pending past its daily runs: a run failed or
-      # stopped partway (2026-12-03: 14 of 29 on master).
+      # stopped partway (14 of 29 on master).
       - alert: OsUnattendedUpgradesBehind
         expr: |
           os_updates_unattended_pending_since_seconds > 0
@@ -103,7 +103,7 @@ groups:
           #   slurm_node()
           evidence: "The longest since {{ (toTime $value).Local.Format \"2006-01-02 15:04\" }}. Services: {{ with printf `os_updates_service_outdated_info{host=%q}` $labels.host | query }}{{ range $i, $s := sortByLabel \"service\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.service }}{{ end }}{{ else }}no data{{ end }}. Allowed: {{ with query `max(deepops_os_updates_overdue_seconds)` }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s.Value | humanizeDuration }}{{ end }}{{ else }}no data{{ end }}. Slurm state: {{ with printf `slurm_node_state{node=%q} == 1` $labels.host | query }}{{ range $i, $s := sortByLabel \"state\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.state }}{{ end }}{{ else }}no data{{ end }}."
       # Many updates pending, however long: the age clocks above start when the metrics
-      # first ran, so a pile from before then waited weeks unsaid (2026-12-14: 196, 44 of
+      # first ran, so a pile from before then waited weeks unsaid (196, 44 of
       # them security, on hosts outside the rolling round). The threshold is
       # prometheus_os_updates_piled_up (deepops_os_updates_piled_up_threshold).
       - alert: OsUpdatesPiledUp
@@ -244,7 +244,7 @@ groups:
       # scripts/deepops/component_expected.py writes on the Prometheus host (for_host names
       # the host it is about; the scrape's own host label is the Prometheus host's). In
       # this group, before the rules that read them: another group is evaluated at another
-      # time, and what is behind was worked out from the state before (2026-12-24).
+      # time, and what is behind was worked out from the state before.
       - record: deepops:component_pin:info
         expr: |
           max by (host, component, version) (
@@ -457,7 +457,7 @@ groups:
           # evidence: rows('Installed', 'max by (host, version) (os_updates_component_info{component=%q, version!=""}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}', '{host} {version}', by=('component', 'component', 'component'));
           #   rows('Expected', 'deepops:component_pin:info{component=%q}', '{host} {version}', by='component')
           evidence: "Installed: {{ with printf `(max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((max by (host, version) (os_updates_component_info{component=%q, version!=\"\"}) unless on (host, version) deepops:component_pin:info{component=%q} and on (host) deepops:component_pin:info{component=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.component $labels.component $labels.component $labels.component $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}. Expected: {{ with printf `(deepops:component_pin:info{component=%q}) * on (host) group_left (host_place) deepops:host_place:info or label_replace((deepops:component_pin:info{component=%q}) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.component $labels.component | query }}{{ range $i, $s := sortByLabel \"host_place\" (sortByLabel \"host\" (sortByLabel \"version\" .)) }}{{ if $i }}, {{ end }}{{ $s.Labels.host }} {{ $s.Labels.version }}{{ end }}{{ else }}no data{{ end }}."
-      # The same version can still run older code: a role fix (750eaf09, 2026-11-20) never
+      # The same version can still run older code: a role fix (750eaf09) never
       # reached the hosts that only limited runs touched since, and their single deploy
       # commit made them look current. Each whole deploy of a component records on the
       # host a digest of what decides it there (its roles, playbook, plugins and config:
@@ -466,8 +466,8 @@ groups:
       # no digest yet is not compared here (reason never is its line), and a component the
       # site holds back (deepops_deploy_holds) is nobody's to deploy yet. Nor is one the
       # deploy leaves alone on the host (state unmanaged: its switch, or the condition its
-      # play applies it under, is off there): a run changes nothing of it (2026-12-22:
-      # a role configured nowhere was behind on five hosts).
+      # play applies it under, is off there): a run changes nothing of it (a role
+      # configured nowhere would be behind for ever).
       - record: deepops:component_pending:info
         expr: |
           max by (host, component) (
@@ -493,7 +493,7 @@ groups:
       # its hardware (if-hardware: its playbook looks, and the record notes a host without it,
       # os_updates_component_looked_info, for as long as that holds: an exporter of
       # GPUs or BMCs never deployed was said by nothing) with no digest there, so
-      # never deployed whole since records began (2026-12-02: master's rsyslog config was
+      # never deployed whole since records began (master's rsyslog config was
       # June's, imjournal holding 27G of deleted journals, and nothing said so). Only on a
       # host that reports its record, or that answers and reports none (above); one down
       # is HostDown's.
@@ -517,11 +517,11 @@ groups:
           (deepops:component_pending:info * on (host, component) group_left (playbook) deepops:component_source:info{playbook!=""})
           or on (host, component) label_replace(deepops:component_pending:info, "role", "$1", "component", "(.+)")
       # One alert a playbook to run, not one a host and component: a change across the
-      # roles left 298 host-and-component pairs behind at once (2026-12-05), each its own
+      # roles left 298 host-and-component pairs behind at once, each its own
       # line of one message that grew as each pair came due. Its value is the hosts
       # behind; the notice names them in the command and the components beside it. A
-      # day: a sync is not an emergency. Three let 65 components fall behind unsaid
-      # (2026-12-08): playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog,
+      # day: a sync is not an emergency. Three let 65 components fall behind unsaid:
+      # playbooks were run by hand, a few at a time. Work waiting for a run, not a fault (class backlog,
       # roles/alertmanager: said when it begins, then at most twice a day).
       - alert: ComponentNotDeployed
         expr: count by (playbook, role) (count by (playbook, role, host) (deepops:component_behind:info{reason="older"}))
@@ -546,7 +546,7 @@ groups:
           evidence: "Components: {{ with printf `count by (component) (deepops:component_behind:info{reason=\"older\", playbook=%q, role=%q})` $labels.playbook $labels.role | query }}{{ range $i, $s := sortByLabel \"component\" . }}{{ if $i }}, {{ end }}{{ $s.Labels.component }}{{ end }}{{ else }}no data{{ end }}."
       # What a node boots with is its image's, not what the last deploy gave the running
       # node: one that reboots (a power cut, a crash) takes the image's older code and
-      # config back, and only then was anything behind (2026-12-23, a node back from a
+      # config back, and only then was anything behind (a node back from a
       # repair). So each image is judged as a host is, by the record it holds for each node
       # that boots it (warewulf_image_component_source_info, roles/warewulf), and before
       # anything reboots. Never counts what the deploy wants present on such a node and the

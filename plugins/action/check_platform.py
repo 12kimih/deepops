@@ -18,7 +18,7 @@ and that is ported everywhere has nothing left to be asked.
 Neither a host's system nor what the site gives changes in a run, so a host is judged once:
 the roles pending on its platform stay registered, and what is none of them is answered from
 that alone. Reading the host's facts for it each time, every package and unit a run has
-gathered among them, took five minutes of a node image's build (2026-12-26). A pending role
+gathered among them, took five minutes of a node image's build. A pending role
 is judged each time: whether the component map gives it anything to do (deepops_components)
 reads the whole component registry.
 

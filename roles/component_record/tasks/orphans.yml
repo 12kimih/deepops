@@ -16,7 +16,7 @@
 # Docker's own command, as this role runs on every host: community.docker's modules need the
 # Python library docker or requests, which a host whose containers run by systemd units has no
 # reason to hold (a component that went from twenty such hosts could not take its container
-# along, 2026-12-27). No Docker on the host: no container to remove. Docker installed but not
+# along). No Docker on the host: no container to remove. Docker installed but not
 # answering: stop, the record kept, rather than lose the containers from it. A node image
 # holds the packages and no daemon runs in it, so it never had a container: nobody is asked.
 - name: List the host's containers

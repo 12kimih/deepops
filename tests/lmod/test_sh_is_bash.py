@@ -1,5 +1,5 @@
 """An sh script has `module` only where sh is bash: bash as sh takes the function Lmod's
-bash init exports, dash (Debian's and Ubuntu's sh) takes none. 2026-12-15: the Lmod
+bash init exports, dash (Debian's and Ubuntu's sh) takes none. The Lmod
 shell check and the user-path suite asked it everywhere, and every Ubuntu host's deploy
 stopped at "sh: 1: module: not found"."""
 

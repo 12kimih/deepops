@@ -3,7 +3,7 @@
 # package_repos tasks_from: repo): MariaDB's download server, the major release by number
 # (never $releasever, which the script dropped as ambiguous). The addresses its repository
 # configuration tool gives (deb.mariadb.org, rpm.mariadb.org) send each request on to some
-# mirror, one of which took 25 s and more to answer nothing (2026-12-26). Its signing key,
+# mirror, one of which took 25 s and more to answer nothing. Its signing key,
 # whose fingerprint its page on the keys lists, is checked by checksum.
 mariadb_repo:
   name: mariadb

@@ -460,7 +460,7 @@ class DuplicateKeys(unittest.TestCase):
 class SettingsAVarHides(unittest.TestCase):
     def test_no_roles_vars_hold_a_setting(self):
         """A role's vars win over the inventory, so a default of the same name is a setting
-        the site gives and nothing reads (warewulf_ssh_key_types, 2026-12-26)."""
+        the site gives and nothing reads (warewulf_ssh_key_types)."""
         names = {"defaults": {}, "vars": {}}
         for kind, found in names.items():
             for path in tracked(f"roles/*/{kind}/*.yml"):

@@ -4,7 +4,7 @@
 # controller, each virtual drive's state and cache policy, each drive's state and errors,
 # the cache's protection (CacheVault or BBU) and a running patrol read. Linux sees the
 # array as one disk, so node_exporter alone cannot tell a degraded array, a failing drive
-# or a cache fallen back to write-through (2026-12-03: /home's RAID5 wrote through with no
+# or a cache fallen back to write-through (/home's RAID5 wrote through with no
 # CacheVault, and every NFS write waited on the disks). roles/prometheus rules
 # raid-metrics.yml alerts on them. docs/deepops/raid.md.
 

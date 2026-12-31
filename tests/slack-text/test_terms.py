@@ -28,7 +28,7 @@ class Glossary(unittest.TestCase):
 
     def test_the_site_config_is_judged_as_committed_never_by_its_checkout(self):
         """A check that read the shared config clone failed every session until the owner
-        synced it (2026-11-27): the site is read at the rev its hook names, from git."""
+        synced it: the site is read at the rev its hook names, from git."""
         with tempfile.TemporaryDirectory() as tmp:
             site = Path(tmp)
             git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -208,7 +208,7 @@ class Glossary(unittest.TestCase):
                 terms.load(path)
 
     def test_the_cards_labels_are_titles(self):
-        """cluster_tools.cards builds every report (2026-11-27): its header, part label and
+        """cluster_tools.cards builds every report: its header, part label and
         fact label are titles, also when the label sits on the call's next line."""
         self.assertTrue(self.titled("a.py", 'b = cards.part("설정 바꾸는 법", x)\n'))
         self.assertTrue(self.titled("a.py", 'b = cards.part(\n    "설정 바꾸는 법",\n    x,\n)\n'))

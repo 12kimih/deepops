@@ -14,7 +14,7 @@
 # deepops_image_mounts), set here as the same facts, without sizes.
 #
 # A role includes it with tags [always]: its record (component_record claim) runs in a
-# run of any tags and may read what these decide (2026-12-14: --tags rdma-core on an
+# run of any tags and may read what these decide (--tags rdma-core on an
 # image failed in journald's record, the mounts never read).
 - name: Read the mounts as the kernel has them
   ansible.builtin.mount_facts:

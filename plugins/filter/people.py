@@ -906,7 +906,7 @@ def people_groups(groups, people, attributes=None):
     active person whose own keys say so, but those in `except`. Whoever has left is in none,
     so a person's entry in the roster is all that is written when they join or leave. A
     group that names its lab's people by hand was a second list to keep: a new person
-    missed it, and one who had left stopped the deploy (2026-12-17). ATTRIBUTES, the
+    missed it, and one who had left stopped the deploy. ATTRIBUTES, the
     roster's (attribute_values): a value it does not declare is refused, as a misspelt one
     would empty the group."""
     people, active = people or {}, _active(people)
@@ -994,7 +994,7 @@ def _round_trip(text):
     rt.preserve_quotes = True
     rt.indent(mapping=2, sequence=4, offset=2)
     # Never folds a long line (ruamel's default width is 80): an edit for one person
-    # rewrapped a role's long description elsewhere in the file (2026-12-03).
+    # rewrapped a role's long description elsewhere in the file.
     rt.width = 4096
     rt.explicit_start = text.lstrip().startswith("---")
     return rt, rt.load(text)
@@ -2222,7 +2222,7 @@ def _argument_problem(kind, value):
     `people` mapping, login -> person), or None. Both are mappings, so a filter given the
     other one used to read it as empty and answer for nobody: people_accounting given the
     people mapping returned no users, and an accounting run with prune then removed every
-    association (2026-12-17)."""
+    association."""
     if kind == "roster":
         return (
             None

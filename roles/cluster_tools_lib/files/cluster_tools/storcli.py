@@ -11,12 +11,12 @@ The VD LIST's Cache column ("RWTD") is what a virtual drive does now; its proper
 "Write Cache(initial setting)" is the write policy it is set to, which the controller
 follows only while the cache is protected (a WB drive writes through without a healthy
 CacheVault or BBU). A drive set to write back always (AWB) shows as a WB one there: only
-the Cache column says it (AVAGO 3108, 2026-12-25). cluster_tools.raid_metrics reports both, cluster_tools.raid_policy
+the Cache column says it (AVAGO 3108). cluster_tools.raid_metrics reports both, cluster_tools.raid_policy
 sets the second.
 
 storcli writes its log (storcli.log, rotated, megabytes each) into its working
 directory: each call here runs in a throwaway directory, so none is left in / by a
-service (raid-metrics.service, 2026-12-03). Python 3.9 or newer, standard library only.
+service (raid-metrics.service). Python 3.9 or newer, standard library only.
 """
 
 import json

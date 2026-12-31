@@ -113,7 +113,7 @@ terms:
     not:
       - 공유 저장소
     why: The docs' word for the shared filesystems.
-  # One name per thing, 2026-11-29 sweep (owner: "one term per concept").
+  # One name per thing.
   - use: 갱신
     not:
       - (?:매시간|매일|봇이|자동으로|최신으로|늘) 고(?:치|칩|쳐|친)
@@ -175,7 +175,7 @@ terms:
     why: A drained or down node, in titles and sentences alike (the
       2026-11-27 split with 쓸 수 없는 노드 in sentences is retired); not 장애 노드,
       since a drain is no failure.
-  # Wording a native reader trips on (sweep of every Korean text, 2026-11-27): each
+  # Wording a native reader trips on (sweep of every Korean text): each
   # pattern seen in several places, refused so it cannot come back.
   - use: 실행 중인 잡, 실행됩니다
     not:
@@ -421,7 +421,7 @@ terms:
       - ^(?::\w+:\s+)?스토리지 (?:사용량|리포트)(?:$|\s+[\d{])
     why: The daily storage status message. 스토리지 사용량 is the amount a person or a place
       uses, the message is the status of them all.
-  # The disk report's parts (nouns; 2026-11-29: the same noun in
+  # The disk report's parts (nouns; The same noun in
   # sentences, the clause forms refused).
   - use: 경고 수준 초과 사용자
     not:
@@ -456,8 +456,8 @@ terms:
       - 대기 중인 잡 \(최대\)
       - 사용자별 GPU 잡 \(실행 중\)
     why: The state is in the table's 상태 column, the qualifier before the subject.
-  # A title of a Slack message names a thing, never describes it with a clause ("섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed,
-  # 2026-11-27). Scoped to the code that writes Slack messages: the site's admin guides
+  # A title of a Slack message names a thing, never describes it with a clause ("섹션 헤더/타이틀은 모두 명사형"; 대기 중인 잡 and 실행 중인 잡 are allowed).
+  # Scoped to the code that writes Slack messages: the site's admin guides
   # keep their own headings.
   - use: 명사형 제목 (관형절 대신 명사 - 경고 수준 초과, 여유 공간 부족)
     title_not:

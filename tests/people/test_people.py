@@ -265,7 +265,7 @@ class Derive(unittest.TestCase):
 
     def test_a_larger_space_never_keeps_the_file_count_of_a_smaller_one(self):
         """An inode_hard given with a block_hard goes with that space: a role or a person
-        setting a larger block_hard sets its own inode_hard too (2026-12-09)."""
+        setting a larger block_hard sets its own inode_hard too."""
         from ansible.errors import AnsibleFilterError
 
         p = copy.deepcopy(self.p)
@@ -1110,14 +1110,14 @@ class Edit(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_an_accounting_file_the_site_names_and_does_not_have_is_refused(self):
-        """2026-12-26: read as no accounting at all, any account and QoS was taken."""
+        """Read as no accounting at all, any account and QoS was taken."""
         self.point("{{ inventory_dir }}/slurm/moved.yml")
         done = self.run_people("add", "eve", "--account", "nosuch", "--slack", "U0X")
         self.assertEqual((done.returncode, self.roster.read_text()), (1, self.before), done.stderr)
         self.assertIn("slurm/moved.yml, which is no file", done.stderr)
 
     def test_a_vaulted_setting_beside_the_accounting_file_is_read_over(self):
-        """2026-12-08: the first inline !vault value in group_vars/all.yml stopped every add."""
+        """The first inline !vault value in group_vars/all.yml stopped every add."""
         (self.dir / "group_vars" / "all.yml").write_text(
             "secret: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\n"
         )
@@ -1380,7 +1380,7 @@ class ShadowDay(unittest.TestCase):
 
 
 class Groups(unittest.TestCase):
-    """A lab's group comes from the roster's lab alone (2026-12-17)."""
+    """A lab's group comes from the roster's lab alone."""
 
     PEOPLE = {
         "ann": {"uid": 2001, "lab": "a"},

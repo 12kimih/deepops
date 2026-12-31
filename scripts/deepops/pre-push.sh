@@ -10,7 +10,7 @@ refs="$(cat)"
 # The guards of the tree that pushes, as pre-commit.sh runs the checks of the tree it
 # commits; the hook's own tree (the clone's main worktree, where setup.sh linked it) only
 # where that tree has none. The main worktree moves only when synced, and its guard
-# refused a commit for a word a fixed guard no longer took for a site fact (2026-12-14).
+# refused a commit for a word a fixed guard no longer took for a site fact.
 guards="$(git rev-parse --show-toplevel 2>/dev/null)/scripts/deepops"
 [ -x "${guards}/sensitive_guard.py" ] || guards="$(dirname "$(readlink -f "$0")")"
 status=0

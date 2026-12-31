@@ -2,7 +2,7 @@
 describe: origin's main (what sync.py brings in), or DEEPOPS_REV when the caller names
 it (push.sh, committing the pages a deepops change regenerates). Never the clone's own
 HEAD: the shared clone stays behind main until the owner syncs it, and judging by it
-refused every regenerated page while deepops' check demanded one (2026-11-26).
+refused every regenerated page while deepops' check demanded one.
 
 A throwaway deepops (the real hook and export-tree.sh, stand-in checks: its "facts"
 file is what the site's page must state) and a site config with the hook installed as
@@ -138,7 +138,7 @@ class ConfigHook(unittest.TestCase):
 
     def test_a_revision_of_another_clone_is_fetched_from_there(self):
         """A push from a clone of its own regenerated pages the hook then refused, its commit
-        not being in the clone the site is linked to (2026-12-30)."""
+        not being in the clone the site is linked to."""
         other = self.shared.parent / "other"
         git(self.shared.parent, "clone", "-q", str(self.shared), str(other))
         (other / "facts").write_text("next\n")

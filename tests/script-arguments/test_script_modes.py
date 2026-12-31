@@ -1,5 +1,5 @@
 """A script a page or a skill runs by its path (./scripts/...) is executable: the monitoring
-installer was not, so its guide's own line failed (found in a lab, 2026-12-28)."""
+installer was not, so its guide's own line failed (found in a lab)."""
 
 import os
 import re

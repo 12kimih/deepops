@@ -2,7 +2,7 @@
 
 `roles/host_drift` checks every hour what was changed on a host without a package or a
 deepops role, and writes it as node_exporter metrics. A hand change shows nowhere until
-someone looks, and the next deploy or package run may undo or redo it: on 2026-12-02 a
+someone looks, and the next deploy or package run may undo or redo it: once a
 hand edit had kept `pam_systemd` off on the compute nodes, `pam-auth-update` still
 recorded it on, and break_glass's run of that tool put it back on every node, so SSH
 logins left their jobs' cgroups.

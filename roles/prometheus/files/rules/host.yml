@@ -94,8 +94,8 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # The log server (roles/rsyslog_server) has its tree and its age rule, and not one
       # line in it: every client keeps its logs to itself, and a node in memory loses
-      # them at its next boot. A cluster's clients forwarded nowhere for three days
-      # (2026-12), each service running and every deploy passing. No time at all is the
+      # them at its next boot. A cluster's clients forwarded nowhere for three days,
+      # each service running and every deploy passing. No time at all is the
       # measure of an empty tree (cluster_tools.tmpfiles_age); the first day is the
       # clients' own deploy or boot.
       - alert: LogServerReceivesNothing
@@ -519,7 +519,7 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A unit the host starts at boot that ran and was stopped is inactive, not failed,
       # so the alert above never sees it: a package's script stopped the accounting
-      # database that way for three hours (2026-12-05). roles/host_evidence names such
+      # database that way for three hours. roles/host_evidence names such
       # units (a service, socket, timer or path among default.target's dependencies
       # that ran ten minutes or more since boot); a unit meant to stay off is disabled
       # or masked, and then is not among them.
@@ -639,7 +639,7 @@ groups:
           dashboard: "d/node-exporter-hosts?{{ with $labels.host }}var-nodename={{ . | urlquery }}&{{ end }}"
       # A unit that ended by itself and was started again at once is running when anything
       # looks (the failed-units alert waits 5 minutes, ExporterDown 10): the containers of a
-      # controller were all removed and back 10 s later with nothing said (2026-12). A
+      # controller were all removed and back 10 s later with nothing said. A
       # deploy or a person restarting a unit is no such end. One alert a host, the units
       # in its evidence; one that keeps ending keeps it firing.
       - alert: HostServiceRestarted
@@ -662,7 +662,7 @@ groups:
       # The user managers of this many people failed on one host at once
       # (prometheus_user_managers_failed, deepops_user_managers_failed_threshold): a
       # cause in the system (the PAM stack, logind, the home filesystem), not in each
-      # person's units. One person's failing told of a PAM regression on 2026-12-03.
+      # person's units. One person's failing has told of a PAM regression.
       - alert: HostUserManagersFailed
         expr: |
           count by (instance, host) (node_systemd_unit_state{state="failed", name=~"user@[0-9]+[.]service"} == 1)
@@ -803,7 +803,7 @@ groups:
       # The port counters node_exporter reads (sysfs: symbol_error, port_rcv_errors) are the
       # InfiniBand PMA's 16-bit ones, which stop at 65535 until cleared or the host boots: a
       # failing link filled both within hours and then counted nothing, so its increase read
-      # as a healthy one's (2026-12-23, 87 billion by the 64-bit counters). A counter at its
+      # as a healthy one's (87 billion by the 64-bit counters). A counter at its
       # end is therefore itself the fault.
       - alert: HostInfinibandLinkErrors
         expr: |

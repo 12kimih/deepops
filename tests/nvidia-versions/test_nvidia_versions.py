@@ -179,7 +179,7 @@ class ModulePackages(unittest.TestCase):
         self.assertEqual(nv.nvidia_module_packages(None), [])
 
     def test_the_rpm_names_too(self):
-        # nvidia-open's dnf transaction on Rocky Linux 10 (580.196.11, 2026-12-10).
+        # nvidia-open's dnf transaction on Rocky Linux 10 (580.196.11).
         userspace = ["nvidia-open", "nvidia-driver", "nvidia-driver-cuda", "nvidia-kmod-common",
                      "nvidia-persistenced", "libnvidia-cfg", "nvidia-modprobe", "dkms", "kernel-headers"]  # fmt: skip
         modules = [

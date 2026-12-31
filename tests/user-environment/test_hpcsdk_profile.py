@@ -1,6 +1,6 @@
 """The HPC SDK's profile script (roles/nvidia_hpc_sdk) adds its manual pages to the ones a
 shell has. Where MANPATH was unset (no Lmod, whose start-up sets it) it set it to its own
-directory alone, and `man ls` found nothing on that host (2026-12-26): manpath(1) adds the
+directory alone, and `man ls` found nothing on that host: manpath(1) adds the
 system's pages only where MANPATH starts or ends with a colon, or holds an empty entry."""
 
 import subprocess

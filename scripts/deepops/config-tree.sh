@@ -13,7 +13,7 @@
 # "pushed" commits them as the push sends them, through the config's hooks, which judge them
 # by deepops' HEAD; "judged" is for a tree that no commit holds yet. A commit's hook judged
 # them by the checkout's own config, which lags its origin until sync.py moves it, and
-# refused each landing after a push had changed them (2026-12-26).
+# refused each landing after a push had changed them.
 # shellcheck shell=bash disable=SC2154,SC2034  # the caller's variables, and its results
 python="${DEEPOPS_PYTHON:-.venv/bin/python}"
 [[ -x "${python}" ]] || python=python3
@@ -81,7 +81,7 @@ regenerate_pages() {
         return 0
     fi
     # Said here: this runs where set -e does not (make_config_tree || ...), and a refused
-    # commit left the config's own HEAD to be pushed for the pages (2026-12-30).
+    # commit left the config's own HEAD to be pushed for the pages.
     if ! DEEPOPS_REV="$(git rev-parse HEAD)" DEEPOPS_FROM="$(git rev-parse --show-toplevel)" \
         git -C "${config_tree}" commit -q \
         -m "docs: regenerate the pages from deepops $(git rev-parse --short=12 HEAD)"; then

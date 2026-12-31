@@ -318,7 +318,7 @@ class NoSiteTests(unittest.TestCase):
 
 class CloneTests(unittest.TestCase):
     def test_a_worktree_never_writes_the_clones_config(self):
-        """2026-12-26: a worktree's config is a link to the clone's, and its unfinished code
+        """A worktree's config is a link to the clone's, and its unfinished code
         rewrote the pages of the config the deploys read."""
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "DEEPOPS_CONFIG_DIR"))}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env, clear=True):

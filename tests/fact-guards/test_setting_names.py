@@ -103,7 +103,7 @@ class Check(unittest.TestCase):
         )
 
     def test_a_brace_in_a_yaml_comment_opens_nothing(self):
-        """2026-12-10: a comment's "{{" (roles/slurm/defaults) opened an expression that
+        """A comment's "{{" (roles/slurm/defaults) opened an expression that
         ran into the strings below it and was refused as a template in a string."""
         found = self.scan({
             "roles/demo/defaults/main.yml": """

@@ -303,7 +303,7 @@
 
 # A drop-in another component installed is that component's (its record lists it, as
 # file:/etc/sudoers.d/<name>; roles/component_record): pruning it broke the cluster
-# bot's sudo rule, which fail2ban.yml writes and this role ran after (2026-11-23).
+# bot's sudo rule, which fail2ban.yml writes and this role ran after.
 - name: Read the component records
   ansible.builtin.slurp:
     src: "{{ deepops_component_record }}"

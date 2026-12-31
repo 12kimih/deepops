@@ -32,7 +32,7 @@ COLLECTIONS = os.path.join(
 )
 
 # How long one such run may take: a bound against a hang, not a performance test, so
-# sized for a shared, loaded host (a 180 s bound failed at load 50, 2026-11).
+# sized for a shared, loaded host (a 180 s bound failed at load 50).
 TIMEOUT = 1800
 
 _DIR = []
@@ -69,7 +69,7 @@ def env(base=None, **extra):
     play on localhost wrote its checkout's interpreter there (discovered_interpreter_python
     under /tmp), and once that checkout was gone every later localhost play, tests in
     other checkouts and real runs delegating to localhost, failed: "The module
-    interpreter ... was not found" (2026-11-23).
+    interpreter ... was not found".
 
     Under scripts/check.sh (DEEPOPS_RUN_LOCKS and DEEPOPS_SHARED_LOCKS in its scratch),
     each environment gets lock directories of its own inside those: plays of tests side

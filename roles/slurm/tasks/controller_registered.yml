@@ -4,7 +4,7 @@
 # starts a new slurmctld before the old one ends (scontrol(1)), both from one address:
 # slurmdbd takes the new one's registration, and the old one's leaving can then clear
 # the address (slurmdbd proc_req.c, "A new registration for cluster ... closing other
-# connection"; 2026-12-17, one cluster of five). It is waited for; a slurmctld slurmdbd
+# connection"). It is waited for; a slurmctld slurmdbd
 # answers for with no address is restarted once (systemd ends the old one first), which
 # registers it, and the run fails if that does not either. Where sacctmgr gets no answer
 # the run fails and nothing is restarted: a slurmdbd that does not answer is no lost

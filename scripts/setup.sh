@@ -43,8 +43,8 @@ as_sudo() {
 
 # Every package transaction of deepops carries its mark (roles/deepops_paths
 # deepops_package_mark), so apt's and dnf's history tell it from a person's
-# (roles/host_drift: the checks' lua5.4 read as a hand install on the head node,
-# 2026-12-09): apt-get as an option, dnf as the transaction's comment.
+# (roles/host_drift: the checks' lua5.4 read as a hand install on the head node):
+# apt-get as an option, dnf as the transaction's comment.
 PACKAGE_MARK="$(sed -n 's/^deepops_package_mark: "\(.*\)"$/\1/p' roles/deepops_paths/defaults/main.yml)"
 : "${PACKAGE_MARK:?roles/deepops_paths/defaults/main.yml names no deepops_package_mark}"
 APT_RUN=(apt-get -o "${PACKAGE_MARK}=setup.sh")

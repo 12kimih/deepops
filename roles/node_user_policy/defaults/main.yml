@@ -13,7 +13,7 @@
 #            pam_systemd, starts the services a user enabled for themselves
 #            (~/.config/systemd/user) and keeps them while any session lasts; a
 #            compute node's SSH login started one outside its job while pam_systemd
-#            was back on (2026-12-03, a user's own daemon among them).
+#            was back on (a user's own daemon among them).
 #
 # People not in node_user_policy_linger_users have their linger disabled (a service
 # account's stays, as its user manager does below), and only root may enable it

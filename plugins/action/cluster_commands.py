@@ -16,7 +16,7 @@ An action, as only the controller has the templates; its module of the same name
 (roles/cluster_tools_lib/library) then writes what differs and claims every command in the
 component record in one call. As five tasks for each command (its check, its directory, the
 file, the record's include and the record) one command took ten seconds over 31 hosts, and a
-deploy installs some sixty (2026-12-27).
+deploy installs some sixty.
 """
 
 from __future__ import annotations

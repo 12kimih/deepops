@@ -8,7 +8,7 @@ names:
 - `use`: its one word, the same in titles and sentences, and `not`: the variants
   refused anywhere (regular expressions over a line, always phrases, so a common verb
   in its own sense passes). An entry has no second form: two names for one thing
-  (`중단 노드` in headings beside `쓸 수 없는 노드` in sentences, 2026-11-27) read as a
+  (`중단 노드` in headings beside `쓸 수 없는 노드` in sentences) read as a
   broken promise of one word, so the other name goes under `not`,
   and the loader refuses a `title` field;
 - `title_not`: phrases refused in titles only (`하는 일` is `역할` in a table header);

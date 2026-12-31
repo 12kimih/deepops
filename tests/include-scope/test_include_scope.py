@@ -58,7 +58,7 @@ def mismatches(ansible, role, tasks_from, public, counter):
                 continue
             # The included role's own first task: a dependency comes first, and one of only
             # defaults holds just Ansible's implicit end-of-role task, where nothing of the
-            # include's is used (component_record's os_updates_defaults, 2026-11-27).
+            # include's is used (component_record's os_updates_defaults).
             below = children(task)
             own = [c for c in below if c._role is not None and c._role.get_name() == task._role_name]
             inside = next(iter(own or below), None)
@@ -76,7 +76,7 @@ def mismatches(ansible, role, tasks_from, public, counter):
 
 # The roles are dealt into SHARDS runs, each a test method scripts/check.sh runs as a step
 # of its own: all of them in one took almost five minutes, and in four the longest was still
-# the check's third longest step, two and a half (2026-12-26).
+# the check's third longest step, two and a half.
 SHARDS = 16
 
 
@@ -159,7 +159,7 @@ class Shadowed(unittest.TestCase):
     def test_no_result_is_registered_under_a_name_given_with_the_include(self):
         """An include's vars win over what a task inside registers, so the result is never
         seen: a component's packages were removed and then the run failed on the list it had
-        been given (host_baseline, 2026-12-27)."""
+        been given (host_baseline)."""
         registered, shadowed, given = {}, [], 0
         for path in ansible_files():
             parts = path.relative_to(ROOT).parts

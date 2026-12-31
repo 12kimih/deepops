@@ -50,7 +50,7 @@ from .files import write_atomic
 # what none claims goes to them by what they use, and only where cgroup2 is mounted with
 # memory_recursiveprot (kernel cgroup-v2.rst): on a host that also runs Slurm's jobs, theirs
 # is a scope of system.slice too, so the jobs had nearly all of it, sshd and slurmd next to
-# none (2026-12-26). A service claims up to the whole of it, all of them together no more.
+# none. A service claims up to the whole of it, all of them together no more.
 SERVICES = "/run/systemd/system/service.d/50-system-reserve.conf"
 # systemd's size suffixes, powers of 1024 (systemd.resource-control(5), MemoryMin=).
 TIMEOUT = 60

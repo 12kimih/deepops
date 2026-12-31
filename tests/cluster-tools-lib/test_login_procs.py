@@ -156,7 +156,7 @@ class Sample(unittest.TestCase):
                                                                               "slice": 0})], [False])  # fmt: skip
 
     def test_only_a_process_with_a_file_on_the_mount_is_named_for_its_load(self):
-        """2026-12-06: a process's bytes are every disk's, so a build on the local disk
+        """A process's bytes are every disk's, so a build on the local disk
         was named for the shared disk's load. Whatever the bytes, a process that holds no
         file on the mount is never chosen; the whole is what the slice moved on that
         disk, a process weighs at most that, and where the slice moved nothing there

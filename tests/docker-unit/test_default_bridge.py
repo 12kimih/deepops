@@ -1,6 +1,6 @@
 """docker0 lies in the site's address pools (roles/docker tasks/default_bridge.yml): dockerd
 keeps the subnet it took at its first start, which the package makes before daemon.json is
-written, so a new node kept 172.17.0.0/16 (2026-12-28)."""
+written, so a new node kept 172.17.0.0/16."""
 
 import json
 import sys

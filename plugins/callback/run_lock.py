@@ -1,7 +1,7 @@
 """run_lock: one run that changes hosts at a time per cluster.
 
 Two runs at once interfere: a rolling upgrade rebooted a node while a Slurm deploy was
-configuring it, and the deploy lost the node midway (2026-11-23). A run of
+configuring it, and the deploy lost the node midway. A run of
 ansible-playbook that is not --check holds exclusive, for its whole life, the lock of
 its inventory and, when the inventory declares the cluster's system ID
 (cluster_info.name), the lock of that cluster in the directory every administrator of

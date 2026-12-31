@@ -14,12 +14,12 @@
 # push is checked once, on what it is pushed onto, with the machine to itself. Checking
 # at the same time and pushing in turn made each push stale the checks of all the
 # others: with two the later one always checked twice, and with ten each check starved
-# the others and none ended (2026-12-06, a night of pushes that took hours each). A
+# the others and none ended (a night of pushes that took hours each). A
 # waiting push says behind whom; its place goes with the process however it ends.
 # The pushes waiting behind the first ride with it (a train, DEEPOPS_PUSH_TRAIN of them at
 # most, 0 for none): their commits are put on top of its own in a throwaway worktree,
 # checked once together and pushed together, so ten waiting pushes cost one check, not
-# ten in a row (2026-12-06: a dozen checkouts, forty minutes a check, hours of queue).
+# ten in a row (a dozen checkouts, forty minutes a check, hours of queue).
 # A rider then finds its commits on origin and ends. A train whose check fails pushes
 # nothing; the push at the head then carries half as many, and so on, so one bad push
 # among eight costs a few checks, not nine, and when a train of one rider fails that
@@ -42,7 +42,7 @@ remote=origin
 # several topic branches rebases as it is, and onto an unchanged base each commit is
 # kept as it is. A plain rebase flattened its 26 merges into one line of commits,
 # replayed them one by one, and stopped on conflicts the merges had already resolved,
-# though origin's main was an ancestor of the branch (2026-12-12).
+# though origin's main was an ancestor of the branch.
 branch=main
 said_by=push.sh pages=pushed  # scripts/deepops/config-tree.sh
 # Its check takes the check slot kept for pushes (scratch.sh check_slot_take): a push
@@ -72,7 +72,7 @@ queue="$(git rev-parse --git-common-dir)/deepops-push.queue"
 # config's own commit hook reads committed trees. A config that is no git checkout is
 # read as it is. A worktree has no config/ of its own: it checks with the clone's, and
 # with none at all the push is refused unless DEEPOPS_CONFIG_DIR=none says so (a check
-# without the site's pages passed a change that left them stale, 2026-11-26).
+# without the site's pages passed a change that left them stale).
 #
 # The site's pages carry blocks generated from deepops (scripts/docs/generate.py): a
 # deepops change can make them stale. Their regenerated text is committed in the
@@ -121,7 +121,7 @@ drop_train_tree() {
 }
 # The check reads a throwaway worktree of the commit it judges, never the checkout: an
 # edit made in the checkout while its check ran was read by it, so a commit was judged by
-# files it did not hold (2026-12-14: half-written changes failed a push's unit tests, and
+# files it did not hold (half-written changes failed a push's unit tests, and
 # a fix on disk could as well have passed a commit without it).
 check_tree=""
 check_scratch=""
@@ -142,8 +142,8 @@ check_commit() {
     check_tree="${check_scratch}/tree"
     # As a commit hook's copy (export-tree.sh): what no commit holds linked from here, the
     # submodules too. A worktree made ready anew (worktree.py add) cloned Kubespray from its
-    # origin each time, twenty seconds of every push and minutes where the network was slow
-    # (2026-12-26). Its config/ is the config it is checked with: linked to the clone's, a
+    # origin each time, twenty seconds of every push and minutes where the network was slow.
+    # Its config/ is the config it is checked with: linked to the clone's, a
     # step that reads config/ judged another one, and no pass of the hook's was found.
     local linked=""
     [[ ! -d "${config_tree_dir:-}" ]] || linked="${config_tree_dir}"
@@ -171,7 +171,7 @@ config_origin() {  # the config's origin main now ("" for a config that is no ch
 # The push guards (scripts/deepops/pre-push.sh, the pre-push hook: no silent reversal,
 # the message standard, no site data) on what a push of commit $1 sends now, before any
 # check: they read only the commits, and a refusal at the push itself came after a full
-# check of 13 minutes, twice in one day (2026-12-15).
+# check of 13 minutes, twice in one day.
 push_guards() {
     printf 'HEAD %s refs/heads/%s %s\n' "$1" "${branch}" "$(git rev-parse "${remote}/${branch}")" |
         scripts/deepops/pre-push.sh
@@ -206,7 +206,7 @@ check_on_origin() {
     fi
     # The site's config is not this repository's: a commit landed there does not undo a
     # full pass of this very tree. Only the steps that judge the config run on it (two
-    # passes of half an hour were thrown away for config pushes, 2026-12-07).
+    # passes of half an hour were thrown away for config pushes).
     tree="$(git rev-parse 'HEAD^{tree}')"
     if [[ "${tree}" == "${passed_tree}" ]] || compgen -G "$(check_pass_file "${tree}")-*" >/dev/null; then
         echo "push.sh: this tree passed the full check with another commit of the site config; running only the steps that judge the config (check.sh --config)" >&2
@@ -352,7 +352,7 @@ fi
 # land.py to have it checked elsewhere.
 if [[ -n "${check_only}" || ( -z "${urgent}" && "${gate}" != 0 ) ]]; then
     # Rebased first: a conflict with main is found now, not at the head of the queue
-    # after a whole check (2026-12-07), and the tree checked is the one to be pushed.
+    # after a whole check, and the tree checked is the one to be pushed.
     fetch .
     if git merge-base --is-ancestor HEAD "${remote}/${branch}"; then
         echo "push.sh: nothing to push; ${remote}/${branch} already holds HEAD"
@@ -379,7 +379,7 @@ if [[ -n "${check_only}" || ( -z "${urgent}" && "${gate}" != 0 ) ]]; then
         # With the config the queue's check reads (its origin's main and the checkout's
         # own commits), never the checkout as it stands: that lags its origin until
         # sync.py moves it, and a config change landed with its deepops half failed here
-        # on lines it had already deleted (2026-12-15).
+        # on lines it had already deleted.
         make_config_tree || exit 2
         # A hook's slot, never the one kept for the push at the queue's head.
         if ! check_commit HEAD env DEEPOPS_CHECK_PRIORITY="" DEEPOPS_CONFIG_DIR="${config_tree_dir}" CHECK_FAIL_FAST=1 scripts/check.sh; then

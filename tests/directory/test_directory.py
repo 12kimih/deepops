@@ -126,7 +126,7 @@ class Tree(unittest.TestCase):
 
     def test_names_a_directory_takes_for_one_stop_the_build(self):
         # /etc/group held a lab's group and a person's own, alike but for their case: the
-        # directory kept one entry, and the person's own GID had no name (2026-12-16).
+        # directory kept one entry, and the person's own GID had no name.
         with self.assertRaisesRegex(Exception, "cn=ALICE,.* and cn=alice,.*upper from lower case"):
             build(groups=[{"name": "ALICE", "gid": 4000, "members": []}])
 
@@ -224,7 +224,7 @@ class Changes(unittest.TestCase):
 
     def test_classes_a_server_adds_are_no_change(self):
         # 389 DS writes the superior classes into each entry: every deploy rewrote all 708
-        # of them and emptied every host's cache of accounts (2026-12-16).
+        # of them and emptied every host's cache of accounts.
         person = {"objectClass": ["inetOrgPerson", "posixAccount", "shadowAccount"]}
         have = ["inetOrgPerson", "posixAccount", "shadowAccount", "organizationalPerson", "top", "person"]
         self.assertEqual(tree.changes({"objectclass": have}, person), [])

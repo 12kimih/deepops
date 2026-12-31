@@ -1,5 +1,5 @@
 """roles/docker's docker-name-files: a host-network container keeps the copy of the
-host's /etc/hosts and /etc/resolv.conf Docker made when it started (2026-12-02: every
+host's /etc/hosts and /etc/resolv.conf Docker made when it started (every
 running container lost DNS when the resolver's address changed; a node added to
 /etc/hosts stays unknown to Prometheus). The command restarts, through its unit, each
 container deepops started whose copy is not the host's; the watch runs it when a file
@@ -111,7 +111,7 @@ class Refresh(unittest.TestCase):
 
     def test_a_comment_of_either_kind_is_no_change(self):
         """cloud-init heads resolv.conf with ; on Rocky Linux 9, which Docker drops: every
-        container restarted in every deploy (2026-12-26)."""
+        container restarted in every deploy."""
         self.resolv.write_text(
             "; Created by cloud-init automatically, do not edit.\n;\nnameserver 192.0.2.1\n"
         )

@@ -11,16 +11,16 @@ installed it as a change, and with --diff shows it as the diff.
 
 A unit enabled already is enabled again, so the links its [Install] gained since are
 made: ansible's systemd_service skips an enabled unit, so a container unit that gained
-WantedBy=docker.service stayed down after Docker restarted (2026-11-22). systemctl
+WantedBy=docker.service stayed down after Docker restarted. systemctl
 enable creates only the links that are missing and says so ("Created symlink"), which is
 what reports the change; a name it refuses (an alias) is left as systemd_service set it.
 systemctl enable reloads systemd each time, a link made or not, so it is told not to
 (--no-reload) and systemd is reloaded for a new link alone: with the file server of a
 mounted share gone a reload takes 90 s, its generators' time limit, in which PID 1 answers
-nobody and a login waits (measured on systemd 255, 2026-12-26). For a service that also has an
+nobody and a login waits (measured on systemd 255). For a service that also has an
 init script systemctl has update-rc.d enable that one, which reloads systemd twice whatever it
 is told; systemd_service had that done when it enabled the service, so it is left out
-(SYSTEMCTL_SKIP_SYSV): it was every reload of an unchanged run but one (2026-12-27).
+(SYSTEMCTL_SKIP_SYSV): it was every reload of an unchanged run but one.
 
 A unit one of its conditions keeps from starting (Condition*=, ExecCondition=: a GPU's unit
 on a node without one) is off before the start and after it: that is no change, where
@@ -28,7 +28,7 @@ systemd_service reported one on every run.
 
 A unit with nothing to disable (no [Install]: "static", as is-enabled says, with exit 0)
 is not disabled: systemd_service took it for enabled, and disabled it as a change on every
-run (2026-12-24), a state asked beside it or not (a mount unit another unit starts,
+run, a state asked beside it or not (a mount unit another unit starts,
 2026-12-27). So the disabling is a step of its own, after the rest, and one that
 the unit's own account (UnitFileState) says is needed.
 
@@ -45,7 +45,7 @@ every run.
 A task that enables a unit or reloads systemd then has systemd check the boot's
 ordering (systemd-analyze verify default.target) and fails on a cycle, naming it. At
 boot systemd breaks a cycle by deleting a start job: on two GPU nodes slurmd never
-started (2026-11-26), from a power-cap unit still installed in its old form (After=
+started, from a power-cap unit still installed in its old form (After=
 multi-user.target) and the power policy that orders itself after it and before slurmd.
 A cycle may run through any unit on the host (a package's, one an older deploy left),
 which no template test sees; this is where every role's units meet them.
@@ -54,21 +54,21 @@ A task that started or restarted a long-running service then watches it for SETT
 seconds (the task's settle, default below; 0 leaves it) and fails when it failed, went
 into a restart loop or ended by itself, with its last journal lines: systemd reports a simple service
 started as soon as its process is, so a program that dies a second later passed as
-started (the cluster bot restarted 40 times after a deploy that said ok, 2026-11-26). A
+started (the cluster bot restarted 40 times after a deploy that said ok). A
 oneshot's start already waits for it to finish, so it is not watched: its failure fails
 the start itself.
 
 A start of a unit already starting waits for that start to end, as systemctl start
 does: systemd_service takes "activating" for running and starts nothing, so a oneshot
 its timer had begun passed as run before it ended, and the deploy read a textfile it
-had not written yet (host-drift.service, 2026-12-13).
+had not written yet (host-drift.service).
 
 A repeating timer left with no next run has its unit run once now, which gives it one: a
 timer counts OnUnitInactiveSec= and OnUnitActiveSec= from a run of its unit in this boot,
 and an OnBootSec= already past counts only for a timer that never triggered (systemd keeps
 the time of the last trigger over a reload, a restart and, with Persistent=, a boot). So a
 weekly timer a deploy gave such times stood still, active, with nothing failed, whether it
-was restarted or not (the GPU diagnostics, 2026-12-26). state=started asks for a timer
+was restarted or not (the GPU diagnostics). state=started asks for a timer
 that runs its unit, so no role need remember it; a preview reports it.
 
 state=current is a started unit that runs with what its host holds: restarted where one of
@@ -76,7 +76,7 @@ its own files changed since it started, one of the task's `reads` (a path or a l
 directory standing for its files) did, or a package replaced the program it runs
 (plugins/module_utils/deepops_unit_age.py), and left alone otherwise. It is how a role
 restarts a unit it writes: "restarted if this run changed the file, else started" restarts
-nothing after a run that stopped in between (2026-12-26). A oneshot that has run since the
+nothing after a run that stopped in between. A oneshot that has run since the
 boot runs again only for such a change, where it is enabled or another unit names it: one
 nothing refers to is forgotten as it ends, and runs again each time. With `start: false` a unit that is off stays off,
 one that is not installed too: a role that takes its files away from a unit of the

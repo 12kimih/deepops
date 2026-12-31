@@ -2,7 +2,7 @@
 by a pin of that version, dnf by seeing no other in the repository (includepkgs). The
 maintenance's and a rolling update's `dnf upgrade` leave out nothing, and Docker's pin was
 Ubuntu's alone: on Rocky Linux each took the newest Engine, past docker_engine_version,
-while a node image built the same day kept it (2026-12-26)."""
+while a node image built the same day kept it."""
 
 import re
 import sys

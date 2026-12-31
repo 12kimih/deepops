@@ -1,6 +1,6 @@
 """`set -x` writes every line a script runs to its output. Three parts of the epilog did, one
 of them over every process of the node: nearly all of what the hosts sent to the log server
-was that trace, and the server's disk filled with it (2026-12). A script says what it did in
+was that trace, and the server's disk filled with it. A script says what it did in
 words (part_log, echo); a trace is for the hand that looks for a fault, never deployed."""
 
 import re

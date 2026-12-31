@@ -1,6 +1,6 @@
 """roles/miniforge, tasks/earlier.yml: a release people have used stays a while after a newer
 one replaced it. A deploy deleted it at once, under running jobs and the shells `conda
-init` had written its path into (seen in a preview, 2026-12-24)."""
+init` had written its path into (seen in a preview)."""
 
 import json
 import os

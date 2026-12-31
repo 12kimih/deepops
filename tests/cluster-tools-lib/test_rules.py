@@ -1,5 +1,5 @@
 """cluster_tools.rules: every enforcer has its rule, and each rule's overview agrees with
-its enforcer on the same figures (the owner's self-service rules, 2026-11-27)."""
+its enforcer on the same figures (the owner's self-service rules)."""
 
 import json
 import os
@@ -243,7 +243,7 @@ class Agreement(unittest.TestCase):
     def test_scratch_is_the_purge_runs_own_figures(self):
         """What the purge run published for each person (scratch_space.metrics, from the
         plan it writes their list from): every caller reads it, the bot too (the list
-        is in the person's own directory: Permission denied, 2026-11-27)."""
+        is in the person's own directory: Permission denied)."""
         cfg = rules_file({"scratch": {"root": "/s", "stale_days": 60, "grace_days": 3, "above_fill": 0.8}})
         due = {"/s/kim/a": {"user": "kim", "due": NOW + 9 * 86400, "dated": NOW, "bytes": 100},
                "/s/kim/b": {"user": "kim", "due": NOW + 2 * 86400, "dated": NOW, "bytes": 50},
@@ -443,7 +443,7 @@ class Agreement(unittest.TestCase):
             self.assertEqual(rules.io("kim", cfg, judging(cfg)).state, "ok", "under io_minutes")
 
     def test_the_io_row_says_which_cancel_is_on_report_only(self):
-        """2026-12-06: a cancel the site only records for now is said as that wherever
+        """A cancel the site only records for now is said as that wherever
         the rule's levels are, so nobody reads a cancel that is not in force."""
         both = rules.io_limit(0.25, 1, 3, 0.1)
         self.assertNotIn("기록만", both)

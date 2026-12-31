@@ -45,7 +45,7 @@ ai_agent_rules_state: present
 ai_agent_rules_sha256: ""
 # The hosts that compare the pin with what the URL publishes now, daily and one at a time
 # (roles/pin_watch: the alert PinnedDownloadMoved says when the published rules moved past
-# the pin, which nothing said before, 2026-12-09). []: none.
+# the pin, which nothing said before). []: none.
 ai_agent_rules_watch_hosts: "{{ groups | failover_hosts('slurm-master', 'all') }}"
 ai_agent_rules_claude_file: /etc/claude-code/CLAUDE.md
 # This role owns each of the three files below whole: the site's own settings for those

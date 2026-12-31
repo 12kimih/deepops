@@ -1,5 +1,5 @@
 """deepops is public and site-agnostic: a line says what the code does and why, never
-which site decided it or when. A note like "(owner 2026-12-14)" is a site's history in
+which site decided it or when. A note like "(owner)" is a site's history in
 every clone; 2026-12-15 found 561 such lines, and each day's work added more, because
 nothing refused one. The site keeps its decisions in its own config repository.
 """

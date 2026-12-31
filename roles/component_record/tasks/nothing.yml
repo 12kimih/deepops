@@ -1,8 +1,8 @@
 ---
 # component_record_name is wanted here, but this host has nothing to install for it (no
 # GPUs for the container toolkit): recorded as present with no items, so the play's end
-# records its digest too and ComponentNeverDeployed does not name the host for ever
-# (2026-12-08). One already recorded stays as it is: a GPU that fell off the bus never
+# records its digest too and ComponentNeverDeployed does not name the host for ever.
+# One already recorded stays as it is: a GPU that fell off the bus never
 # removes what its host runs on.
 - name: Read the component record
   ansible.builtin.include_tasks: read.yml

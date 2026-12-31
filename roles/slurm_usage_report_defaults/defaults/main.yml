@@ -74,7 +74,7 @@ slurm_usage_report_fs_share: 0.5
 # A measure counts toward a share only while the cluster's load on it is at least this
 # (a share of next to nothing holds nobody): bytes a second, metadata operations a second.
 slurm_usage_report_fs_min_bytes_per_second: 100663296  # 96 MiB
-# The 1000 is from the numbers without stats (counted since 2026-12-28); to be set anew
+# The 1000 is from the numbers without stats (counted since); to be set anew
 # after a week of real ones.
 slurm_usage_report_fs_min_meta_per_second: 1000
 slurm_usage_report_fs_slow_nodes: 1

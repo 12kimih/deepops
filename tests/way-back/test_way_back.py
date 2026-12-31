@@ -198,8 +198,8 @@ def conditional_resets(tasks, conditional=False):
 
 class Conditions(unittest.TestCase):
     """reset_connection takes no condition, and a block's reaches the tasks of a role
-    included inside it: Ansible warned on every such run (cluster_sudoers' prune,
-    2026-12). A condition goes on the include of the file instead."""
+    included inside it: Ansible warned on every such run (cluster_sudoers' prune).
+    A condition goes on the include of the file instead."""
 
     def test_no_conditional_block_holds_a_reset(self):
         files = [str(path.relative_to(ROOT)) for path in repo_scan.ansible_files()]
@@ -272,7 +272,7 @@ class NftTableHeld(unittest.TestCase):
 
     def test_a_table_the_ruleset_only_clears_is_not_waited_for(self):
         """An arp table made only to be deleted (ARP binding off) is none of the ruleset's:
-        waiting for it reloaded the table at every run (2026-12-13)."""
+        waiting for it reloaded the table at every run."""
         self.assertEqual(self.held("inet", arp=False), "digest  /etc/t.nft\n")
 
 

@@ -1481,7 +1481,7 @@ local GPU_JOBS_USE_DEFAULTS = true]], default, types))
                       logged("^Partition 'batch' holds different GPU types %(a100, a40%): name the type with %-%-gres=gpu:<type>:2%.$"), true)
             end
             -- The GPU diagnostics as srun sends them over both models (gpu_diag_idle
-            -- diag_args): root, exclusive, every GPU with its type (2026-12-26: refused).
+            -- diag_args): root, exclusive, every GPU with its type (refused).
             local function diagnosis(gres)
                 return {gres = gres, partition = partition, min_nodes = 1, num_tasks = 1, shared = 0,
                         reservation = "gpu-diag-n1", name = "gpu-diag"}

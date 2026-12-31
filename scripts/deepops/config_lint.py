@@ -44,7 +44,7 @@ layers     no config sets deepops' own layer of a setting the site has one of (X
            name dropped without a word. The site sets X, which goes over it.
 switches   a component's switch that another host goes by (component_hosts: which hosts
            have it) is the same on every host of that kind of cluster, so each gets the
-           same answer (2026-12-16: the quota switch stood on one host alone, and
+           same answer (the quota switch stood on one host alone, and
            `usage` on the login nodes said no limit applied).
 homes      where a directory serves the accounts, some host makes the people's homes
            (people_manage_accounts): without one, a new person has no home.
@@ -76,7 +76,7 @@ reach      every role default a config's value reads (through other config value
            is loaded wherever the setting is read: each role reading the setting has the
            role defining it among its dependencies, all the way down, or deploy_defaults
            (every deploy play's first role) has it. Else the deploy stops
-           there on an undefined variable (2026-12-14: login_private_dirs_admins read
+           there on an undefined variable (login_private_dirs_admins read
            people_admins, which no role of that play defined).
 duplicates no variable file sets a key twice in one mapping: Ansible keeps the last and
            only warns, so the first value is lost without a failure.
@@ -545,7 +545,7 @@ def comment_lines(rel, text):
 def code_comments():
     """(shown, {line: text}) for each tracked code file: its comments and docstrings,
     where paths are named as in a page (plugins/filter/slurm_conf.py named a script that
-    never existed, 2026-11-27)."""
+    never existed)."""
     for path in tracked():
         rel = str(path.relative_to(ROOT))
         if not CODE.search(rel) or rel.endswith(".md") or path.is_symlink() or not path.is_file():

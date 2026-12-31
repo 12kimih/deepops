@@ -7,7 +7,7 @@
                                    on standard input (the commit hook, check.sh --fast)
 
 One run over the whole tree starts a syntax check for every role and every playbook, one
-after another on a few CPUs, and was the longest step by far (480 to 590 s, 2026-12-17).
+after another on a few CPUs, and was the longest step by far (480 to 590 s).
 In parts, every role and every playbook is a step of its own on a CPU of its own, and the
 step cache (scripts/deepops/check_cache.py) runs again only the parts whose inputs
 changed. The hook and the full check name a part alike, so a push does not lint again

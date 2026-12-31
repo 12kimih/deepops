@@ -1,7 +1,7 @@
 """Kubespray's plays run with deepops' ansible.cfg, whose search paths have deepops' roles before
 Kubespray's (roles_path): a role of one name is deepops' to them. One named download was, from
 2026-11-19: playbooks/k8s-cluster.yml stopped on every host once containerd was in, asked for a
-checksum by the wrong role, and nothing said so (2026-12-28)."""
+checksum by the wrong role, and nothing said so."""
 
 import sys
 import unittest

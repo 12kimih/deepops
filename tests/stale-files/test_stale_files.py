@@ -470,7 +470,7 @@ class Evidence(unittest.TestCase):
         self.put("source-builds/lmod.json.tmp", '{"files": ["/elsewhere"]}')
         owned = mod.staged_paths(str(manifests))
         self.assertEqual(owned, {"/usr/local/share/zsh/site-functions/ml", "/opt/lmod"})
-        # 2026-12-30: the record beside a program built from source read as a change by hand.
+        # The record beside a program built from source read as a change by hand.
         program = self.put("sbin/built")
         record = self.put("sbin/built.built-from")
         self.put("sbin/other.built-from")

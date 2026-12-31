@@ -1,4 +1,4 @@
-"""cluster_tools.disk_metrics against smartctl's own answers (7.4, 2026-12-30), cut to what it
+"""cluster_tools.disk_metrics against smartctl's own answers (7.4), cut to what it
 reads: an NVMe disk past its rated life, a SATA SSD, a hard disk, a RAID volume and a drive
 behind the controller."""
 
@@ -113,8 +113,8 @@ class DiskMetrics(unittest.TestCase):
         self.assertNotIn(prom.key("disk_health_read", device="sda"), got, "a volume is no unread disk")
 
     def test_a_volume_smartctl_does_not_open_is_no_unread_disk(self):
-        """A PERC's volume, by smartctl 7.2: three healthy hosts had DiskNotAnswering for a day
-        (2026-12-30). Any other refusal still is one."""
+        """A PERC's volume, by smartctl 7.2: three healthy hosts had DiskNotAnswering for a day.
+        Any other refusal still is one."""
         unread = prom.key("disk_health_read", device="sda")
         for raid in (False, True):
             got = dm.collect(now=5, run=smartctl({"/dev/sda": REFUSED, "/dev/bus/0": SATA}), raid=raid)

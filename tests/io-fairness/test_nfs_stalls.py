@@ -1,5 +1,5 @@
 """scripts/deepops/nfs_stalls.py: an NFS export's stalls counted under each condition and
-the I/O rule replayed, from series as Prometheus gives them. 2026-12-06: the analysis
+the I/O rule replayed, from series as Prometheus gives them. The analysis
 that found a login's write cap behind every stall of a home server was done by hand,
 once; it is one command, so the next change can be judged the same way."""
 

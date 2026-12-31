@@ -185,7 +185,7 @@
       when: _local_tmp_moving | length > 0 and not ansible_check_mode
 
 # After the filesystem is mounted: before it, the unit's own condition skips it, and the limit held
-# only from the next run or boot (2026-12-28).
+# only from the next run or boot.
 - name: Set the limit at every boot, and now when it changed
   systemd_unit:
     name: "{{ _local_tmp_limits_unit }}"

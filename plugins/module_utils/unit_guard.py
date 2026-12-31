@@ -35,8 +35,8 @@ expected back, and every one runs anew. Of those, systemd's own one-shots that r
 /usr was updated since the last boot, or at a machine's first (ldconfig, systemd-sysusers), ran
 at one boot and rightly not at the next: such a unit is NOT_DUE where systemd says that the
 condition for it failed (not_due), and no fault. A healthy node was drained for seven of them
-minutes after its rolling update (2026-12-28). A package's maintainer script, run long after its
-release, stopped the accounting database and nothing started it again (2026-12-05).
+minutes after its rolling update. A package's maintainer script, run long after its
+release, stopped the accounting database and nothing started it again.
 """
 
 import json

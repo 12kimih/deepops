@@ -12,7 +12,7 @@
 # A node image carries packages of the line beside the tree its nodes mount: they follow
 # the line at every build, as the tree does where it is installed. Installed once and
 # left there, the images kept pmix-ohpc's OpenHPC 3.1 build while the tree's Open MPI
-# moved to 3.7's (2026-12-20). A running node takes them at its next boot: dnf there would
+# moved to 3.7's. A running node takes them at its next boot: dnf there would
 # write their files under /opt/ohpc/pub into the mount, the tree's owner's.
 - name: Keep the image's OpenHPC packages at the line's release
   ansible.builtin.include_tasks: line.yml

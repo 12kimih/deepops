@@ -22,7 +22,7 @@ which may be a shell pattern: nvidia-driver-*). A package matching a protected p
 is taken unless the absent list names it whole: a name given whole is a decision to
 remove it, a pattern that happens to match it is not. The records were compared by
 exact name and a pattern's matches were never checked, so removing xserver-xorg-core
-would have taken the NVIDIA driver along unrefused (audit, 2026-11-23).
+would have taken the NVIDIA driver along unrefused (audit).
 """
 
 import datetime

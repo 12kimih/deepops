@@ -152,7 +152,7 @@ def collect(prom, mounts, minutes, window=0, user=None):
 # The share HEAVY judges by and the slow nodes it needs at once, as Prometheus holds them
 # (roles/prometheus publishes the site's slurm_usage_report_io_share and _io_slow_nodes
 # for the record's rule): the one copy every reader of the rule takes, so the report's
-# cancel and `usage` never judge by another (2026-12-09).
+# cancel and `usage` never judge by another.
 JUDGED = "deepops_io_heavy_share"
 JUDGED_NODES = "deepops_io_heavy_slow_nodes"
 

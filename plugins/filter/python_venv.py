@@ -8,7 +8,7 @@
 Debian and Ubuntu ship ensurepip, which venv needs, apart from the interpreter, one
 package per interpreter name; the RHEL family ships it with the interpreter. A venv
 made without it fails ("ensurepip is not available"), as the cluster bot's first deploy
-did (2026-11-25). python_venv_items are the same as component items, so a role that
+did. python_venv_items are the same as component items, so a role that
 makes a venv records them with its own (roles/component_record keeps a package another
 component still records).
 """

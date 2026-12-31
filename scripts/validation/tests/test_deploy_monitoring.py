@@ -190,7 +190,7 @@ class TestDeployMonitoringExit(unittest.TestCase):
 
     def test_it_ends_when_the_pages_can_answer(self):
         """The first lab with a warm cache got 503 from all three pages after a run that said
-        it was done (2026-12-28)."""
+        it was done."""
         r, calls = self.run_script(STATUS_AFTER="deployed")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(calls, r"helm install .* --wait ")

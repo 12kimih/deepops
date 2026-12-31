@@ -11,7 +11,7 @@ unrecorded, with a warning for every callback after it (a disk inventory, 2026-1
 record's arguments (module_args), so a shortened path loses nothing.
 
 A skipped result says nothing was done, and nearly half of all results said so (57,000 of
-121,000 of one day's deploys, 2026-12-17), each sent while the run waited for the answer.
+121,000 of one day's deploys), each sent while the run waited for the answer.
 They are not sent, and a task's own record is made with its first result that is not one:
 a task every host skipped leaves none. How many tasks a host skipped stays in the
 playbook's summary of it.
@@ -166,7 +166,7 @@ def client_for_this_run(made, client="offline", timeout=30, **options):
     person's own server answers on its socket (scripts/deepops/ara_server.py), the run
     records through it; otherwise offline. Decided before ARA makes the offline client,
     which migrates the database the server has open and prints Django's report of it to
-    the standard output (2026-12-07: in the redirected output of an ad-hoc command);
+    the standard output (in the redirected output of an ad-hoc command);
     where it is used, the report goes to the standard error."""
     if client == "offline" and serves_this_run():
         why = unusable()
@@ -222,15 +222,15 @@ class CallbackModule(AraCallbackModule):
     # just those a result carries, on its task. The run's display keeps each it showed
     # (ansible-core 2.19 and newer, deduplicated), so they are recorded with the playbook,
     # as the records "warnings" and "deprecations", and the playbook is labelled
-    # "warnings" so a list finds it (2026-11-25: a run's warning was seen on screen only).
+    # "warnings" so a list finds it (a run's warning was seen on screen only).
     # Only those shown while this playbook ran: the display is the process's, and with
     # several playbooks in one command each later one took every earlier one's warnings
-    # and label too (ARA 447-451, 2026-11-29).
+    # and label too (ARA 447-451).
     #
     # ARA (1.8.0) keeps the hosts and files it created for a run's first playbook in caches
     # it never empties, so with several playbooks in one command each later one's results
     # named the first one's hosts: the later playbooks listed no host, and their summary
-    # (changed, failed per host) overwrote the first one's (ARA 594-597, 2026-12-03). Each
+    # (changed, failed per host) overwrote the first one's (ARA 594-597). Each
     # playbook starts with them empty; tasks are cached by their own uuid. Ansible's
     # stats are the command's, summed over its playbooks: each records its own share.
     def v2_playbook_on_start(self, playbook):

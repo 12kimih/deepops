@@ -208,7 +208,7 @@ class SharedData(unittest.TestCase):
         self.assertEqual(shared_data.read_ledger(self.cfg), {})
 
     def test_a_download_cut_short_is_failed(self):
-        """2026-12-07: http.client ends read(n) at an early end of the connection and raises
+        """http.client ends read(n) at an early end of the connection and raises
         nothing: 1000 of 1000000 bytes were recorded as done."""
 
         def short(req, timeout):
@@ -467,7 +467,7 @@ class Cleanup(SharedData):
         self.assertEqual((seen["cleanup"], seen["clock"], seen["clock_known"]), ("report", "access", True))
 
     def test_each_entrys_last_use_is_exported_as_the_listing_judged_it(self):
-        """2026-12-17: the shared data is kept (the cleanup off by default) and what goes
+        """The shared data is kept (the cleanup off by default) and what goes
         unused is told to the administrators (SharedDataUnused): the metrics export each
         finished entry's last use as the bot's last listing judged it, never their own
         walk of every entry each hour, and nothing while that clock was unknown."""

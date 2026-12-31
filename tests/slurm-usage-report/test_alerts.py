@@ -559,7 +559,7 @@ class Run(unittest.TestCase):
             self.assertEqual(report.rule_cancelled(cfg, {}), [], "not in the hourly status record")
 
     def test_a_job_a_change_left_behind_is_offered_elsewhere_and_its_person_told(self):
-        """2026-12-26: a job that could run until the cluster changed was cancelled without a word
+        """A job that could run until the cluster changed was cancelled without a word
         to its owner. It is offered to its other partitions first, ten minutes each."""
         old = {
             **self.NEVER,
@@ -961,7 +961,7 @@ class Run(unittest.TestCase):
             )
 
     def test_a_record_of_a_retired_kind_is_dropped_and_stops_no_one(self):
-        """2026-12-07: the rules on open ports and login-node containers went, and their
+        """The rules on open ports and login-node containers went, and their
         notices stay in the record of the run that told them; a kind with no tier must
         not fail the run for everyone."""
         with tempfile.TemporaryDirectory() as d:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """slurm_conf_values, slurm_kill_wait, slurm_conf_node_values: the one reading of a
-setting, as Slurm reads the file, for the plays and the docs alike (2026-12-09: the
+setting, as Slurm reads the file, for the plays and the docs alike (the
 plays read KillWait with ^KillWait=, the docs with their own pattern)."""
 
 import sys

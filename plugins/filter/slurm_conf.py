@@ -962,7 +962,7 @@ def slurm_cpu_partitions(records, partitions, layers=(), cluster=None, *, policy
     RestrictedCoresPerGPU names the cores instead of counting them, and lost some: a GPU job
     whose GPUs hang on two sockets fills the first with the cores of no GPU, and its own
     restricted ones stay idle, as no CPU job may have them; and a node whose GPUs hang on one
-    socket of fewer cores than they bring is set INVAL (measured, 26.11.1, 2026-12-26). A
+    socket of fewer cores than they bring is set INVAL (measured, 26.11.1). A
     partition whose nodes set it, or that sets a MaxCPUsPerNode itself, keeps its way and
     has no twin; so does one that also holds nodes without GPUs, where the limit would be
     theirs too, or a node whose shape no record gives.

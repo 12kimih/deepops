@@ -90,7 +90,7 @@ class PendingSinceTests(unittest.TestCase):
             self.assertEqual(self.run_with("exit 0\n"), 0, "nothing pending ends it")
 
     def test_the_clock_is_the_longest_pending_package_not_the_kind(self):
-        """2026-12-17: unattended-upgrades installed each day's fixes the next morning,
+        """Unattended-upgrades installed each day's fixes the next morning,
         new ones came out meanwhile, and the one clock of the kind stayed at 12-08 on
         every host: the alert said fixes waited nine days that waited one."""
         with tempfile.TemporaryDirectory() as d:
@@ -164,7 +164,7 @@ class ListsTests(unittest.TestCase):
 
 
 class UnattendedTests(unittest.TestCase):
-    """2026-12-03: unattended-upgrades installed 14 of 29 security fixes on master and
+    """Unattended-upgrades installed 14 of 29 security fixes on master and
     stopped; only the fleet drift alert showed it. The security fixes it should install
     itself (not held back: its own Package-Blacklist, from apt's configuration) are
     counted apart, with their own clock, so a run that leaves them is seen the next day."""
@@ -223,7 +223,7 @@ class UnattendedTests(unittest.TestCase):
         )
 
     def test_what_only_moves_with_a_held_package_is_not_waited_for(self):
-        """2026-12-23: dbus is held and depends on libdbus-1-3 at its exact version, so apt
+        """Dbus is held and depends on libdbus-1-3 at its exact version, so apt
         kept that back too, and the alert waited for what could not come."""
         held = "printf '%s\\n' 'Unattended-Upgrade::Package-Blacklist:: \"^dbus.*$\";'\n"
         plan = "".join(f"echo 'Inst {p} [1] (2 Ubuntu:24.04/noble-security [amd64])'\n"
@@ -450,7 +450,7 @@ class DnfTests(unittest.TestCase):
 
 class SharedTreeTests(unittest.TestCase):
     """A package whose files lie on a shared filesystem (OpenHPC's /opt/ohpc/pub, mounted
-    from the host that installs into it) is no host's own to report (2026-12-20)."""
+    from the host that installs into it) is no host's own to report."""
 
     def test_a_package_wholly_on_a_shared_tree_is_no_series(self):
         with tempfile.TemporaryDirectory() as d:
@@ -534,7 +534,7 @@ class ComponentTests(unittest.TestCase):
 
     def test_a_host_without_the_hardware_is_asked_for_no_version_of_its_images(self):
         """CPU nodes that boot the GPU nodes' image carry its container toolkit: behind the pin
-        for good (2026-12-27). The packages stay the component's; a GPU host is asked as ever,
+        for good. The packages stay the component's; a GPU host is asked as ever,
         and one that gets a GPU waits for the deploy again."""
         none = {"count": 0, "device_ids": []}
         record = {

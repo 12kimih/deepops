@@ -34,7 +34,7 @@ def tasks(names):
 class WhoseLinks(unittest.TestCase):
     def test_an_image_takes_the_links_of_its_nodes_not_the_build_servers(self):
         """The rules of a login image followed the interfaces of the server it was built on, and
-        its build stopped when that server's network facts were missing once (2026-12-29)."""
+        its build stopped when that server's network facts were missing once."""
 
         def facts(card, address):
             return {"interfaces": ["lo", card, f"{card}.7"], "lo": {"device": "lo"},

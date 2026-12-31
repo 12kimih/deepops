@@ -57,7 +57,7 @@ class Packets(unittest.TestCase):
         self.assertIsNone(br.pong_tag(b"\x06\x00"))
 
     def test_a_pong_with_its_iana_in_the_other_byte_order(self):
-        # As a healthy BMC sent it (2026-12-08).
+        # As a healthy BMC sent it.
         sent = bytes.fromhex("0600ff06be11000040010010be110000000000008100000000000000")
         self.assertEqual(br.pong_tag(sent), 1)
 

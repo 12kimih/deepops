@@ -250,7 +250,7 @@ class Forward(unittest.TestCase):
 
     def test_a_file_the_deploy_wrote_comes_back_as_a_commit(self):
         """A new secret a deploy wrote into the config was committed from another clone: git
-        refused to move over the same file, and the sync ended in a traceback (2026-12-28)."""
+        refused to move over the same file, and the sync ended in a traceback."""
         secret = "the vaulted key\n"
         Path(self.seed, "key").write_text(secret)
         git(self.seed, "add", "key")

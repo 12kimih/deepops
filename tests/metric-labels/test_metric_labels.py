@@ -374,7 +374,7 @@ class Scanner(unittest.TestCase):
         self.assertEqual(fixture(scan_text("w.py", text)), [])
 
     def test_a_writer_importing_prom_on_a_later_line_is_one(self):
-        # 2026-12-17: an import reflowed onto two lines hid host_evidence's every label.
+        # An import reflowed onto two lines hid host_evidence's every label.
         for text in ("from . import (a, b,\n               prom, c)\n", "from . import a, prom\n"):
             self.assertTrue(labels.PROM_IMPORT.search(text), text)
         self.assertFalse(labels.PROM_IMPORT.search("from . import (a,\n  b)\nx = prom\n"))

@@ -1,7 +1,7 @@
 ---
 # Everything known beforehand that would stop this deploy later, on every host, named at once
 # and before any of them changes: a first deploy found these one at a time, each up to an hour
-# in (2026-12-26). The role that needs each asks for it again where it uses it, as it may run
+# in. The role that needs each asks for it again where it uses it, as it may run
 # by itself; the rule is one (the filter and the module_utils both read).
 - name: Read which components this host has
   ansible.builtin.include_role:

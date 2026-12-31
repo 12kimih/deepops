@@ -1,6 +1,6 @@
 """roles/docker's docker-prune.service: every store Docker keeps unused things in has its
 step, each at the site's one cleanup age. The build cache is among them: BuildKit's own
-collection goes by a size it undercounts on overlay2 (10.6GB counted, 53G held, 2026-11),
+collection goes by a size it undercounts on overlay2 (10.6GB counted, 53G held),
 so without its step a node kept 53G of cache from one build session."""
 
 import re

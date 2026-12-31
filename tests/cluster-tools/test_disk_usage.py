@@ -160,7 +160,7 @@ class CollectTests(unittest.TestCase):
         )  # fmt: skip
 
     def test_every_folder_by_size_the_largest_first_then_the_rest(self):
-        """2026-12-06: the list of folders worth cleaning names only those long unused, so
+        """The list of folders worth cleaning names only those long unused, so
         a person far over a limit ran du on a home of tens of millions of files."""
         data = disk_usage.collect(FakePrometheus(SERIES), "kim", 1)
         self.assertEqual(
@@ -239,7 +239,7 @@ class RenderTests(unittest.TestCase):
                 self.assertIn(said, " ".join(disk_usage.render(data, self.theme(), now).split()))
 
     def test_the_folders_say_when_their_filesystem_was_scanned(self):
-        # 2026-11-27: the help said "the last daily scan"; the home filesystem's is weekly
+        # The help said "the last daily scan"; the home filesystem's is weekly
         data = disk_usage.collect(FakePrometheus(SERIES), "kim", 10)
         self.assertEqual(data["scans"][0], {"where": "nfs1:/home", "time": 1_795_000_000})
         text = disk_usage.render(data, self.theme())

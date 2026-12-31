@@ -61,7 +61,7 @@ class Matchers(unittest.TestCase):
 
 class Repeat(unittest.TestCase):
     def test_an_unresolved_alert_is_said_once(self):
-        """2026-12-01: HostDown said again with @sysadmin every 65 minutes all night;
+        """HostDown said again with @sysadmin every 65 minutes all night;
         2026-12-24: once a day was still a notice nobody needed. An alert is said when it
         starts and when it changes (group_interval); what is open is the channel's pinned
         list (cluster_tools.alert_notices). One interval, on the root route alone, and only
@@ -124,7 +124,7 @@ class WhoCanAct(unittest.TestCase):
         self.assertGreater(int(config()["route"]["repeat_interval"][:-1]) * 3600, longest)
 
     def test_a_backlog_is_said_when_it_begins_then_at_most_twice_a_day(self):
-        """2026-12-05: a change across the roles left every component behind on every
+        """A change across the roles left every component behind on every
         host, and the message of what was not deployed grew at each one's third day: a
         notice a commit. Work waiting for a run is said when it begins, then at most
         twice a day with what joined or left."""
@@ -196,7 +196,7 @@ class Inhibition(unittest.TestCase):
             ["host"],
         )
         # Two certificates on one host, the web gateway's in its last week and the directory's
-        # two weeks from its end: the second's warning is its own (2026-12-26).
+        # two weeks from its end: the second's warning is its own.
         self.assertEqual(
             rules[(('severity="critical"',), ('severity="warning"',))], ["alertname", "host", "service"]
         )
@@ -246,7 +246,7 @@ class Transport(unittest.TestCase):
 
     def test_neither_leaves_slack_out_and_a_deploy_says_so(self):
         """Without a transport the receivers carry no Slack and every alert goes nowhere,
-        which a deploy warns of every time, never silently (the review of 2026-12-10)."""
+        which a deploy warns of every time, never silently (the review of)."""
         self.assertEqual(set(slack(config()).values()), {None})
         warn = task("Warn that alerts go nowhere")
         self.assertIn("msg", warn["warn"])
@@ -323,7 +323,7 @@ class FirstNotices(unittest.TestCase):
     """The first notice of each group, which Alertmanager edits away through the bot, is
     kept by this role beside Alertmanager (tasks/notices.yml), with the bot token alone:
     run only inside the cluster bot, a cluster without the bot lost every first notice
-    (the review of 2026-12-10)."""
+    (the review of)."""
 
     NOTICES = "roles/alertmanager/tasks/notices.yml"
 
@@ -360,7 +360,7 @@ class FirstNotices(unittest.TestCase):
         self.assertIn("cluster_tools.alert_notices %s", cfg["validate"])
 
     def test_one_host_of_a_cluster_keeps_them(self):
-        """2026-12-24: five hosts each running an Alertmanager each copied every first
+        """Five hosts each running an Alertmanager each copied every first
         notice into its thread. Where several run one, it is one of the one-host services."""
         path = ROOT / "roles/alertmanager/templates/alert-notices.service.j2"
         for clustered, target in ((True, "deepops-primary.target"), (False, "multi-user.target")):

@@ -129,7 +129,7 @@ class Round(unittest.TestCase):
         self.assertEqual(self.taken(), ["g1", "g2"], "then the next")
 
     def test_a_request_taken_without_an_answer_is_found_again(self):
-        """2026-12-07: scontrol gave up after slurmctld had taken the request. The state did
+        """Scontrol gave up after slurmctld had taken the request. The state did
         not know the node, the next step took it for one out of service and asked for
         another beside it."""
         kept = []
@@ -815,7 +815,7 @@ class Main(unittest.TestCase):
             self.assertEqual(json.loads(Path(d, "state.json").read_text())["up_to_date"], ["g1", "g2"])
 
     def test_a_start_waits_for_a_step_under_way_and_the_round_is_kept(self):
-        """2026-12-10: the start and the step timers each loaded, acted on and saved the
+        """The start and the step timers each loaded, acted on and saved the
         state with nothing between them. A step that read last month's finished round
         before a start ran whole saved that copy after it: this month's round was lost
         (or, the other way round, the node just asked to reboot dropped, and two drained).

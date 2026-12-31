@@ -121,7 +121,7 @@ class SiteTests(unittest.TestCase):
 
     def test_the_submit_policy_is_published_without_who_may_use_a_partition(self):
         """The user-path validator reads the policy here: a configless login has no
-        job_submit.lua (2026-12-15)."""
+        job_submit.lua."""
         import sys
 
         sys.path.insert(0, str(ROOT / "tests/lib"))
@@ -220,7 +220,7 @@ class SiteTests(unittest.TestCase):
     def test_a_feature_that_is_off_is_told_through_the_published_file(self):
         """The facts as publish.yml writes them: it leaves an empty one out, and the help reads
         a fact that is not there as a feature that runs. An off scratch space was empty, so
-        `usage --help` told of scratch files on clusters without one (2026-12-28)."""
+        `usage --help` told of scratch files on clusters without one."""
         from ansible_yaml import render, role_variables
         from cluster_tools import cli
 
@@ -246,7 +246,7 @@ class SiteTests(unittest.TestCase):
 
     def test_shared_storage_is_named_only_where_an_export_is_measured(self):
         """`usage io` told of "your share of the shared storage's disk time" on a cluster that
-        measures no export (2026-12-28): the fact as the role renders it, then the words."""
+        measures no export: the fact as the role renders it, then the words."""
         from ansible_yaml import render, role_variables
         from cluster_tools import cli
         from cluster_tools.io_load import COMMAND

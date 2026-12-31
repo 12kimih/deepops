@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """rules.slice_limits: the one reading of the login nodes' [Slice] limits, for `usage`
-and the docs (2026-12-09: the docs had a parser of their own that dropped a MemoryMax in
+and the docs (the docs had a parser of their own that dropped a MemoryMax in
 plain bytes, which `usage` showed raw)."""
 
 import sys
@@ -24,7 +24,7 @@ class SliceLimits(unittest.TestCase):
 
     def test_usage_says_each_as_read_and_nothing_else(self):
         """The I/O caps are not announced; usage showed them under
-        systemd's own names (2026-12-09)."""
+        systemd's own names."""
         text = rules.login_limits({"MemoryMax": "68719476736", "CPUQuota": "150%", "TasksMax": 4096,
                                    "IOAccounting": "yes", "IOReadBandwidthMax": "/dev/sda 250M"})  # fmt: skip
         self.assertEqual(text, "메모리 64G, 프로세스 4,096개, CPU 1.5개")

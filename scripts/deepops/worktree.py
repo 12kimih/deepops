@@ -25,18 +25,18 @@ What the checks read but no commit holds is linked from the checkout it is run f
 (else the clone's own): the site config, the Galaxy roles and collections. REF is read
 there too: HEAD is that checkout's, not the clone's (scripts/push.sh checks HEAD; read in
 the clone's own checkout it was another commit, an old one, and a worktree's pushes
-failed on what the clone's checkout lacked, 2026-12-14). The Kubespray submodule is
+failed on what the clone's checkout lacked). The Kubespray submodule is
 checked out.
 
 Every worktree used to carry its own .venv: about 12,800 files each, so ten worktrees
-were a hundred thousand files of one and the same environment (2026-12-06, a per-person
+were a hundred thousand files of one and the same environment (a per-person
 file limit on the disk). A worktree's .venv is now a link to an environment named for
 the hash of its uv.lock (and .python-version), kept beside the clone
 (<clone>.venvs/<hash>, or DEEPOPS_WORKTREE_ENVS): worktrees at the same lock share one,
 and a branch that changes the lock gets its own at its next check (scripts/check.sh and
 the commit hooks run `env --quiet` first), never a change under the others. Removing one
 takes its compiled Python too where Python keeps it apart (PYTHONPYCACHEPREFIX mirrors
-every path it ran from: 86,000 files of removed worktrees, 2026-12-09). A checkout
+every path it ran from: 86,000 files of removed worktrees). A checkout
 whose .venv is a directory of its own (scripts/setup.sh's) is left as it is. Standard
 library only: it runs before uv has made any environment.
 """
@@ -218,7 +218,7 @@ def add(args):
         # A clone may point its submodules at its own copies (submodule.<name>.url, a
         # path: offline and quick), which git clones over the file transport, refused
         # for submodules by default since 2.38 (CVE-2022-39253): the copies are this
-        # clone's own, so it is allowed here (2026-12-14: push.sh's check tree failed).
+        # clone's own, so it is allowed here (push.sh's check tree failed).
         git(path, "-c", "protocol.file.allow=always", *here_already(clone, path),
             "submodule", "update", "--init", "--quiet")  # fmt: skip
     point(path)
@@ -233,7 +233,7 @@ def dissociate(clone, path):
     """Give every repository of the clone that borrows objects from PATH (an alternates
     line into PATH or its git directory, as a submodule cloned with --reference has) its
     own copy of them and drop the line, as git clone --dissociate does: removing PATH
-    would take their history (2026-12-13: two worktrees' Kubespray borrowed from a third,
+    would take their history (two worktrees' Kubespray borrowed from a third,
     removed, and every git command in them failed)."""
     common = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     admin = Path(git(path, "rev-parse", "--path-format=absolute", "--git-dir"))

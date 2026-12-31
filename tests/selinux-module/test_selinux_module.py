@@ -39,7 +39,7 @@ class Module(unittest.TestCase):
 
 
 class SlurmAdopt(unittest.TestCase):
-    """An enforcing node refused a user with a job there (Rocky Linux 9.9, 2026-12-28)."""
+    """An enforcing node refused a user with a job there (Rocky Linux 9.9)."""
 
     def test_each_domain_that_runs_sshds_pam(self):
         policy = render(role_variables("slurm")["_slurm_sshd_policy"], {})

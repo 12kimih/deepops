@@ -7,7 +7,7 @@
 
 ansible.builtin.package_facts and service_facts answer with every package and unit of the
 host, as facts: 140 KB that Ansible then copies for each later task on the host, to the
-end of the run. A light task over 31 hosts took half as long again (2026-12-26). These
+end of the run. A light task over 31 hosts took half as long again. These
 are the same modules' answers, entry for entry, of what was asked alone, and a fact of
 nobody's. A name the host does not have is not in the result.
 """

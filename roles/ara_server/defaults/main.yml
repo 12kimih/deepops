@@ -3,9 +3,9 @@
 # person who may deploy from it (playbooks/utilities/ara-server.yml). The recorder (plugins/
 # callback/ara_default.py) sends each result to the running person's own one whenever it
 # answers on its socket, instead of starting ARA's database layer for every request, which
-# cost about 4 s a task (an 8-task play: 40 s offline, 7 s through the server; 2026-11-23).
+# cost about 4 s a task (an 8-task play: 40 s offline, 7 s through the server;).
 # With no server the run records offline: nothing lost, but a run of 2,500 tasks took
-# three hours, by an administrator who had not installed their own (2026-12-17), so
+# three hours, by an administrator who had not installed their own, so
 # whoever installs it does for all.
 ara_server_state: present
 # Whose histories are served: the person running the playbook and the members of the
@@ -22,8 +22,8 @@ ara_server_base_dir: "{{ ara_server_home }}/.ara/server"
 # Where the database lives: this host's own disk (systemd's StateDirectory, /var/lib/<dir>),
 # never the home. A home is shared storage, an NFS mount (sqlite is not for network
 # filesystems) or disks every user's jobs read: under 1 GiB/s of their reads a checkpoint of
-# the database waited past every timeout and results went unrecorded (ARA 446-451,
-# 2026-11-29). ~/.ara/server, the one path every client uses (the server, the offline
+# the database waited past every timeout and results went unrecorded (ARA 446-451).
+# ~/.ara/server, the one path every client uses (the server, the offline
 # recorder, `ara`), becomes a link to it; the unit moves an existing database before it
 # starts (files/adopt_database.py).
 ara_server_state_dir: "deepops-ara-{{ ara_server_user }}"
@@ -49,7 +49,7 @@ ara_server_worker_timeout: 90
 # its lock at once and waits for it up to timeout seconds. In sqlite's default mode a
 # read held the file and a result's write failed after 5 s: the server answered with an
 # error page, the recorder could not read it as JSON, and that result went unrecorded
-# (ARA 345, 2026-11-26). WAL stays set in the database file, for every client.
+# (ARA 345). WAL stays set in the database file, for every client.
 ara_server_database_options:
   timeout: 30
   transaction_mode: IMMEDIATE

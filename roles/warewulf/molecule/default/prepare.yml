@@ -48,7 +48,7 @@
     # Warewulf copies an image by way of this layout and takes from it what is there already
     # (4.7.3, internal/pkg/oci/puller.go): the source, its digest and the role stay as they are.
     # It holds each layer to its digest: one changed or cut short is refused ("Digest did not
-    # match"), with no image left, and is not used in silence (tried on a server, 2026-12-28).
+    # match"), with no image left, and is not used in silence (tried on a server).
     - name: Look for the layers an earlier run kept
       ansible.builtin.stat:
         path: "{{ _kept }}/warewulf/index.json"

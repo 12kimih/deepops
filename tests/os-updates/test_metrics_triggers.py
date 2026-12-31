@@ -1,6 +1,6 @@
 """When roles/os_updates measures pending updates: daily, after every dpkg run, and at
 every boot, publishing the kept state first. A host upgraded at 10:46 and rebooted at
-10:57 still reported its 00:21 measurement (2026-11-23): the boot unit only republished
+10:57 still reported its 00:21 measurement: the boot unit only republished
 the kept pre-upgrade data, and the timer's OnBootSec trigger never fired after a
 daemon-reload."""
 
@@ -83,7 +83,7 @@ class Triggers(unittest.TestCase):
         self.assertNotIn("--components", host)
 
     def test_a_node_that_runs_its_image_measures_nothing_and_loses_what_measured(self):
-        """2026-12-28: a deploy put the measurement on running nodes, and each asked the
+        """A deploy put the measurement on running nodes, and each asked the
         repositories for all their metadata at every boot."""
         booted = "not deepops_warewulf_booted | bool"
         for name in ("Start the pending-updates metrics timer", "Measure the pending updates now"):

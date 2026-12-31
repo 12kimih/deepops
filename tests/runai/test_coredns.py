@@ -1,6 +1,6 @@
 """The CoreDNS entry of the Run:ai domain follows its address and name. It was written only
 where the Corefile had none of this role's, so a new address (another load balancer, a
-changed runai_platform_domain) left the pods resolving the old one (2026-12-26)."""
+changed runai_platform_domain) left the pods resolving the old one."""
 
 import json
 import sys

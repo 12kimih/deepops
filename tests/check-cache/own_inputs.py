@@ -2,7 +2,7 @@
 
 A fake step reads the host too: the loader's cache, libraries, locales, /proc and /sys.
 A deploy or a package update on the host changes those while a case runs (ldconfig
-rewrote /etc/ld.so.cache during a push's check, 2026-12-15), and check_cache rightly
+rewrote /etc/ld.so.cache during a push's check), and check_cache rightly
 keeps no pass then; but no case is about the host. Here a path outside TOP (the case's
 own directory, which holds its tree and its outside files) is no input.
 

@@ -83,7 +83,7 @@ class Run(unittest.TestCase):
 
     def test_what_it_says_counts_and_not_its_exit_code(self):
         """An enrolled key is 1 to Ubuntu's mokutil and 0 to Rocky Linux's, the other way round for
-        one that is not (guests with Secure Boot, 2026-12-28)."""
+        one that is not (guests with Secure Boot)."""
         for code in (0, 1):
             for said in ("is already enrolled", "is already in db"):
                 self.assertEqual(self.play(self.ON, (f"{OWN} {said}\n", "", code))[0], 0, (said, code))

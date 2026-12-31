@@ -211,7 +211,7 @@ class Audit(unittest.TestCase):
             conf: ["[Login]", "RemoveIPC=no"], secret: ["(not readable by everyone: it may hold a secret: never shown)"]})  # fmt: skip
 
     def test_a_file_everyone_may_read_in_a_directory_not_everyone_may_enter_is_never_shown(self):
-        """2026-12-09: a web login's database, 0644 in a directory only its service
+        """A web login's database, 0644 in a directory only its service
         enters, was shown whole, refresh tokens and all; and it was binary."""
         db = self.put("etc/web/login/login.db", "SQLite format 3\0refresh_token\n")
         os.chmod(self.tmp / "etc/web/login", 0o700)
@@ -293,7 +293,7 @@ class Audit(unittest.TestCase):
 
     def test_a_file_a_removed_package_listed_is_judged_by_the_installed_one(self):
         """dpkg --verify holds a file to the old checksum of a package removed but not
-        purged: every full read called it a new hand change (2026-12-26)."""
+        purged: every full read called it a new hand change."""
         taken = self.put("etc/fuse.conf", "as fuse3 ships it\n")
         edited = self.put("etc/default/x", "edited\n")
         verify = [f"??5?????? c {taken}", f"??5?????? c {edited}", "??5?????? c /etc/no-such-file"]
@@ -308,7 +308,7 @@ class Audit(unittest.TestCase):
             self.assertEqual(ha.still_changed([taken, edited]), [edited], "both reads say the same")
 
     def test_an_edit_a_record_claims_is_no_changed_conffile_in_either_reader(self):
-        # 2026-12-14: the stale_files report listed bash.bashrc and motd-news, which the
+        # The stale_files report listed bash.bashrc and motd-news, which the
         # record claims as edit: items, while the drift check left them out; both read
         # unclaimed() now.
         verify = ["??5?????? c /etc/bash.bashrc", "??5?????? c /etc/gdm3/custom.conf"]
@@ -393,7 +393,7 @@ class StillChanged(unittest.TestCase):
     def test_a_file_put_back_or_gone_leaves_and_an_edit_stays(self):
         """A file gone leaves whether or not dpkg still holds its checksum: its package
         purged, it held none, and the file stayed listed until the next full read (a
-        purged apache2's ports.conf, 2026-12-17)."""
+        purged apache2's ports.conf)."""
         with tempfile.TemporaryDirectory() as tmp:
             edited, back, gone, purged, unknown = (
                 f"{tmp}/{n}" for n in ("edited", "back", "gone", "purged", "unknown")
@@ -410,7 +410,7 @@ class StillChanged(unittest.TestCase):
 
     def test_rpm_is_asked_about_those_files_still_there(self):
         """rpm -Vf refuses a path that does not exist: a file gone since (its package
-        removed) is no change, as on dpkg, and never asked about (2026-12-20)."""
+        removed) is no change, as on dpkg, and never asked about."""
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         a, b, gone = str(d / "a"), str(d / "b"), str(d / "gone")
@@ -522,11 +522,11 @@ class HandApt(unittest.TestCase):
             "-o DPkg::Lock::Timeout=60 install quota=4.06": False,
             "/usr/bin/apt-get -q -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
             "-o DPkg::Lock::Timeout=60 --purge remove iperf3": False,
-            # a role's own dpkg_options (web_gateway, 2026-12-13)
+            # a role's own dpkg_options (web_gateway)
             "/usr/bin/apt-get -y -o Dpkg::Options::=--force-confnew -o DPkg::Lock::Timeout=60 install nginx=1.30.9-1~noble": False,
             "/usr/bin/unattended-upgrade": False,
             "/usr/bin/unattended-upgrades -v": False,
-            # Ubuntu's installer (curtin), in every new host's history (2026-12-28)
+            # Ubuntu's installer (curtin), in every new host's history
             "apt-get --quiet --assume-yes --option=Dpkg::options::=--force-unsafe-io "
             "--option=Dpkg::Options::=--force-confold install linux-generic": False,
             "apt-get --quiet --assume-yes install htop": True,

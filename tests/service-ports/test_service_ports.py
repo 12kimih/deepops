@@ -130,7 +130,7 @@ class Reserved(unittest.TestCase):
         self.assertIn("set reserved_tcp { type inet_service; }", empty)
 
     def test_a_service_account_in_a_person_s_range_answers_from_its_port(self):
-        """2026-12-15: slurm (22078) is in a person's range; the table dropped what
+        """Slurm (22078) is in a person's range; the table dropped what
         slurmctld sent from 6817, and no client reached the controller."""
         _, v = self.reserved({}, "node1", {"all": ["node1"], "slurm-cluster": ["node1"]})
         table = render((ROOT / "roles/node_user_policy/templates/reserved-ports.nft.j2").read_text(), v)

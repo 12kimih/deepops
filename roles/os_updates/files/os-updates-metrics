@@ -98,8 +98,8 @@ reboot_stamp=${OS_UPDATES_RUN:-/run}/os-updates-reboot-required-since
 # 1 and says so for a core package newer than the boot (and 1 for an error, so the words
 # count). The flag counts there too: a role asks for a reboot through it. dnf waits for the
 # lock another dnf holds, though it reads nothing that one writes: dnf-makecache.timer over a
-# slow link held it past this unit's minute, and a deploy failed at recording what it did
-# (2026-12-26). It is told not to, and the last answer stands until the next publish.
+# slow link held it past this unit's minute, and a deploy failed at recording what it did.
+# It is told not to, and the last answer stands until the next publish.
 reboot_asked() {
     [ -f "$reboot_flag" ] && return 0
     [ "$family" = dnf ] || return 1
@@ -286,7 +286,7 @@ measure_apt() {
     # Of those, and of what a role's own repository gives it (vendor_of), what
     # unattended-upgrades itself should have installed: not held back (its
     # Package-Blacklist, read from apt's own configuration: os_updates_held_back). Pending
-    # past a day, its daily run failed or stopped partway (2026-12-03: 14 of 29 on master).
+    # past a day, its daily run failed or stopped partway (14 of 29 on master).
     # Nor tied to a held one: apt keeps back what only moves with it (libdbus-1-3, which
     # dbus depends on at its exact version, was waited for a week and never could come).
     held=$(apt-config dump Unattended-Upgrade::Package-Blacklist 2>/dev/null \
@@ -336,7 +336,7 @@ measure_$family
 count() { printf '%s\n' "$1" | grep -c . || true; }
 # Each kind's clock is when the package of it pending longest was first seen pending:
 # each package keeps its own first sight ($state/NAME-pending, "package time" lines) while
-# it is pending, in any version. 2026-12-17: one clock for the whole kind, kept while
+# it is pending, in any version. One clock for the whole kind, kept while
 # any was pending, never stopped where fixes come out every few days and are installed
 # a day later (the fixes of 12-15 kept every host's clock at 12-08). The clocks move only
 # on what was measured: a run where the upgrade could not be planned knows nothing of the
@@ -442,7 +442,7 @@ files_dnf() {
 # installs into it (OpenHPC's install guide), while their own package database keeps the
 # version their image was built with, hidden under the mount: that version is no file
 # the node runs, and it differed from the installing host's with nothing different
-# (hwloc-ohpc, ohpc-filesystem, 2026-12-20). The installing host reports none either:
+# (hwloc-ohpc, ohpc-filesystem). The installing host reports none either:
 # one tree, nothing to compare. A package with files of its own beside the tree
 # (pmix-ohpc's /opt/ohpc/admin) is reported as ever.
 shared_packages() {

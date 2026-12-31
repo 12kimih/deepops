@@ -3,7 +3,7 @@
 Ansible skips a block's tasks one by one, each on every host: a skipped task costs what a
 light one does, some 0.6 s over 31 hosts. The removal of packages was a block of forty
 tasks that eight plays of a deploy skipped on every host, three minutes and more, and
-nearly half of a deploy's tasks were skipped ones (2026-12-26). An include_tasks under the
+nearly half of a deploy's tasks were skipped ones. An include_tasks under the
 same guard is one skip.
 
 Counted: the tasks a guarded block holds, at any depth. The guards that hold on every host

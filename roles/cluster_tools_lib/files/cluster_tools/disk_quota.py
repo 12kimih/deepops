@@ -316,7 +316,7 @@ def report(text):
     out = {}
     reader = csv.DictReader(io.StringIO(text))
     # A column repquota no longer prints is an Error, never a 0: a limit read as none
-    # would be set again every run and shown as no limit (the audit of 2026-12-06).
+    # would be set again every run and shown as no limit (the audit of).
     missing = [c for c in REPORT_COLUMNS if c not in (reader.fieldnames or [])]
     if text.strip() and missing:
         raise Error(f"repquota -O csv printed no {', '.join(missing)} column: {(reader.fieldnames or [])!r}")
@@ -343,7 +343,7 @@ def user_report(host, mount, known=()):
     enumerates the passwd database in one pass (its default --cache), which a
     directory served by SSSD (enumerate off, the default) answers with the local
     accounts only, so every directory user came out as a bare number, unmatched by the
-    roster and by the limits (2026-11-24, after the LDAP cutover). A uid no account
+    roster and by the limits (after the LDAP cutover). A uid no account
     has keeps its number, but only while the database answers for the people KNOWN
     (known_logins): when none of them is found either, it is down (sssd not up yet at
     boot), and DirectoryDown is raised rather than every directory user reported under
@@ -627,7 +627,7 @@ def filesystem_steps(host, mount, cfg):
     off = not re.search(r"\bis on\b", host.run(["quotaon", "-pu", mount], check=False))
     # Journaled quota files are kept current only while quotas are on: whatever was
     # written while they were off is not in them, an old count included (a quotacheck
-    # finished hours before the quotaon, 2026-11-23). So every turning on counts afresh
+    # finished hours before the quotaon). So every turning on counts afresh
     # first; with ext4's quota feature the kernel keeps the counts itself.
     if not feature and off:
         check = ["quotacheck", "-cum", mount]
@@ -1020,7 +1020,7 @@ def scan(host, cfg, now):
 def left_as_is_lines(host, cfg):
     """One line per filesystem naming the accounts left as they are there (left_as_is).
     A filesystem whose quotas are not on yet holds no one's limit, and has no quota file
-    to read: a preview of its first apply read one and failed (2026-12-20)."""
+    to read: a preview of its first apply read one and failed."""
     out = []
     for mount in cfg.get("filesystems") or {}:
         if filesystem_steps(host, mount, cfg):

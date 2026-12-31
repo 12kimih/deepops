@@ -1162,7 +1162,7 @@ fi
 # --- node-wide (exclusive) parts ----------------------------------------------------
 # The *-exclusive-* parts act on the whole node, so they run only for a job Slurm gave
 # the whole node: its Exclusive field is NODE. OverSubscribe (%h) reads NO for every job
-# on an OverSubscribe=NO partition, shared or not (2026-11-23: every ending job's epilog
+# on an OverSubscribe=NO partition, shared or not (every ending job's epilog
 # killed the other jobs' GPU processes).
 echo
 echo "run-parts.sh -- node-wide parts run only for a job with Exclusive=NODE"
@@ -1405,7 +1405,7 @@ STUB
 # to others (the kernel's rule for a user who is not the owner: only the other bits).
 # Only the fixture's own directories lose the bit: the ones above it (the check's
 # scratch, the account's scratch root) are every concurrent run's, which then could not
-# write a file (2026-12-07: a push train failed on Permission denied).
+# write a file (a push train failed on Permission denied).
 shift 3
 saved=()
 fixture="$(dirname -- "$ROOT_DIRS")"

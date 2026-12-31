@@ -179,7 +179,7 @@ class PeerRead(Run):
         self.assertEqual(self.result(out), hosts)
 
     def test_an_image_reads_its_server_without_ssh_and_the_others_as_they_are(self):
-        """2026-12-16: the image play runs on the server as root, and the server refuses
+        """The image play runs on the server as root, and the server refuses
         root's SSH: its addresses were left out of the image's ingress policy."""
         with open(self.base / "inventory", "a") as out:
             out.write("\n[warewulf-image]\nh1\n\n[warewulf-server]\nh0\n")
@@ -347,7 +347,7 @@ class HostsFile(Run):
 
     def test_an_unread_host_never_listed_is_at_its_inventory_address(self):
         """A node down as it joined was left out of one host's file, which counted as deployed:
-        that host could not mount what the node serves (2026-12-28)."""
+        that host could not mount what the node serves."""
         part = self.base / "00-deepops.hosts"
         part.write_text("#\n# Hosts managed by Ansible\n#\n")
         done = self.run_role(cluster_networks=["127.0.0.0/8"])

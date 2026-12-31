@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """roles/slurm on hosts whose distribution lacks a file or directory the role edits, and
 the accounting database's first start. Each stopped or exposed a real run in a container
-of the platform (2026-12-26)."""
+of the platform."""
 
 import sys
 import unittest

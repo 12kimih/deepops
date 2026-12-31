@@ -1,7 +1,7 @@
 """What a file of the repository says to a host, for the digests of what is deployed
 (component_source.py): a comment, a blank line, a page of documentation or a function
 nobody there calls changes no host, and once put a hundred components of every host behind
-(2026-12-28: a new kind of rule in one filter, whose file 102 components name for another).
+(a new kind of rule in one filter, whose file 102 components name for another).
 
     said(rel, text, names)   -> a text that is the same where REL says the same
     python(text).reach(names) -> what of a Python file is reached, and what it imports

@@ -21,7 +21,7 @@ a reload that succeeded counts as its start does.
 
 A run that changed a file and stopped before its restart leaves the file right, so the next
 run, asking what it changed itself, restarted nothing: a database server went on with the
-certificate it had until that ended (2026-12-26). What the host holds says it whichever run,
+certificate it had until that ended. What the host holds says it whichever run,
 package or person wrote it.
 
 A service counts from the start of its main process, any other unit from when it became

@@ -89,7 +89,7 @@ class Parts(unittest.TestCase):
 
 class ImageRdma(unittest.TestCase):
     """task-prolog.d/70-image-rdma: a GPU step across nodes is told when its image lacks
-    the InfiniBand libraries (2026-12-13: CUDA's image ran NCCL over TCP, 2.5 GB/s for 94,
+    the InfiniBand libraries (CUDA's image ran NCCL over TCP, 2.5 GB/s for 94,
     without a word)."""
 
     def setUp(self):
@@ -210,7 +210,7 @@ class BatchStepId(unittest.TestCase):
         return done.stdout
 
     def test_it_stays_as_long_as_a_26_05_gets_the_scripts(self):
-        # It went with the pin's move to 26.11, and a held 26.05 would have lost it (2026-12-26).
+        # It went with the pin's move to 26.11, and a held 26.05 would have lost it.
         self.assertEqual(
             role_vars("slurm")["_slurm_jobs_oldest"], "26.05", "drop it, and this class, with 26.05"
         )

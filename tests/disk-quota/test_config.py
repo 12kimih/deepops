@@ -129,7 +129,7 @@ class Config(unittest.TestCase):
 
 
 class Steps(unittest.TestCase):
-    """2026-12-26: a run with nothing to set said a change on every deploy, as the tool also
+    """A run with nothing to set said a change on every deploy, as the tool also
     names the accounts it leaves alone."""
 
     NOTES = (

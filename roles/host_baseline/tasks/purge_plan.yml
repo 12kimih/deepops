@@ -40,7 +40,7 @@
 # The packages judged now replace what the record said of them; one no longer in rc
 # (purged by hand, installed again) leaves it. Its directory may not be there yet: a
 # role's first removal can come before anything else wrote deepops' state (enroot's flavor
-# change, 2026-12-10).
+# change).
 - name: Create the directory of the record
   ansible.builtin.file:
     path: "{{ _host_baseline_purge_held_record | dirname }}"

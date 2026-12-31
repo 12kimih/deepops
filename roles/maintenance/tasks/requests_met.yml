@@ -8,7 +8,7 @@
 # request; true takes those made before the host's boot, which a boot that this step
 # did not finish met (a run that failed after its reboot, a reboot by hand): /var/run
 # went with that boot, so nothing else would ever run them again or clear them, and a
-# request made since still waits for a reboot (2026-12-20).
+# request made since still waits for a reboot.
 - name: Read when the host booted
   ansible.builtin.command:
     argv: [awk, '$1 == "btime" { print $2 }', /proc/stat]

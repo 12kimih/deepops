@@ -359,7 +359,7 @@ def idle_for(jobs, prom, window, threshold, reach):
     """{job id: seconds its longest idle GPU has been idle} of JOBS, each judged idle over
     WINDOW (analyze): since that GPU's last minute over THRESHOLD, or since the job's start
     or its last resume (awake). The window alone started the clock up to a run late, so a
-    cancel after 6 hours came after 6 to 7 (2026-12-13). Looks back REACH seconds at most, and no further than the
+    cancel after 6 hours came after 6 to 7. Looks back REACH seconds at most, and no further than the
     window where a GPU's data before it is missing: nobody knows what it did then."""
     if not jobs or reach <= window:
         return {j["id"]: window for j in jobs}
@@ -2024,7 +2024,7 @@ def io(cfg, args):
     prom = Prometheus(cfg["prometheus_url"])
     # Who holds a mount is Prometheus' judgement, by the share it publishes; the cancel
     # (which sources, until under which share) reads that same share, so the two are one
-    # rule by construction, whichever playbook ran last (2026-12-09: a copy here, deployed
+    # rule by construction, whichever playbook ran last (a copy here, deployed
     # minutes after Prometheus', failed every run between them). Prometheus' rules older
     # than this tool judge nobody: then nobody is told or cancelled, and the run says so.
     share = io_report.judged_share(prom)
@@ -2892,7 +2892,7 @@ def record_site_day(slack, cfg, state, now):
 def complete(slack, cfg, args, state, now, failures):
     """Draw again, in place, each of the site's messages of the last COMPLETE_WITHIN that
     lacks a server (keep's about lacks) of which one answers now: a server that was off or
-    cut off when a message was posted is in it once it is back (2026-12-24: two servers
+    cut off when a message was posted is in it once it is back (two servers
     were missing from a day's storage message for good). Today's day message is drawn every
     run anyway. A message that fails is in FAILURES and tried again the next run."""
     cid = channel_id(slack, cfg["channel"])

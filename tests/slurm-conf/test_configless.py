@@ -421,7 +421,7 @@ class ConfServer(unittest.TestCase):
 
 class Programs(unittest.TestCase):
     """Every program slurm.conf names is installed where its daemon runs (programs.yml):
-    a MailProg whose role never ran sent no job notice (2026-11-23)."""
+    a MailProg whose role never ran sent no job notice."""
 
     TASKS = load("roles/slurm/tasks/programs.yml")
     CONF = (

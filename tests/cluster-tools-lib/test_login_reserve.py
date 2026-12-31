@@ -116,7 +116,7 @@ class Main(unittest.TestCase):
 
     def test_each_service_claims_the_memory_kept_itself(self):
         """What no child of system.slice claims goes to the largest there, Slurm's jobs, or
-        to none where cgroup2 is mounted without memory_recursiveprot (2026-12-26)."""
+        to none where cgroup2 is mounted without memory_recursiveprot."""
         self.run_main("8", "32G")
         self.assertIn(f"[Service]\nMemoryMin={32 << 30}\n", self.services.read_text())
         self.assertEqual(self.reloaded, 1)

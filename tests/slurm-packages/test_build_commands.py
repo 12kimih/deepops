@@ -80,7 +80,7 @@ class Commands(unittest.TestCase):
 
     def test_nothing_is_built_or_installed_for_it_on_the_host(self):
         """Whatever the host has installed reaches no package: a retired Slurm under /usr/local
-        linked the Perl bindings (2026-11-20)."""
+        linked the Perl bindings."""
         inside = 0
         for task in (t for path in FILES for t in tasks(path)):
             name, args = module(task)

@@ -7,12 +7,12 @@ carries tags (the file, line and column it came from), and copy.deepcopy rebuild
 one of those objects, although both the values (str, int, float, bytes, dates) and the
 tags (frozen dataclasses) are immutable. Reading playbooks/slurm-cluster.yml made 22,848
 such copies, 316 of 360 profiled seconds; with the immutable ones handed out as they are
-it took 24 s instead of 103 (2026-12-17). Dictionaries and lists are still copied, so no
+it took 24 s instead of 103. Dictionaries and lists are still copied, so no
 user of a file's data can change another's.
 
 copy.deepcopy does the same for Python's own immutable types; what it asks any other
 class for is __deepcopy__, which upstream defines for none of these (ansible-core 2.22.1
-and its development branch, 2026-12-17). One upstream defines is left as it is, and
+and its development branch). One upstream defines is left as it is, and
 tests/uncopied-constants fails then: this file can go.
 
 plugins/cache/inventory_facts.py applies it: of what ansible.cfg names, the fact cache is

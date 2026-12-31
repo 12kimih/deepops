@@ -1,6 +1,6 @@
 """A deploy's first play names everything known beforehand that would stop it later, on every
 host at once and before any of them changes (roles/preflight). A first deploy on bare machines
-found them one at a time, each up to an hour in (2026-12-26)."""
+found them one at a time, each up to an hour in."""
 
 import json
 import re
@@ -118,7 +118,7 @@ class FirstPlay(unittest.TestCase):
     def test_a_port_is_asked_of_no_component_the_host_has(self):
         """The record was read from the facts, whose copy names no component: every service of
         the host was new to it, and Docker's own process on the registry cache's published
-        port a stranger's (2026-12-28)."""
+        port a stranger's."""
         settings = load("roles/preflight/vars/main.yml")
         values = {
             **settings,
@@ -135,7 +135,7 @@ class FirstPlay(unittest.TestCase):
 
     def test_a_role_its_own_default_switches_on_is_known(self):
         """playbooks/nvidia-software/nvidia-ecc.yml runs its role by nvidia_ecc_mode, a default of
-        that role: the first play did not know it, and the deploy stopped there (2026-12-27)."""
+        that role: the first play did not know it, and the deploy stopped there."""
         play = [{"hosts": "n1", "gather_facts": False, "roles": ["deploy_defaults"], "tasks": [
             {"site_roles": {"playbook": str(ROOT / "playbooks/nvidia-software/nvidia-ecc.yml"),
                             "roles": ["nvidia_ecc"]}, "register": "found"},

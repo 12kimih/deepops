@@ -90,7 +90,7 @@ GATES = {
 
 class Deployed(unittest.TestCase):
     def test_a_cluster_deploy_runs_every_component_s_playbook(self):
-        """nfsd_usage's was run by none (to 2026-12-28): its switch on, a deploy of the whole
+        """nfsd_usage's was run by none (to): its switch on, a deploy of the whole
         cluster installed nothing, and only the state it published called it missing."""
         run = {p for deploy in repo_files.DEPLOYS for p in repo_files.imports(self.text, deploy)}
         self.assertGreater(len(run), 50)
@@ -547,7 +547,7 @@ class Desired(unittest.TestCase):
     def test_a_host_without_a_record_has_no_items(self):
         """component_record_read is {} there, whose ['items'] is the dict's own method: no
         default replaces it, and the task fails on a fresh host (2026-12-10; three more
-        places 2026-12-26)."""
+        places)."""
         wrong = [
             str(path.relative_to(ROOT))
             for pattern in ("roles/**/*.yml", "roles/**/*.j2", "playbooks/**/*.yml")
@@ -579,7 +579,7 @@ class Desired(unittest.TestCase):
     def test_a_component_no_rule_wants_is_on_no_host_another_may_ask(self):
         """Left alone (removal: explicit) says that a deploy takes nothing away, not that something
         is there: a cluster bot asked for the bans of a server without fail2ban, and the playbook
-        it named changed nothing (2026-12-28)."""
+        it named changed nothing."""
         reg = {
             "bans": {
                 "rules": [{"switch": False, "group": "g"}, {"switch": True, "group": "h"}],
@@ -632,7 +632,7 @@ class Desired(unittest.TestCase):
 
     def test_component_hosts_reads_each_switch_that_bears_on_it_once(self):
         """A switch is a template to Ansible, worked out at each read: the whole registry's
-        for each of 31 hosts took 0.3 s at each mention of a setting (2026-12-26)."""
+        for each of 31 hosts took 0.3 s at each mention of a setting."""
         read = []
 
         class Rule(dict):
@@ -730,7 +730,7 @@ class Desired(unittest.TestCase):
 
     def test_the_targets_keep_a_host_not_read_and_drop_one_read_without_the_hardware(self):
         """A run limited with -l saw no GPUs on the nodes it left out, and Prometheus lost
-        every DCGM target (2026-12-14): the targets come from the facts read in the run,
+        every DCGM target: the targets come from the facts read in the run,
         and a host not read keeps what the file in place gave it."""
         import jinja2
         from ansible.plugins.filter.core import FilterModule as Core

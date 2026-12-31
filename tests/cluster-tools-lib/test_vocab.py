@@ -189,9 +189,9 @@ class SchedulableTests(unittest.TestCase):
 
 class OutsideSlurmName(unittest.TestCase):
     """GPU use outside Slurm, counted beside the jobs' QoS, has one name: the status
-    messages said "Slurm 잡 밖", sq "OUTSIDE SLURM" and "outside", Prometheus "(no job)"
-    (2026-12-21), and outside_slurm was the one name beside high, medium and low that was no
-    single word (2026-12-24). Every tool takes vocab.OUTSIDE_SLURM; no other spelling of that name
+    messages said "Slurm 잡 밖", sq "OUTSIDE SLURM" and "outside", Prometheus "(no job)",
+    and outside_slurm was the one name beside high, medium and low that was no
+    single word. Every tool takes vocab.OUTSIDE_SLURM; no other spelling of that name
     is written."""
 
     REFUSED = re.compile(
@@ -216,7 +216,7 @@ class OutsideSlurmName(unittest.TestCase):
 
 class Order(unittest.TestCase):
     """GPU types and QoS stand in one order in every table: each person's row had them by
-    hours, so a column read down named a different card on every line (2026-12-24)."""
+    hours, so a column read down named a different card on every line."""
 
     def test_types_go_by_their_generation_the_oldest_first_its_consumer_cards_before_the_others(self):
         types = ["titan_v", "2080_ti", "v100", "rtx_8000", "", "zz_new", "a10", "h200", "pro_6000", "h100"]

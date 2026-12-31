@@ -133,7 +133,7 @@ class Undeclared(unittest.TestCase):
 
     def test_a_default_computed_from_another_setting_follows_it(self):
         """MaxDBDMsgs is MaxJobCount * 2 + nodes * 4: the ninth node moved it, and a good
-        change was put back (2026-12-28)."""
+        change was put back."""
         nodes = "NodeName=n1 CPUs=4\n"
         for key, conf_old, conf_new in (
             ("MaxDBDMsgs", nodes, nodes + "NodeName=n2 CPUs=4\n"),
@@ -234,7 +234,7 @@ class NodesAndJobs(unittest.TestCase):
 
     def test_a_node_whose_own_lines_change_is_judged_after_it_fetched_them(self):
         # Until it fetches the files it registers its old GRES, which the new ones call
-        # invalid (2026-12-17: typing a server's GPUs drained all five and was put back).
+        # invalid (typing a server's GPUs drained all five and was put back).
         after = snapshot(
             nodes=[node(state=("IDLE", "DRAIN", "INVALID_REG"), reason="gres/gpu:a40 count too low")]
         )
@@ -288,7 +288,7 @@ class Risky(unittest.TestCase):
         )
 
     def test_one_more_resource_recorded_costs_no_job_one_less_does(self):
-        """The licenses a new quota counts by stopped the deploy that brought it (2026-12-30)."""
+        """The licenses a new quota counts by stopped the deploy that brought it."""
         old, more = "AccountingStorageTRES=gres/gpu\n", "AccountingStorageTRES=license/cpu,gres/gpu\n"
         self.assertEqual(self.changes(old, more), [])
         self.assertEqual(self.changes("", more), [], "Slurm's own are counted beside any list")
@@ -368,7 +368,7 @@ class Cluster(unittest.TestCase):
         self.assertEqual(sc.slurm_node_settings(hosts["n1"], "n1")["CPUs"], 8)
 
     def test_a_gpu_job_s_default_memory_is_per_gpu_on_every_partition(self):
-        """2026-12-21: a job whose --cpus-per-task the submit policy set from the least
+        """A job whose --cpus-per-task the submit policy set from the least
         DefCpuPerGPU of its partitions got DefMemPerCPU for each of those CPUs, about a
         third less than its GPU's default on a partition giving a GPU more CPUs, each
         with less memory; the policy is rendered each partition's memory per GPU to set
@@ -424,7 +424,7 @@ class Cluster(unittest.TestCase):
         )
 
     def test_a_partition_of_one_thread_a_core_beside_one_of_two(self):
-        """2026-12-26: the most threads of any node were taken for every partition's, so a GPU of a
+        """The most threads of any node were taken for every partition's, so a GPU of a
         partition of one thread a core was given twice its CPUs and memory (Slurm 26.05.6 and
         26.11.1: 80 CPUs for four GPUs of 10)."""
         node = {"CPUs": 96, "Sockets": 2, "RealMemory": 512000, "Gres": "gpu:4"}
@@ -460,7 +460,7 @@ class Cluster(unittest.TestCase):
         self.assertEqual({(d["core_cpus"], d["mixed"]) for d in got.values()}, {(1, False)})
 
     def test_a_cpu_job_gets_the_cores_neither_the_system_nor_the_gpus_keep(self):
-        """2026-12-15: a CPU job of 17 CPUs on a GPU node with 16 left over got only
+        """A CPU job of 17 CPUs on a GPU node with 16 left over got only
         "Requested node configuration is not available"; job_submit.lua is rendered the
         limit to refuse it by."""
         shape = {"CPUs": 208, "RealMemory": 1024, "Sockets": 2, "CoresPerSocket": 56, "ThreadsPerCore": 2}
@@ -782,7 +782,7 @@ class Role(unittest.TestCase):
 
     def test_an_upgrade_judges_it_before_anything_stops(self):
         """A CoreSpecCount the old settings did not have was refused with the controllers stopped and
-        on the new packages, and the scheduler stayed down (2026-12-28)."""
+        on the new packages, and the scheduler stayed down."""
         plays = load("playbooks/slurm-cluster/slurm-upgrade.yml")
         at = {
             t.get("name"): (n, i, t) for n, p in enumerate(plays) for i, t in enumerate(p.get("tasks") or [])
@@ -884,7 +884,7 @@ class Role(unittest.TestCase):
 
     def test_a_node_added_to_a_running_cluster_takes_no_job_before_it_is_tested(self):
         """One took a user's job in the middle of its first deploy, before the reboot its settings
-        needed (2026-12-28)."""
+        needed."""
         block, _rescue = self.restart()
         names = [t.get("name") for t in block]
         drain = block[names.index("Keep jobs off the nodes this run adds until they are tested")]

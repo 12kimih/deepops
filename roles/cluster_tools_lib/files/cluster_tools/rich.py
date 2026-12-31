@@ -483,7 +483,7 @@ def quiet(blocks):
     record): every mention (a person, a group, everyone) turned into its text, so the copy
     shows who was named and rings no one, and no block_id, which Slack gives each block
     of a message and refuses twice in one: two messages copied together may share one
-    (2026-11-30, a tidy's record of a report and its reply)."""
+    (a tidy's record of a report and its reply)."""
     if isinstance(blocks, list):
         return [quiet(b) for b in blocks]
     if not isinstance(blocks, dict):

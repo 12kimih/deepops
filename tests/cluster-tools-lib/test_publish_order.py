@@ -3,7 +3,7 @@ about to publish, and publishes only when every one is taken.
 
 The package went live first and was checked after (a handler): when a tool gained a
 required key, the live hourly usage report and daily disk report refused their configs
-until their own playbooks ran (ARA 243, 2026-11-23). The check now runs on a staged
+until their own playbooks ran (ARA 243). The check now runs on a staged
 copy before the swap: a refusal leaves the live package as it was."""
 
 import json

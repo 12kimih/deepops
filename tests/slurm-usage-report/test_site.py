@@ -208,8 +208,7 @@ class Disks(unittest.TestCase):
         self.assertEqual(thread, [], "nobody is counted")
 
     def test_a_raid_volume_is_what_its_drives_are(self):
-        """A controller's volume of SSDs read HDD, the controller's own rotational flag
-        (2026-12-26)."""
+        """A controller's volume of SSDs read HDD, the controller's own rotational flag."""
 
         def drives(controller, dg, *media):
             return [series(1, controller=controller, dg=dg, media=m) for m in media]
@@ -226,7 +225,7 @@ class Disks(unittest.TestCase):
 class EveryMount(unittest.TestCase):
     """Each server's every mount and its largest users on each, the servers in the sources'
     order (the site's failover order), never by name. Two mounts a server were chosen by
-    the config, so a disk that filled up was the one nobody saw (2026-12-24)."""
+    the config, so a disk that filled up was the one nobody saw."""
 
     def test_each_servers_people_by_mount_in_the_sites_order(self):
         def used(user, filesystem, n):
@@ -255,7 +254,7 @@ class EveryMount(unittest.TestCase):
         )
 
     def test_copies_that_share_blocks_are_said_where_people_add_up_to_more_than_is_used(self):
-        """One person's use was shown above the whole disk's (XFS reflinks, 2026-12-26)."""
+        """One person's use was shown above the whole disk's (XFS reflinks)."""
         disk = {"source": "node1", "mount": "/data", "kind": "SSD", "size": 100.0, "used": 60.0}
         for held, said in ((90.0, True), (50.0, False)):
             note = site_usage.shared_note([disk], {"/data": [("kim", held)]})
@@ -293,7 +292,7 @@ class TopPeople(unittest.TestCase):
     SITE = ("low", "medium", "high_b", "high_a", "team1", "urgent")
 
     def test_each_qos_is_a_column_by_its_own_name_in_the_sites_order(self):
-        """2026-12-26: a team's QoS stood under High beside the QoS high, so neither
+        """A team's QoS stood under High beside the QoS high, so neither
         figure could be read; never two QoS under one heading."""
         rows = [{"user": u, "gpu_type": "a40", "qos": q, "held": h, "idle": 0.0}
                 for u, q, h in (("ann", "high_a", 30.0), ("ann", "low", 20.0), ("bob", "high_b", 11.0), ("bob", "gone", 10.0), ("bob", "high_x", 9.0), ("ann", "team1", 12.0))]  # fmt: skip
@@ -324,7 +323,7 @@ class TopPeople(unittest.TestCase):
 
 class Lacking(unittest.TestCase):
     """A server that did not answer keeps its place in the message, which says so, and the
-    message is drawn again once it does (2026-12-24: two servers that were off at nine were
+    message is drawn again once it does (two servers that were off at nine were
     in the day's storage message neither then nor after they came back)."""
 
     CFG = {**REPORT, "sources": site_usage.load(SOURCES[:2], "c.json"), "channel": "C1", "idle_util_threshold": 5,
@@ -486,7 +485,7 @@ class Day(unittest.TestCase):
 
 
 class WhoPosts(unittest.TestCase):
-    """2026-12-22: the site's messages were pinned to one server by its name in the config,
+    """The site's messages were pinned to one server by its name in the config,
     so they stopped with it while every other one-host service moved on."""
 
     def stands_by(self, state, target="x.target", **args):

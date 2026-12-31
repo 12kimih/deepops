@@ -100,7 +100,7 @@ class NoNewKeyWithoutEveryHost(unittest.TestCase):
             return done.returncode, done.stdout + done.stderr, made.exists()
 
     def test_the_role_makes_no_key_in_a_limited_run(self):
-        # The plan took the group from no one: the refusal never came (2026-12-26).
+        # The plan took the group from no one: the refusal never came.
         code, out, made = self.run_role("node02", adopt_from="ctl01")
         self.assertIn("ctl01, node01 did not answer", out)
         self.assertNotEqual(code, 0, out)

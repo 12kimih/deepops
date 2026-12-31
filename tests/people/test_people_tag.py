@@ -4,7 +4,7 @@ A person added to people.yml must get, from one `roster.yml --tags people` run,
 everything derived from the roster: not only the account and the Slurm association but
 the disk quota, the podman ID range, the chat ID the reports and the bot use. A play
 that runs a role whose settings come from the roster without the people tag left those
-for the next full deploy (2026-11-22: quotas, podman ranges, the Slack map). Here the
+for the next full deploy (quotas, podman ranges, the Slack map). Here the
 roster's consumers are found from what reads `people`, directly or through a setting
 derived from it (slack_members): a role's own defaults or vars, or a setting
 config.example derives from it (`#name: "{{ people | ... }}"`); every play
@@ -89,7 +89,7 @@ def settings():
 
 def strings(value):
     """Every string in VALUE, at any depth: a mapping printed as one text quotes each, and
-    what is quoted is read as a literal (energy_ledger's members, 2026-12-17)."""
+    what is quoted is read as a literal (energy_ledger's members)."""
     if isinstance(value, dict):
         return [s for v in value.values() for s in strings(v)]
     if isinstance(value, list):
@@ -206,7 +206,7 @@ class PeopleTag(unittest.TestCase):
     def test_the_roster_playbook_runs_what_the_tag_reaches_and_no_more(self):
         """playbooks/roster.yml imports each playbook of the whole deploys with a play the
         people tag reaches, once, in the deploys' order: a tag run of slurm-cluster.yml
-        went through every other component too, 40 minutes on 32 hosts (2026-12-17)."""
+        went through every other component too, 40 minutes on 32 hosts."""
 
         share = shares()
 
@@ -244,7 +244,7 @@ class PeopleTag(unittest.TestCase):
         self.assertEqual([i for i in imports if not reached(i, "authentication" in i)], [], "reads no roster")
 
     def test_an_older_package_is_refused_before_the_roster_writes(self):
-        """2026-12-24: the refusal came at the fourth play or so, and left half an account."""
+        """The refusal came at the fourth play or so, and left half an account."""
         text = lambda rel: (ROOT / rel).read_text() if (ROOT / rel).is_file() else None  # noqa: E731
         first = yaml_load.load(text("playbooks/roster.yml"))[0]
         self.assertIn("people", first["tags"])
@@ -268,7 +268,7 @@ class PeopleTag(unittest.TestCase):
         self.assertFalse(holders_only("disk_quota"))
 
     def test_a_role_tagging_itself_tags_all_its_roster_share_needs(self):
-        """2026-12-18: cluster_sudoers' tagged tasks read the groups an untagged task looked up."""
+        """cluster_sudoers' tagged tasks read the groups an untagged task looked up."""
         names, missing = derived_names(), []
         for role in sorted(r for r in consumers() | {"people"} if tags_itself(r)):
             reach = tag_reach.Role(role, skip=NOT_A_ROSTER_RUN)

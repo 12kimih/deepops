@@ -117,7 +117,7 @@ class LinkChanges(unittest.TestCase):
 
 class Disabled(unittest.TestCase):
     """A unit is disabled where it has a link to remove, whatever else the task asks for: a mount
-    unit that another unit starts was disabled, as a change, at every run (2026-12-27)."""
+    unit that another unit starts was disabled, as a change, at every run."""
 
     def run_on(self, file_state, active="active", says=None, check=False, **args):
         """(changed, [what was asked of systemd_service]) of a task on a unit in that state."""
@@ -197,8 +197,8 @@ class Offline(unittest.TestCase):
         self.assertTrue(would(["unmask", "x"], "masked"))
 
 
-# What systemd-analyze verify default.target printed on a GPU node (ARA 344,
-# 2026-11-26), where slurmd then never started at boot.
+# What systemd-analyze verify default.target printed on a GPU node (ARA 344),
+# where slurmd then never started at boot.
 GPU_NODE = """\
 power-policy.service: Found ordering cycle on nvidia-power-limit.service/start
 power-policy.service: Found dependency on multi-user.target/start
@@ -231,7 +231,7 @@ echo "$line"
 
 
 class Settle(unittest.TestCase):
-    """2026-11-26: the cluster bot failed at import on every start; systemd said
+    """The cluster bot failed at import on every start; systemd said
     started, the deploy said ok, and it restarted 40 times."""
 
     def setUp(self):
@@ -280,7 +280,7 @@ class Settle(unittest.TestCase):
         self.assertEqual(self.su.settle_failure(rc, out)["state"], "restarted 1 time(s)")
 
     def test_a_service_that_ends_by_itself_fails(self):
-        # 2026-12-13: a desktop went down three seconds after its restart; the task said ok
+        # A desktop went down three seconds after its restart; the task said ok
         rc, out = self.watch(ActiveState="active\ninactive", SubState="running\ndead")
         self.assertEqual(self.su.settle_failure(rc, out)["state"], "ended by itself (inactive/dead)")
 
@@ -301,7 +301,7 @@ class Settle(unittest.TestCase):
         self.assertFalse(failed({"name": "x", "state": "stopped"}, {"failed": True}))
 
     def test_a_start_already_running_is_waited_for(self):
-        # 2026-12-13: host-drift.service, begun by its timer, passed as run before it
+        # host-drift.service, begun by its timer, passed as run before it
         # ended, and the deploy found its textfile missing
         joins = self.su.joins_a_start
         starting = {"status": {"ActiveState": "activating"}}

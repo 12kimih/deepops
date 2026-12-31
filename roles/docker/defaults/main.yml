@@ -169,7 +169,7 @@ docker_sysctls:
 # is data and stays). Docker itself collects none of these but the build cache, by size
 # only (below).
 # Without it a node kept everything anyone ever ran or pulled: four-month-old stopped
-# containers holding their images (2026-11). The age is the site's one cleanup period
+# containers holding their images. The age is the site's one cleanup period
 # (cluster_user_cache_days), as for the other container stores
 # (roles/container_storage_gc). "" = no timer (and an existing one is removed).
 # deepops' own services lose nothing to it: roles/container_service runs each with
@@ -187,11 +187,11 @@ docker_prune_schedule: daily
 # rebuilt after 2 days, anything unused for 60 days, then least recently used first down
 # to the cap). Left unset, the engine sizes it from the disk: it keeps 10% of the disk
 # for the cache and lets it grow to 80%, so a node kept 161 GiB of build cache on the disk
-# its jobs' space comes from (2026-11). These set the cap and the floor; "" for the cap
+# its jobs' space comes from. These set the cap and the floor; "" for the cap
 # leaves Docker's sizes. The cap alone does not bound the disk: on the overlay2 graph
 # driver BuildKit counted its cache at a fifth of what it held (a node with 10.6GB of
-# build cache, as docker system df counts, had 53 GiB of layers, all freed by pruning it,
-# 2026-11), so it never collected; the prune timer also removes cache unused for
+# build cache, as docker system df counts, had 53 GiB of layers, all freed by pruning it),
+# so it never collected; the prune timer also removes cache unused for
 # docker_prune_after. Docker reads these with go-units RAMInBytes, base 1024: 8GB is 8 GiB.
 docker_build_cache_max: 8GB
 docker_build_cache_reserved: 2GB

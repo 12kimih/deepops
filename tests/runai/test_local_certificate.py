@@ -1,6 +1,6 @@
 """The certificate the role makes itself is for the domain the site has now, and is made again
 before it ends. It was made only where none was, so another runai_platform_domain kept the
-old name's certificate, and nothing renewed one at its end (2026-12-26)."""
+old name's certificate, and nothing renewed one at its end."""
 
 import re
 import ssl

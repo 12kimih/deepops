@@ -20,7 +20,7 @@ NOW = 1798281778
 class Host:
     """A host whose journal has BOOTS, oldest first: (hours ago it began, whether it ended in a
     shutdown). journalctl's replies as read in four guests (Ubuntu 24.04 and 26.04, Rocky Linux
-    9 and 10; 2026-12-26)."""
+    9 and 10;)."""
 
     def __init__(self, test, *ends, listed=None, on_disk=True, lost=(), says=""):
         tmp = tempfile.TemporaryDirectory()

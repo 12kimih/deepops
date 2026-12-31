@@ -137,7 +137,7 @@ class ParseTests(unittest.TestCase):
 
     def test_the_message_is_markdown_the_bot_renders(self):
         """The docs converted each notice to Slack blocks with a renderer of their own, a
-        second reading of the grammar cluster_tools.rich reads (until 2026-12-10)."""
+        second reading of the grammar cluster_tools.rich reads (until)."""
         n = notices.parse("docs/news/posts/2026-11-19-docs-site.md", GOOD)
         m = notices.message(n, "https://x.example/docs/", "#help")
         self.assertEqual(m["title"], ":mega: 제목")

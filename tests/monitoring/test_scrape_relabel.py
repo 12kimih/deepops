@@ -50,7 +50,7 @@ def relabel(rules, labels):
 
 class Intervals(unittest.TestCase):
     def test_the_ipmi_exporter_has_a_minute_with_a_password_or_without(self):
-        """Its tools run one after another: a scrape of 10 s and more was cut off (2026-12-28)."""
+        """Its tools run one after another: a scrape of 10 s and more was cut off."""
         for password in ("secret", ""):
             with self.subTest(password=bool(password)):
                 job = scrape_job("ipmi-exporter", ipmi_exporter_web_password=password)

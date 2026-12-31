@@ -1,7 +1,7 @@
 """scripts/deepops/hooks_rev.py, the deepops-hooks-current hook: a repository's CI fails
 while the deepops hooks it pins run older code than deepops main's, and only then: a pin
 compared by rev made the docs' CI red after every deepops push, mostly in files no hook
-runs (2026-11-27), so the docs could not be published."""
+runs, so the docs could not be published."""
 
 import subprocess
 import sys

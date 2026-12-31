@@ -93,7 +93,7 @@ class Base(unittest.TestCase):
     def spawn(self, argv, **kwargs):
         """ARGV started in a session of its own, killed with everything it started when
         the test ends: a failed case must leave no lock holder or check behind (one
-        holder's shell outlived its flock for eleven hours, 2026-11-24)."""
+        holder's shell outlived its flock for eleven hours)."""
         proc = subprocess.Popen(argv, start_new_session=True, **kwargs)
 
         def stop():
@@ -136,7 +136,7 @@ class Push(Base):
 
     def test_a_dead_lock_of_gits_is_said_by_name(self):
         """git said "Unable to create packed-refs.lock: File exists" to everybody for a quarter
-        of an hour, of a file a batch job's end had left (2026-12-26)."""
+        of an hour, of a file a batch job's end had left."""
         self.commit(self.wt, "a")
         lock = self.clone / ".git" / "packed-refs.lock"
         lock.touch()
@@ -190,7 +190,7 @@ class Push(Base):
         self.assertEqual(self.origin_files(), ["b", "c", "scripts"])
 
     def test_checkouts_check_one_at_a_time_in_the_order_they_came_each_once(self):
-        """2026-12-06: checks ran at the same time and pushed in turn, so each push made
+        """Checks ran at the same time and pushed in turn, so each push made
         the checks of all the others stale: the later of two always checked twice, and
         ten starved each other for hours. A push now waits its turn in a queue and holds
         the lock through its one check: three checkouts, three checks, never two at
@@ -287,7 +287,7 @@ rm {log}/$(git log -1 --format=%s).running""",
         return [(p.returncode, *out) for p, out in zip(runs, outs)], lines
 
     def test_the_pushes_waiting_ride_with_the_first_in_one_check(self):
-        """2026-12-06: a dozen checkouts pushed one after another, a full check each,
+        """A dozen checkouts pushed one after another, a full check each,
         forty minutes a check on a shared host. The pushes waiting behind the first
         are now checked with it, once, and pushed together."""
         outs, lines = self.queued([self.wt, self.tmp / "wt2", self.tmp / "wt3"], "bcd", "true")
@@ -360,7 +360,7 @@ rm {log}/$(git log -1 --format=%s).running""",
 
     def test_what_is_pushed_is_the_commit_that_was_checked(self):
         """The check reads a worktree of the commit, never the checkout: an edit there
-        while it runs is not read (2026-12-14: half-written changes failed a push's
+        while it runs is not read (half-written changes failed a push's
         check), and a commit made there meanwhile stays behind and is said."""
         log = self.tmp / "log"
         log.mkdir()
@@ -670,7 +670,7 @@ class FindsTheConfig(Base):
     """A worktree has no config/ of its own: it checks with the clone's, and with no
     config anywhere it refuses unless told to check without one. Pushed from a worktree,
     the check had read no site config at all and passed a change that left its pages
-    stale (2026-11-26)."""
+    stale."""
 
     def setUp(self):
         super().setUp()

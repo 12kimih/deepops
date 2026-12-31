@@ -139,7 +139,7 @@ class Role(unittest.TestCase):
         self.assertTrue((self.dir / "apparmor.d/bwrap").exists())
 
     def test_the_restriction_stays_on_in_the_role_s_own_file_unless_lifted(self):
-        """A hand 60-*.conf set it to 0 for every program (2026-12-14); the role's file,
+        """A hand 60-*.conf set it to 0 for every program; the role's file,
         which boot applies last, keeps it at 1 wherever a role lets a program in."""
         prefix = str(self.dir / "zz-deepops-")
         for restrict, value in ((True, "1"), (False, "0")):

@@ -38,7 +38,7 @@ class SshConnection(unittest.TestCase):
 
     def test_a_command_reads_no_startup_file(self):
         """Each module's session read ~/.bashrc and all of /etc/profile.d: 0.35 s of the
-        0.55 s it took (2026-12-26). SHLVL reaches bash through sshd's AcceptEnv."""
+        0.55 s it took. SHLVL reaches bash through sshd's AcceptEnv."""
         self.assertIn("-o SetEnv=SHLVL=1", self.ssh["ssh_args"])
         accepted = re.findall(r"(?m)^AcceptEnv (.+)$", SSHD.read_text())
         self.assertIn("SHLVL", " ".join(accepted).split())

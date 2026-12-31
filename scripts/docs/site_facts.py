@@ -1005,7 +1005,7 @@ def slurm_values(config):
     if "partition_prio" in str(values.get("preempttype") or ""):
         # Preemption by partition tier: the preempted partition's GraceTime (Slurm's 0
         # where unset), never the QoS's; a grace of KillWait claimed a SIGKILL twice as late
-        # as a cluster gave it (2026-12-14).
+        # as a cluster gave it.
         graces = {int(v or 0) for v in partition_values(config, path, "GraceTime") if str(v or 0).isdigit()}
     else:
         spec = accounting_spec(config)
@@ -1579,7 +1579,7 @@ def _named(gpu_partitions):
 def accounting_spec(config):
     """The site's accounting file (slurm_accounting_file, named under inventory_dir, the
     config itself), as roles/slurm reads it; None when it names none. One it names and this
-    cannot read is refused: the pages then said the site sets no QoS and no limits (2026-12-26)."""
+    cannot read is refused: the pages then said the site sets no QoS and no limits."""
     raw = site_vars(config, "group_vars", *GROUPS)
     path = re.sub(r"\{\{\s*inventory_dir\s*\}\}", str(config), str(raw.get("slurm_accounting_file") or ""))
     if path and not Path(path).is_file():
@@ -1910,7 +1910,7 @@ def kept_private(data, config):
     repositories read them: --site-public) is the one list of what a site keeps to itself;
     data/site.json is public, so a value one of its rules matches is a leak. A key of
     KEPT_BY_RULES that a rule matches is left out (the site keeps it private); any other
-    is a problem, named by key and rule, never by the value (2026-12-14: the partitions
+    is a problem, named by key and rule, never by the value (the partitions
     table published names a site's rules refuse)."""
     patterns = Path(config or "") / "sensitive-patterns"
     if not config or not patterns.is_file():
@@ -1933,9 +1933,9 @@ def site_mismatches(public_file, config):
     """What the docs site says of itself (the zensical.toml beside its data/ directory)
     against what the cluster says of it: its site_url against cluster_info.docs_url
     (where the login banner, the bot and the agent rules send people; neither read the
-    other, unchecked, 2026-11-27), and its site_name against the cluster's names (the
-    guide's title, cluster_tools.site.names; each site had a name of its own,
-    2026-12-14). A message for each that differs where both are set."""
+    other, unchecked), and its site_name against the cluster's names (the
+    guide's title, cluster_tools.site.names; each site had a name of its own).
+    A message for each that differs where both are set."""
     toml = Path(public_file).resolve().parents[1] / "zensical.toml"
     if not toml.is_file() or not config:
         return []

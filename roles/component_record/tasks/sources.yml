@@ -25,7 +25,7 @@
     images: "{{ dict(_images | zip(_images | map('extract', hostvars, 'deepops_image_hosts'))) }}"
     # Digests for a host of an inventory read from a config directory: not -i host, and not
     # the implicit localhost, which has no inventory_dir at all (an undefined name fails a
-    # condition since ansible-core 2.19; ara-server.yml's play stopped on it, 2026-11-29).
+    # condition since ansible-core 2.19; ara-server.yml's play stopped on it).
     digests: "{{ component_record_whole_run and inventory_dir | default(none) is string }}"
   register: component_record_applied
   run_once: true
@@ -46,7 +46,7 @@
 
 # The record is root's file, so writing it never takes the play's become: a play that
 # runs as the operator, to make the site's secrets on the controller (become: false),
-# failed here writing /etc/ansible/facts.d (authentication.yml, 2026-12-02).
+# failed here writing /etc/ansible/facts.d (authentication.yml).
 #
 # One task for the digests, the packages the play's installs named (plugins/action/
 # repo_package.py: the roles the play applied whole name exactly these now, in a run that

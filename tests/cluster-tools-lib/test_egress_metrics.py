@@ -5,7 +5,7 @@ filter keeps it from the outside; system accounts, loopback and UDP client socke
 not. Tunnel programs are found by executable, script or subcommand name. The counters
 come from the egress table, exposure from the ingress table (roles/ingress_policy), its
 rule keeping people's sockets to the cluster's hosts as `nft -j` printed it (1.0.9, in a
-container, 2026-12-14) and each socket's process cgroup. A
+container) and each socket's process cgroup. A
 tailscaled's Funnel is read from a fake LocalAPI on its socket under the fake /proc. In
 audit mode the audit sets' elements (as `nft -j` printed them in a container,
 2026-12-01) are counted per rule, user, protocol and port.
@@ -547,7 +547,7 @@ class EgressMetricsTests(unittest.TestCase):
 class Unit(unittest.TestCase):
     def test_a_stop_waits_for_no_child_left_in_the_kernel(self):
         """With systemd's own KillMode a unit whose child waits on a dead filesystem took its
-        whole TimeoutStopSec to stop and failed (seen with a user's units, 2026-12-26)."""
+        whole TimeoutStopSec to stop and failed (seen with a user's units)."""
         unit = (ROLE / "templates/egress-policy-metrics.service.j2").read_text().splitlines()
         self.assertIn("KillMode=process", unit)
 

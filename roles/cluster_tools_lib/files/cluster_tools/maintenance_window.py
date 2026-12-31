@@ -43,7 +43,7 @@ end that was confirmed, for work may be half done on the nodes, and asks for `co
 `call-off`. The alert MaintenanceWindowUnconfirmed
 calls the administrators from a week before. At a start not confirmed the run calls the
 window off: the reservation goes, nothing is cancelled, the status channel says the
-cluster is open, and the administrators hear why (2026-12-21: a window stated a week
+cluster is open, and the administrators hear why (a window stated a week
 before started at its hour while the person responsible had forgotten it, and nothing had
 asked them again).
 
@@ -906,7 +906,7 @@ class ByHand:
     every job and calls them; their `works` once it is done is the statement that it is,
     and opens the cluster. Its end opens the cluster as well, the work said not done: a
     work under way is extended by those doing it (`extend`), and nobody doing it is no
-    reason to keep the cluster closed (2026-12-21: a by_hand window nobody started would
+    reason to keep the cluster closed (a by_hand window nobody started would
     have stayed closed, a day at a time, until someone came). A node an administrator
     left half through it is theirs to drain."""
 
@@ -1383,13 +1383,13 @@ class Run:
         logins KEEP, of the system's accounts, and of whoever carries this run. A work
         calls it at the step its order asks; a rehearsal ends no one's. logind leaves
         alone a session it already counts as closing, which is what a detached tmux or
-        screen lives in (2026-12-09: 20 people's outlived a window), so each group of
+        screen lives in (20 people's outlived a window), so each group of
         processes seen before is told to end too. They still write and remove files as
         they end: they are waited for, SESSION_WAIT seconds at most (someone who logs in
         again meanwhile finds an empty /tmp), and what is left then is killed. A session
         opened meanwhile is another group and goes on. A person's systemd manager given
         less time to stop than its processes took (Ubuntu's user@.service: 5 s) is left
-        failed by this ending of it (2026-12-09: two people's, HostUserManagersFailed
+        failed by this ending of it (two people's, HostUserManagersFailed
         for 4 h): once their processes are gone, that failure is cleared, and said.
 
         Whether every session it was to end ended: False when loginctl did not list who
@@ -1638,7 +1638,7 @@ class Run:
     def keep_held(self):
         """The end of a held window kept ahead of the clock, however long it is held: it
         moved once, and a window held past hold_hours opened by itself with the work not
-        done (2026-12-16: seen twelve hours before). Nothing is said again; the alert
+        done (seen twelve hours before). Nothing is said again; the alert
         MaintenanceWindowHeld stands."""
         now, hours = self.host.now(), self.cfg["hold_hours"] * 3600
         if now >= self.end() - hours / 2 and not self.may_take():

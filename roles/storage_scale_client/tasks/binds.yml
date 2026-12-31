@@ -25,7 +25,7 @@
 
 # A bind over a path this host serves over NFS hides the tree the export's file handles
 # name: every client of it waits on them for ever, its processes stuck in D state
-# (2026-12-14: a hub's /opt trees, bound from the file system while its exports stayed,
+# (a hub's /opt trees, bound from the file system while its exports stayed,
 # hung both login nodes). The exports the kernel holds (/var/lib/nfs/etab, whoever wrote
 # them) must be retired first, after the clients bind the trees themselves.
 - name: Read the paths this host exports over NFS

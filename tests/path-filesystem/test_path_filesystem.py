@@ -1,7 +1,7 @@
 """plugins/action/path_filesystem.py and the file it runs on the host: which filesystem a
 path is on, told without looking at the path. findmnt --target was believed to read the
 mount table alone; on a hard NFS mount whose server was gone it never came back (measured in
-virtual machines, 2026-12-26), and with it the purge of people and every deploy of a host
+virtual machines), and with it the purge of people and every deploy of a host
 with someone leaving."""
 
 import ast

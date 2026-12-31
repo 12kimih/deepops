@@ -7,7 +7,7 @@
 # build of the image it runs): its packages are those the build installed and change at the
 # next build, never on a node. What the image lacks is measured once, on the server
 # (roles/warewulf, warewulf_image_updates_*); each node asked the repositories for all their
-# metadata at every boot, and a deploy hung on it for more than six minutes (2026-12-28).
+# metadata at every boot, and a deploy hung on it for more than six minutes.
 - name: Publish pending updates as metrics
   when: os_updates_metrics | bool
   block:

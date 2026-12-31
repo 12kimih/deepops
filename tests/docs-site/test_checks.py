@@ -45,7 +45,7 @@ class TheFixture(unittest.TestCase):
             self.assertNotIn("README.ko.md", err)
 
     def test_the_readmes_are_one_layout_written_from_the_sites_names(self):
-        """2026-12-14: each site's README was typed by hand; one named the private
+        """Each site's README was typed by hand; one named the private
         configuration, another was missing. The toolkit writes the pair from the names."""
         import readme
         import readmes
@@ -64,7 +64,7 @@ class TheFixture(unittest.TestCase):
 
 class Interpreter(unittest.TestCase):
     def test_the_hook_declares_the_python_it_needs(self):
-        """2026-12-14: a commit on a Rocky 9 host ran the docs-site hook with the host's
+        """A commit on a Rocky 9 host ran the docs-site hook with the host's
         Python 3.9, which has no tomllib: a hook runs as git starts it, by its shebang."""
         head = docs_site.__file__ and Path(docs_site.__file__).read_text().splitlines()[:5]
         self.assertEqual(head[0], "#!/usr/bin/env -S uv run --no-config --script")
@@ -72,7 +72,7 @@ class Interpreter(unittest.TestCase):
         self.assertTrue(any(line.startswith("# dependencies = [") and "pyyaml" in line for line in head))
 
     def test_the_sites_ci_runs_deepops_uv(self):
-        """2026-12-14: the sites' CI installed the newest uv, which deepops' pinned one
+        """The sites' CI installed the newest uv, which deepops' pinned one
         refused; the workflow runs the uv deepops requires."""
         import re
         import tomllib
@@ -113,7 +113,7 @@ class EachCheck(unittest.TestCase):
         self.assertNames(checks.site_title, "docs/index.md", "# Another title\n", "is not '# ", append=False)
 
     def test_every_block_the_data_cannot_give_is_named_at_once(self):
-        """2026-12-22: a new site started from another's pages stopped at the first block
+        """A new site started from another's pages stopped at the first block
         its data lacked (a KeyError, a traceback), one run a block. Every such block is a
         problem with every other check's; the page is left as it is, not half filled."""
         text = (
@@ -138,7 +138,7 @@ class EachCheck(unittest.TestCase):
             self.assertEqual(quiet(docs_site.check, root)[0], 1, "a problem, not a traceback")
 
     def test_an_export_that_cannot_be_made_is_a_problem(self):
-        """2026-12-22: a channel guide's link to a page the site lacks raised out of the
+        """A channel guide's link to a page the site lacks raised out of the
         exports check, every later check unrun."""
         with sitekit.site() as root:
             (root / "docs/guide/monitoring.md").unlink()
@@ -152,7 +152,7 @@ class EachCheck(unittest.TestCase):
         self.assertEqual(found, [], "code is as it is")
 
     def test_the_private_repository_is_never_named(self):
-        """2026-12-14: a site's README named its private config repository."""
+        """A site's README named its private config repository."""
         with sitekit.site() as root:
             data = {**sitekit.data(), "names": {"name": "lab-cluster"}}
             self.assertEqual(checks.private_repository(root, data), [])
@@ -340,7 +340,7 @@ class EachCheck(unittest.TestCase):
             self.assertTrue(checks.shared_paths(root, data))
 
     def test_a_feature_the_cluster_does_not_run(self):
-        """2026-12-15: a cluster with no shared space, no bot and nobody told in Slack had
+        """A cluster with no shared space, no bot and nobody told in Slack had
         pages naming shared data, collaboration folders and DMs."""
         data = sitekit.data()  # config.example: no bot, no shared space, no job notices
         text = ("\n공유 데이터는 봇에게 `/lab-cluster data`로, 공동작업 폴더는 홈 탭에서 신청합니다.\n"
@@ -379,7 +379,7 @@ class EachCheck(unittest.TestCase):
             self.assertEqual(checks.features_off(root, data), [], "a notice tells of its day")
 
     def test_a_site_keeps_no_guides_of_its_own(self):
-        """Three sites' copies of one text differed in every channel (2026-12-26)."""
+        """Three sites' copies of one text differed in every channel."""
         with sitekit.site() as root:
             self.assertEqual(checks.channel_guides(root, sitekit.data()), [])
             (root / "slack").mkdir()

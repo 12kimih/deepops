@@ -8,7 +8,7 @@ logged. On every platform deepops deploys to. Opt in with
 DEEPOPS_CONTAINER_TESTS=1 (it needs Docker and downloads each one's nftables and
 unbound); the rendering itself is test_egress_policy.py.
 
-Proven here before the first audit deploy (2026-12-01)."""
+Proven here before the first audit deploy."""
 
 import os
 import shutil
@@ -131,7 +131,7 @@ class Kernel:
                 self.assertEqual(self.inside("su", "kim", "-c", f'python3 -c "{probe}"').strip(), expected)
 
     def test_whoever_tries_a_tunnel_service_is_counted(self):
-        """2026-12-13: a script had started a tunnel program every minute for ten days; each
+        """A script had started a tunnel program every minute for ten days; each
         died at the refused name within a second, and no metric had seen one. At the address
         the resolver answers, the kernel knows whose connection it is, the administrators'
         (exempt from the limits) and root's too."""

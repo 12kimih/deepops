@@ -44,7 +44,7 @@ class MoveHomeDirs(unittest.TestCase):
             "people_uid_max": 60000,
             "tmp_user": "ansible-tmp-user-move_home_dirs",
             "move_home_dirs_new_root": "/local",
-            # deepops' service accounts, in the range too (2026-12-15): never moved
+            # deepops' service accounts, in the range too: never moved
             "system_account_uids": [472, 22078],
         }
         with tempfile.TemporaryDirectory() as tmp:

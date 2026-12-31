@@ -45,7 +45,7 @@ class Collect(unittest.TestCase):
 
     def test_whether_the_drives_own_caches_hold_writes(self):
         """A write-through array whose drives cached writes lost some at a power cut and its
-        filesystem came back damaged (2026-12-29), with nothing to say so before."""
+        filesystem came back damaged, with nothing to say so before."""
         for policy, media, value in (
             ("Enabled", "SSD", 1), ("Disabled", "HDD", 0),
             ("Disk's Default", "HDD", 1), ("Disk's Default", "SSD", None),
@@ -125,7 +125,7 @@ class Collect(unittest.TestCase):
         self.assertIn('raid_vd_write_through{controller="0",vd="239"} 1', (d / "raid.prom").read_text())
 
     def test_storcli_leaves_no_log_where_it_was_started(self):
-        # 2026-12-03: raid-metrics.service ran storcli in /, and its storcli.log (rotated,
+        # raid-metrics.service ran storcli in /, and its storcli.log (rotated,
         # megabytes each) piled up there every 5 minutes.
         d = Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, d)
@@ -136,7 +136,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(list(d.iterdir()), [])
 
     # `show patrolread` and `show cc` as storcli prints their Controller Properties (the
-    # rows' names are the tool's; the captured answer of 2026-12-03 holds only the state).
+    # rows' names are the tool's; the captured answer holds only the state).
     PATROL = ok({"Controller Properties": [
         {"Ctrl_Prop": "PR Mode", "Value": "Auto"}, {"Ctrl_Prop": "PR Execution Delay", "Value": "168 hours"},
         {"Ctrl_Prop": "PR iterations completed", "Value": "86"},
@@ -175,7 +175,7 @@ class Collect(unittest.TestCase):
             k("raid_patrol_read_last_success_timestamp_seconds", controller="0"), v, "no state file"
         )
 
-    # Captured answers (PERCCLI 007.2313, Broadcom's storcli built for Dell, 2026-12-21):
+    # Captured answers (PERCCLI 007.2313, Broadcom's storcli built for Dell):
     # `show prrate` and `show ccrate` as they came, and `/vall show cc` with VD 238's row
     # as captured. VD 239's running row is the captured row with a check in progress
     # (none ran while captured): its status and percent are the guide's words.

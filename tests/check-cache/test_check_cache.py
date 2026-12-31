@@ -1,6 +1,6 @@
 """scripts/deepops/check_cache.py: scripts/check.sh does not run a step again whose
 inputs are what they were when it passed. Every commit hook and push ran all of its
-thousand steps, about 13,000 CPU-seconds, whatever the commit changed (2026-12-15).
+thousand steps, about 13,000 CPU-seconds, whatever the commit changed.
 
 The tracer's log is read as strace writes it (Parse), and steps run under strace itself
 in a throwaway git tree (Steps): what they read, changed, met absent or listed, and what
@@ -456,7 +456,7 @@ class Steps(unittest.TestCase):
 
     def test_it_says_why_a_step_has_no_pass_to_take(self):
         """A check that ran everything said nothing: which of a variable, a config a commit
-        further or another tree it was had to be guessed (2026-12-26)."""
+        further or another tree it was had to be guessed."""
         command = f"cat a.txt {self.outside} no-such; ls d; true"
         self.assertEqual(self.why(command)[0], "step: no pass of it yet")
         self.assertKept(command)
@@ -859,7 +859,7 @@ class Steps(unittest.TestCase):
     def test_the_environment_is_one_place_under_every_name_it_has(self):
         """A worktree has a link .venv and a commit hook's tree has none: it runs in the
         repository's (UV_PROJECT_ENVIRONMENT). Every step reads it, so no pass of the one
-        was ever found by the other (2026-12-26)."""
+        was ever found by the other."""
         env = self.tmp / "env"
         (env / "lib").mkdir(parents=True)
         module = env / "lib" / "module.py"

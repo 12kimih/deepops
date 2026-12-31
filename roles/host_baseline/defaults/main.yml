@@ -1,9 +1,9 @@
 ---
 # host_baseline -- what must NOT be on a host.
 #
-# Roles install what a host needs; nothing used to remove what someone installed by
-# hand and stopped using, so it ran for years unmanaged: a database and a file server
-# on a compute node, a web server on every node. This role removes the packages a site
+# Roles install what a host needs. What someone installed by hand and stopped using runs on
+# for years unmanaged: a database and a file server on a compute node, a web server on
+# every node. This role removes the packages a site
 # declares absent. A --check run lists every package apt would remove with them
 # (reverse dependencies), so a preview shows the real change. Packages are purged and
 # any system service still running a removed program is stopped. Other roles remove
@@ -52,7 +52,7 @@ host_baseline_protected_packages:
   - munge
   # The vendor-neutral GL, EGL and Vulkan loaders (glvnd, the Vulkan loader). Jobs load
   # them directly (EGL rendering, Vulkan), and no NVIDIA package depends on them, so a
-  # removal that takes a desktop with them would autoremove them too (2026-11-22).
+  # removal that takes a desktop with them would autoremove them too.
   - libglvnd0
   - libgl1
   - libegl1
@@ -72,7 +72,7 @@ host_baseline_protected_packages:
   - NetworkManager
   # The loaders by whole name, as the driver installs them (roles/nvidia_driver): only a
   # whole name is marked installed by request before a removal is planned, and dnf took
-  # those the driver had pulled in along with it (Rocky Linux 10, 2026-12-10).
+  # those the driver had pulled in along with it (Rocky Linux 10).
   - libglvnd
   - libglvnd-egl
   - libglvnd-gles
@@ -90,7 +90,7 @@ host_baseline_protected_packages:
 # a run only marks and its report shows what a later run takes. The base system
 # (Essential, required, important; what an installation group brought, what dnf
 # protects) is never marked. Hand installs outlive their reason otherwise (a login node
-# kept a source build's -dev packages for a year, 2026-12-03). Shell patterns; null (the
+# kept a source build's -dev packages for a year). Shell patterns; null (the
 # default) leaves the marks alone. A preview lists both. Claimed without being listed
 # here: the packages declared installed (software_declared_packages), and every
 # package a role's install names (the component record's "named", written at each play's
@@ -214,7 +214,7 @@ host_baseline_set_aside_paths: []
 host_baseline_set_aside_dir: ""
 
 # What a server has no use for, by what it is for, removed from every Debian-family host
-# of every kind (the RHEL family names its packages otherwise: a site lists its own; every node a server, and 2026-12-13, every cluster alike): the
+# of every kind (the RHEL family names its packages otherwise: a site lists its own): the
 # desktop a workstation image brings (its session, applications, the
 # daemons GNOME needs: upower, udisks2, BlueZ, and snapd: Ubuntu's Firefox and
 # Thunderbird are snaps, and a server's only snap was LXD), its display manager (a
@@ -226,11 +226,11 @@ host_baseline_set_aside_dir: ""
 # Beside them what hosts had installed by hand and nothing here uses: a VNC server
 # outside roles/tigervnc, cloud-init, whose network part roles/netplan replaces, VPN and
 # virtual switches, traffic and sensor monitors whose figures node_exporter records, at,
-# iperf3 and speedtest (2026-11-23); fwupd: firmware goes through the vendor's tools
-# (2026-12-03); a hand-set mail relay and client (nothing here sends mail), sshpass, and
-# openipmi, whose init script only loaded the IPMI modules roles/bmc loads (2026-12-04);
+# iperf3 and speedtest; fwupd: firmware goes through the vendor's tools;
+# a hand-set mail relay and client (nothing here sends mail), sshpass, and
+# openipmi, whose init script only loaded the IPMI modules roles/bmc loads;
 # networkd-dispatcher (hook scripts on a link's state; it wrote thousands of warnings a
-# day), nmap, dpkg-repack, tasksel and anacron (2026-12-08).
+# day), nmap, dpkg-repack, tasksel and anacron.
 host_baseline_server_sets:
   desktop: ['ubuntu-desktop*', 'ubuntu-session', 'gnome-*', 'xfce4*', 'xubuntu-*',
     'xorg', 'xserver-xorg', 'xserver-xorg-input-*', 'xserver-xorg-video-all', 'xserver-xorg-video-amdgpu',
@@ -266,16 +266,15 @@ host_baseline_server_sets:
 # (host_baseline_masked_units): ubuntu-server brings them, or purging their package would
 # take one that stays (sysstat: enroot needs parallel, which needs it). Multipath without
 # a SAN, a VMware guest's tools on bare metal and pollinate's seeding from Ubuntu's
-# servers at boot, sysstat's collection, which node_exporter records
-# (2026-11-23), iSCSI, the socket that installs LXD on first use and the boot-time chooser
-# of a desktop's graphics card (2026-12-08), and the power profile daemon: D-Bus starts it
+# servers at boot, sysstat's collection, which node_exporter records,
+# iSCSI, the socket that installs LXD on first use and the boot-time chooser
+# of a desktop's graphics card, and the power profile daemon: D-Bus starts it
 # when a graphical session asks for it, and its unit conflicts with tuned's, so an
-# administrator's session stopped a server's tuned (2026-12-23). A set named as a kept one
+# administrator's session stopped a server's tuned. A set named as a kept one
 # is kept with it; the power daemon is a set of its own, as a server that keeps a desktop
 # is where it does this: roles/power_policy holds the power settings there too. Rocky Linux
 # 10's cloud image brings Cockpit with its socket on: a web console that takes passwords on every
-# address of the host, and holds the port Prometheus serves (9090), whose install it stopped
-# (2026-12-26).
+# address of the host, and holds the port Prometheus serves (9090), whose install it stopped.
 host_baseline_server_units:
   san: [multipathd.service, multipathd.socket, iscsid.socket, iscsid.service, open-iscsi.service]
   virtual_machine: [open-vm-tools.service, vgauth.service]

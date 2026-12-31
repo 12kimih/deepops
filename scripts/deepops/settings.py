@@ -131,7 +131,7 @@ class Tree:
         """Whether git keeps nothing of this directory: it is in no repository, or in one
         that ignores it, as deepops' does config/ until the site makes that a repository
         of its own. git lists no file there and calls that success, so every setting of
-        such a config was read as unset (2026-12-26)."""
+        such a config was read as unset."""
         return (
             not self.rev
             and not self.tracked_only
@@ -315,7 +315,7 @@ OVERRIDDEN = type("Overridden", (), {"__repr__": lambda self: "<overridden>"})()
 # a plain string (a list of role names reads no setting). An expression ends at the }} that
 # closes it, not at one of a mapping in it or in a string: read to the first, whatever
 # followed {'a': {'b': c}} was read by nobody, and a change of it put no component behind
-# (podman's ID ranges, 2026-12-26).
+# (podman's ID ranges).
 _STRING = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
 _BRACES = rf"\{{(?:[^{{}}'\"]|{_STRING})*+\}}"
 for _ in range(4):  # a mapping in a mapping, to a depth no expression here has
@@ -364,7 +364,7 @@ LITERAL = re.compile(r"'[^']*'|\"[^\"]*\"")
 def evaluated_words(node, bare=False):
     """The identifiers NODE (parsed YAML) evaluates. A quoted word may be a setting read by
     name, the parts of a quoted path never are: 'playbooks/generic/people.yml' in a table
-    every component reads made each of them a reader of the site's people (2026-12-17)."""
+    every component reads made each of them a reader of the site's people."""
     return words_of(" ".join(evaluated(node, bare)))
 
 

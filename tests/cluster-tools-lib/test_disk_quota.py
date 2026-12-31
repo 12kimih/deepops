@@ -148,7 +148,7 @@ class Sizes(unittest.TestCase):
         self.assertEqual(dq.levels("a", {"block_hard": "10T"}, LEVELS)[3], 0, "0 per TiB: no file limit")
 
     def test_a_derived_file_count_is_a_figure_people_can_read(self):
-        """2026-12-09: 50G at 5000000 a TiB was announced as 244,140 files."""
+        """50G at 5000000 a TiB was announced as 244,140 files."""
         ratio = {**LEVELS, "inodes_per_tib": 5000000}
         self.assertEqual(dq.levels("a", {"block_hard": "50G"}, ratio)[2:], (216000, 240000))
         self.assertEqual(dq.levels("a", {"block_hard": "100G"}, ratio)[3], 490000)
@@ -475,7 +475,7 @@ class Remove(unittest.TestCase):
 class Metrics(unittest.TestCase):
     def test_a_directory_user_is_named_by_uid_not_by_repquotas_enumeration(self):
         # SSSD does not enumerate: repquota's own naming left every directory user a
-        # bare number (2026-11-24). Each uid is named one by one; one no account has
+        # bare number. Each uid is named one by one; one no account has
         # keeps its number.
         csv = "#1035,ok,ok,4096,0,0,,7,0,0,\n#4242,ok,ok,8,0,0,,1,0,0,\n"
         values = prom.parse(dq.metrics(FakeHost(csv=csv), CFG, 1700000000))
@@ -582,7 +582,7 @@ class Announced(unittest.TestCase):
                 )
 
     def test_a_limit_that_cannot_be_set_fails_the_run_once_the_usage_is_written(self):
-        """2026-12-07: it was printed and the run ended well, so no alert said that nobody
+        """It was printed and the run ended well, so no alert said that nobody
         was held to the limit."""
 
         class Refuses(FakeHost):
@@ -888,7 +888,7 @@ class Scan(unittest.TestCase):
             self.assertTrue(any("/alice/live" in n for n in sized))
 
     def test_the_kept_collaboration_folders_last_use_comes_from_the_same_walk(self):
-        """2026-12-17: the shared space's collaboration folders are never removed, and one
+        """The shared space's collaboration folders are never removed, and one
         unused past the stale time is told to the administrators (ProjectFolderUnused);
         a walk cut short says nothing of them (it would miss their latest use)."""
         import os

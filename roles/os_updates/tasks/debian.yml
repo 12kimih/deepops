@@ -18,7 +18,7 @@
 # Ubuntu's `apt` command deletes them after installing, apt-get and python-apt (Ansible's
 # apt module, unattended-upgrades) do not, and the daily apt job cleans nothing while
 # every interval is 0 (Ubuntu's 10periodic). Every kernel, driver and CUDA upgrade
-# stayed on the root filesystem (3.5G on a GPU node, 2026-11). A package is fetched
+# stayed on the root filesystem (3.5G on a GPU node). A package is fetched
 # again when wanted. https://manpages.ubuntu.com/manpages/noble/man5/apt.conf.5.html
 - name: Keep no downloaded packages
   ansible.builtin.copy:
@@ -101,7 +101,7 @@
 # installed after the newer one boots: apt keeps the running and the newest kernel and the one before
 # (its own versioned-kernel rule) and calls the rest unneeded, but only an autoremove
 # takes them, and the maintenance upgrade and unattended-upgrades run none for a kernel
-# apt held back (one host kept four kernels, 2026-12-20). The ones apt calls unneeded
+# apt held back (one host kept four kernels). The ones apt calls unneeded
 # are purged here, through tasks_from absent (its refusal of what the host needs);
 # plugins/filter/packages.py packages_versioned says which are one release's.
 - name: Read what apt calls unneeded

@@ -66,7 +66,7 @@ from the host (a hand-written `/etc/resolv.conf`, which would go past both, is r
   name), and `/etc/resolv.conf` stays Ubuntu's link to resolved's stub, 127.0.0.53. The
   address every client holds never changes: a container copies `/etc/resolv.conf` when
   it starts (docker, enroot, podman), and one started before the resolver keeps working
-  (on 2026-12-02 the stub was turned off and every running container lost DNS,
+  (with the stub turned off every running container loses DNS,
   Alertmanager's notices and heartbeat with it). The role checks that the stub answers
   as unbound does.
 - **NetworkManager (Rocky Linux 9)** writes `/etc/resolv.conf` with 127.0.0.1 as its one
@@ -101,7 +101,7 @@ has), which the egress policy rejects before any exemption. The connection carri
 user's uid, so every try is counted for the person who made it
 (`egress_policy_user_rejected_packets{reason="tunnel"}`, the alert EgressTunnelTried),
 the administrators and root included: with NXDOMAIN a program that tried once a minute
-died within a second each time and no metric ever saw it (2026-12-13). On a host without
+died within a second each time and no metric ever saw it. On a host without
 the egress policy the answer is NXDOMAIN.
 
 DNS over HTTPS runs on 443 and cannot be told from web traffic by port, so a program

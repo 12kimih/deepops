@@ -341,7 +341,7 @@ def gpu_join(prom):
     """(ok, detail): every host that should have GPUs (host:gpus_expected:max, Slurm's GRES
     inventory or what DCGM reported within a week) reports DCGM metrics, and every GPU
     DCGM reports joins Slurm's device numbering. With no DCGM metric at all the join held
-    vacuously while the cluster's GPUs went unscraped (2026-12-14)."""
+    vacuously while the cluster's GPUs went unscraped."""
     reporting = {r["metric"].get("host") for r in prom.query("count by (host) (DCGM_FI_DEV_GPU_UTIL_RATIO)")}
     joined = {
         r["metric"].get("host") for r in prom.query("count by (host) (host_gpu:dcgm_slurm_device:info)")

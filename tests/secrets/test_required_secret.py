@@ -36,7 +36,7 @@ class RequiredSecret(unittest.TestCase):
 
     def test_the_first_play_asks_for_every_password_a_role_requires(self):
         """A bare deploy ran for an hour before the controller's role refused its database
-        password (2026-12-26)."""
+        password."""
         import re
 
         sys.path.insert(0, str(ROOT / "tests" / "lib"))

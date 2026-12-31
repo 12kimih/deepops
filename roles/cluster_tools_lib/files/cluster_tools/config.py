@@ -9,7 +9,7 @@ the file and the key, never a traceback part-way through a run.
 A key leaves a tool through CONFIG_RETIRED, never by deletion: configs written before
 keep it until their roles run again, and the package reaches every host first. A tool
 that refused it stopped every deploy of its package on the hosts with an older config
-(burst_*, scratch_space, 2026-11-29). A retired key is accepted and read by nothing for
+(burst_*, scratch_space). A retired key is accepted and read by nothing for
 RETIRED_KEEP_DAYS at least, and goes once `config installed` finds it in no config of any
 cluster; tests/cluster-tools-lib/test_config_keys.py fails a key that leaves any other way. A section inside a config (an entry of a list) has
 its keys in <NAME>_KEYS, a set or a dict, and retires them the same way, through
@@ -19,7 +19,7 @@ its keys in <NAME>_KEYS, a set or a dict, and retires them the same way, through
 The package and the configs deploy apart: cluster_tools_lib, a dependency of every role
 that ships a tool, publishes the whole package wherever any of them runs, so a tool can
 change to need a key its own role has not written yet (slurm-usage-report.service failed
-every hour after disk-quota.yml published a newer usage_report, 2026-11). Each role
+every hour after disk-quota.yml published a newer usage_report). Each role
 therefore records its tool's config (roles/cluster_tools_lib, tasks_from config:
 /etc/cluster-tools/configs.d/<role>.json names the module, the file and the playbook
 that writes it), and

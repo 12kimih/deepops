@@ -13,7 +13,7 @@ ROLE = Path(__file__).resolve().parents[2] / "roles/nginx-docker-registry-cache-
 class TrustStore(unittest.TestCase):
     def test_no_key_is_a_method_of_a_dictionary(self):
         """`table[family].update` is the dictionary's own method in Jinja, never its key: the
-        rebuild failed on every host, and no client trusted the proxy's CA (2026-12-26)."""
+        rebuild failed on every host, and no client trusted the proxy's CA."""
         table = yaml.safe_load((ROLE / "vars/main.yml").read_text())["_nginx_docker_cache_trust"]
         read = set(
             re.findall(

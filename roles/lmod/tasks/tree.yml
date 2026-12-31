@@ -88,7 +88,7 @@
 
 # The host whose own disk holds the tree makes the directories first, then the ones that mount
 # it find them there: over NFS a client's root may write nothing (root_squash), and one that
-# came before the server failed its deploy (2026-12-26). A tree no host of the play has on
+# came before the server failed its deploy. A tree no host of the play has on
 # its own disk (another server's export) is made by whoever may.
 - name: Read the mounts as the kernel has them
   ansible.builtin.include_role:

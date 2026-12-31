@@ -1,5 +1,5 @@
 """plugins/filter/systemd.py services_installed: a service another unit only names is not
-one the host has (2026-12-13: firewalld, which fail2ban's unit orders itself after)."""
+one the host has (firewalld, which fail2ban's unit orders itself after)."""
 
 import sys
 import unittest

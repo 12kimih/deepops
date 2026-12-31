@@ -59,7 +59,7 @@ class Database(unittest.TestCase):
 
 
 class Concurrency(unittest.TestCase):
-    """ARA 345 (2026-11-26): a read of the history held sqlite's file while a run
+    """ARA 345: a read of the history held sqlite's file while a run
     recorded; the result's write failed after 5 s and the result went unrecorded."""
 
     def test_the_unit_opens_the_database_in_wal_with_immediate_writes(self):
@@ -98,7 +98,7 @@ class Concurrency(unittest.TestCase):
 
 
 class Timeouts(unittest.TestCase):
-    """2026-11-29: sqlite's lock wait, the worker's and the recorder's were all 30 s; with
+    """Sqlite's lock wait, the worker's and the recorder's were all 30 s; with
     the disks saturated the workers were killed mid-request and each lost a result."""
 
     def test_each_timeout_outlasts_the_one_inside_it(self):
@@ -144,7 +144,7 @@ class Claims(unittest.TestCase):
 
 class Operators(unittest.TestCase):
     def test_every_administrator_has_one(self):
-        """One who had not installed their own recorded offline, 4 s a task (2026-12-17)."""
+        """One who had not installed their own recorded offline, 4 s a task."""
         defaults, variables = role_defaults("ara_server"), load("roles/ara_server/vars/main.yml")
         group = {"wheel": ["x", "10", "kim,lee"]}
         values = {"deepops_admin_group": "wheel", "ansible_facts": {"getent_group": group}}
@@ -174,7 +174,7 @@ class HostDisk(unittest.TestCase):
 
 
 class Warnings(unittest.TestCase):
-    """2026-11-29: with several playbooks in one command, each later playbook recorded
+    """With several playbooks in one command, each later playbook recorded
     every earlier one's warnings (the display is the process's) and took their label."""
 
     def test_a_playbook_records_only_what_was_shown_while_it_ran(self):

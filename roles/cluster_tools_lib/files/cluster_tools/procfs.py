@@ -5,7 +5,7 @@ A process chooses its name, and with it bytes of /proc/PID/comm, stat, status an
 cmdline. The kernel cuts a name at 15 bytes, wherever that falls: a digit before five
 Korean letters of three bytes each leaves the last one short, and one such process ended
 every run of host-evidence with a UnicodeDecodeError, so no rule of the host was enforced
-while it lived (2026-12-26). A name may also hold what str.splitlines() takes for a line's end (a
+while it lived. A name may also hold what str.splitlines() takes for a line's end (a
 vertical tab, a file separator): "x\\vUid:\\t0" read as root's process, which the rules
 leave alone. In status the kernel escapes only the newline and the backslash
 (fs/proc/array.c, proc_task_name).

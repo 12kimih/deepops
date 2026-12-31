@@ -26,7 +26,7 @@
   when: node_user_policy_jobs_only | bool
 
 # The account the deploy connects as too, where it is a person's: its SSH connection is a
-# process in no job, and a deploy ended its own within the minute (2026-12-26). roles/slurm
+# process in no job, and a deploy ended its own within the minute. roles/slurm
 # asks the same of the logins without a job (tasks/localusers.yml).
 - name: Keep the deploy's own connection on a jobs-only host
   when: node_user_policy_jobs_only | bool and not deepops_image_build | bool
@@ -365,7 +365,7 @@
 # the most memory, after adding oom_score_adj thousandths of the limit to each. systemd
 # gives a user manager 100 and the services it starts 200, so under a 32 GiB limit the
 # manager of 12 MiB counted as 3.2 GiB, went before the program that filled the memory, and
-# took every tmux and service of its person with it (2026-12-26). At 0, as a login's
+# took every tmux and service of its person with it. At 0, as a login's
 # processes have, each counts as what it holds.
 - name: Weigh a user manager by its memory
   systemd_dropin:
@@ -426,7 +426,7 @@
     and node_user_policy_weighed.stderr is not search('No such file or directory|No such process'))
 
 # deepops' service ports here (service_ports_reserved): a person's process on one answers
-# in the service's place (2026-12-14: a member's own server on the loopback port of the
+# in the service's place (a member's own server on the loopback port of the
 # monitoring's Grafana, which the web gateway then published). Packets a person's socket
 # sends from those ports are dropped, by its owner's uid, so a login, a user unit and a
 # Slurm job alike; the kernel never hands one out as an ephemeral port; a container

@@ -312,7 +312,7 @@ def asked(commits, folder):
 def wide():
     """What these commits put behind on every host of a cluster by a file many components share,
     said so that its author sees it: nobody did, and one function put 102 of them behind in a
-    morning (2026-12-28). It asks for nothing; where it cannot be told it says nothing."""
+    morning. It asks for nothing; where it cannot be told it says nothing."""
     argv = [sys.executable, "scripts/deepops/component_source.py", "wide"]
     done = subprocess.run(argv, capture_output=True, text=True, errors="replace", check=False)
     for line in done.stdout.splitlines() if done.returncode == 0 else ():

@@ -5,11 +5,11 @@
     {{ a_moment | moment_start }}  a day's local midnight, a day and hour's own moment
     {{ items | days_at("until") }}  each mapping with its KEY read as a day ("" for none)
 
-A day comes from YAML: unquoted (2026-12-09) YAML reads it as a date, quoted as a
+A day comes from YAML: unquoted YAML reads it as a date, quoted as a
 string, and a lookup of a file (schedule.yml | from_yaml) hands on what YAML read. Every
 reading takes all three, so how a site quotes a day never matters: a Jinja reading that
 took only a string failed every submit-holds deploy once schedule.yml's unquoted
-limits_from reached it (`length` of a date, 2026-11-26). plugins/filter/people.py reads
+limits_from reached it (`length` of a date). plugins/filter/people.py reads
 the roster's days through here too. Anything else is an error naming it.
 
 A setting that takes effect at an hour is a day and an hour, "2026-12-09T10:00" (a space

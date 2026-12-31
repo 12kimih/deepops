@@ -56,11 +56,11 @@
    docker_container `mounts:`), never `-v`/`--volume` or `volumes:`: given a source
    that does not exist yet, those create it as an empty root-owned directory, so a file
    written later went inside it and the container never read it (the registry's
-   config.yml, 2026-06 to 2026-11). A bind refuses the missing source instead.
+   config.yml, 2026-06 to). A bind refuses the missing source instead.
 16. A task's delegate_to never names a setting that may be empty while the task can be
    skipped: ansible-core resolves delegate_to before `when`, so the skipped task fails
    ("Empty hostname produced from delegate_to"). The driver's removal on a host with no
-   Slurm controller stopped there (require_drained, 2026-11). Delegate to a value that
+   Slurm controller stopped there (require_drained). Delegate to a value that
    falls back to a host (maintenance_slurm_delegate).
 17. An inventory group is named by its name (groups['slurm-node']), never through a
    role setting that holds it (slurm_compute_group: slurm-node): a play's hosts cannot
@@ -72,7 +72,7 @@
 19. A command that changes the host runs as change_command or change_shell
    (plugins/action), never as command or shell: Ansible skips those under --check and
    display_skipped_hosts hides the skip, so a preview reported changed=0 for changes
-   the run then made (a BMC's gateway, 2026-11). command and shell are for reading
+   the run then made (a BMC's gateway). command and shell are for reading
    (changed_when: false), for creates/removes, which command predicts itself, and for a
    task that runs under --check on purpose (check_mode: false). A change task's
    changed_when, failed_when and until that read its own result are guarded, since
@@ -91,11 +91,11 @@
 21. An in-tree module that supports check mode says what it changes: it returns a
    `diff` built by plugins/module_utils/deepops_diff.py (a file's text, or the steps it
    takes). Without one --check --diff showed only "changed" for files a module would
-   remove (stale_files, 2026-11), entries it would write, packages it would install.
+   remove (stale_files), entries it would write, packages it would install.
 22. A unit is started, stopped, enabled or reloaded through systemd_unit
    (plugins/action), never ansible.builtin.systemd, systemd_service or service: under
    --check a unit this run installs (a package's, a template's) does not exist yet, and
-   those fail on it (fail2ban's preview failed on every node without it, 2026-11), in a
+   those fail on it (fail2ban's preview failed on every node without it), in a
    task or a handler alike. systemd_unit runs as systemd_service and previews such a
    unit as what it would do once installed.
 23. Only roles/deepops_hosts writes /etc/hosts. It assembles the file from fragments;
@@ -104,7 +104,7 @@
 24. A package listing names packages with their architecture (dpkg-query
    ${binary:Package}), never ${Package}: that drops the qualifier, so a foreign-arch copy
    (libnvidia-*:i386) is named as the native one and never removed (a driver switch left
-   them, 2026-11).
+   them).
 25. Files are found through find_present (plugins/action), never ansible.builtin.find:
    find warns for every path not on the host, so a component's removal looking on hosts
    that never had it (prometheus' alert rules) printed a warning per host each deploy.
@@ -118,14 +118,14 @@
    first-install preview. A gate stays only with its reason in CHECK_GATED_OK.
 28. A tempfile task sets check_mode: false, and so does the task removing what it made:
    tempfile is skipped under --check, so every later task naming its .path failed the
-   preview (helm_release's authenticated install, 2026-11). Scratch is not a host change.
+   preview (helm_release's authenticated install). Scratch is not a host change.
 29. A kernel module is loaded at boot through roles/kernel_modules, never modprobe's
    persistent: that wrote /etc/modules-load.d with no diff, and the BMC role and the
    IPMI exporter each wrote the same file, so removing the exporter took the BMC's.
 30. A unit's drop-in (/etc/systemd/system/<unit>.d/) is written and removed through
    systemd_dropin (plugins/action), never copy, template or file: no package ships the
    directory and copy does not make it, so job_scratch's first host failed
-   ("Destination directory ... does not exist", 2026-11-22); and the restart after a
+   ("Destination directory ... does not exist"); and the restart after a
    drop-in changed needs systemd reloaded first, which the docker.socket and registry
    proxy drop-ins never did. component_record's own removal of recorded files stays.
 31. A copy or template task writes into a directory that is there on every supported
@@ -140,7 +140,7 @@
    the block's condition is every inner task's, evaluated again before each, so once
    the inner task sets it the rest of the block is skipped. The administrators' group
    lookup set the ID its block required to be empty, and its report of the ID never ran
-   (slack_defaults, ARA 2026-11-25). Decide in a task before the block.
+   (slack_defaults, ARA). Decide in a task before the block.
 33. A build's parallelism (make -j, DEB_BUILD_OPTIONS parallel=, a build container's
    CPUs) is cluster_tools_lib_usable_cpus (tasks/usable_cpus.yml: the CPUs the run may
    use), never ansible_facts.processor_nproc or processor_vcpus, which count the CPUs
@@ -150,13 +150,13 @@
    daemon_reload) never sets failed_when: false. A unit that is not installed is no
    failure there (its status says LoadState not-found); what failed_when false hides is
    a lookup that failed, read as not installed, so the step it guards is skipped in
-   silence (roles/textfile_keep refresh, review of 2026-11-27).
+   silence (roles/textfile_keep refresh, review of).
 35. A package is installed through repo_package (plugins/action), never apt, dnf, yum or
    package: it names what it installs for the host's record (roles/component_record,
    "named"), which is how host_baseline tells a role's package from a hand install. A
    role's packages were otherwise known only where its vars restated them, and a login
-   node showed its NFS server, its database and its web server as claimed by nothing
-   (2026-12-04). Removing (state absent), refreshing the index and upgrading what is
+   node showed its NFS server, its database and its web server as claimed by nothing.
+   Removing (state absent), refreshing the index and upgrading what is
    there (name "*") stay the modules'. And an install is not skipped for what the host
    has (a registered result, the package facts): the modules install only what is
    missing, and a skipped install names nothing, so in a whole run its packages would
@@ -165,7 +165,7 @@
    is roles/peer_read's alone: a run_once task whose result is failed or unreachable
    marks every host of the play failed without counting it (ansible-core's linear
    strategy), so one host that was down stopped ingress-policy.yml, sshd.yml and
-   root-access.yml everywhere, even with -l (2026-12). peer_read reads each host on its
+   root-access.yml everywhere, even with -l. peer_read reads each host on its
    own and names the ones it could not read. A delegation to the controller
    (localhost) is not such a read; an exception stays with its reason in
    RUN_ONCE_PROBE_OK.
@@ -173,57 +173,57 @@
    command line. systemd opens the file again for each one (systemd.exec(5):
    "re-truncated for each command line"; file: writes from its beginning again), so an
    ExecStartPost that moved the finished file moved an empty one: neighbour-metrics
-   never reported, and its service never failed (2026-12-07). A program writes its own
+   never reported, and its service never failed. A program writes its own
    file (cluster_tools.files write_atomic).
 38. Which filesystem a path is on, or whether one is mounted, is read from
    ansible_facts.mount_points (roles/facts tasks_from: mounts, ansible.builtin.mount_facts),
    never from ansible_facts.mounts or a setup of the mounts subset: Ansible's own mount
    facts leave out every filesystem whose source is no device path, a tmpfs or overlay
    root (a Warewulf node's) and IBM Storage Scale's among them, so a role found no
-   filesystem under /var/log/journal on such a node (2026-12-11).
+   filesystem under /var/log/journal on such a node.
 39. An argv item is one word: a template that makes a list (a list, a list added to,
    a filter that returns one) is the whole argv, never an item of it. Ansible turns an
    item that is a list into its text, one word: storage_scale_client asked rpm for a
    package named "['gpfs.base', ...]", found none installed, and installed and built
-   everything again on every run (2026-12-11). Join a list into one word if one is meant.
+   everything again on every run. Join a list into one word if one is meant.
 40. Whether a host is a container, whether SELinux loads a policy and whether the play
    builds a node image are decided once, in roles/deepops_paths (deepops_containerized,
    deepops_selinux, deepops_image_build); nothing else reads the selinux or
    virtualization_type facts or tests the connection for a chroot. Five roles had four
    spellings of the SELinux test, and nfs_client's ("RedHat") set a boolean on hosts
-   with SELinux disabled, which refuses it (2026-12-11).
+   with SELinux disabled, which refuses it.
 41. A `validate` command holds no `%` but its `%s`: Ansible puts the file in with
    Python's % formatting, and any other % is a directive. slurm.conf's check, a shell's
    ${conf%/*}, failed every write with "unsupported format character" while --check,
-   which validates nothing, passed; the controller stayed stopped mid-upgrade
-   (2026-12-11). Spell it without one (dirname), or double it.
+   which validates nothing, passed; the controller stayed stopped mid-upgrade.
+   Spell it without one (dirname), or double it.
 42. In a role something includes, a block that includes another role names only its own
    role's settings in its `when`. The condition is inherited by the included role's
    tasks, and there only the including role's own defaults are seen, not those of its
    dependencies: component_record's test of deepops_component_record (deepops_paths)
    failed the end of every play whose roles did not depend on deepops_paths themselves
-   (serial-console.yml, 2026-12-13). Give the include its own `when`, which stays its own.
+   (serial-console.yml). Give the include its own `when`, which stays its own.
 43. No key is a word YAML 1.1 reads as true, false or null (on, off, yes, no): the key
    is then no text, and a template that names it fails. A bot round's `on:` was true,
-   and the play stopped at item.on on its first deploy (2026-12-13).
+   and the play stopped at item.on on its first deploy.
 44. Whether a host has a service is asked of `ansible_facts.services | services_installed`
    (plugins/filter/systemd.py): the facts also list a unit another unit only names, as
    not-found. A role stopped firewalld on every Ubuntu host that way, since fail2ban's
-   unit orders itself after it, and the deploy failed (2026-12-13).
+   unit orders itself after it, and the deploy failed.
 45. A role opens firewalld through roles/firewalld_open, never the firewalld module
    itself: four roles had four tests of whether the host has one, and three wrote to a
-   firewalld the ingress policy had masked (2026-12-13).
+   firewalld the ingress policy had masked.
 46. A role leaves a host with meta end_role, never end_host: end_host ends the whole play
    for it, the play's record step too (component_record), so the host never counted as
-   deployed and every deploy ran the playbook again (root_access on the break-glass host,
-   2026-12-14). end_role ends the role for that host alone; a run_once after it runs on
+   deployed and every deploy ran the playbook again (root_access on the break-glass host).
+   end_role ends the role for that host alone; a run_once after it runs on
    another host.
 47. What a role decides from another host's facts (its hardware, its interfaces) it reads
    from that host in the run, through roles/peer_read, never from hostvars: hostvars
    hold another host's facts only when the run contacted it or the fact cache kept them
    (a day, plugins/cache/inventory_facts.py). A run limited with -l saw no GPUs and no
    BMC on the nodes it left out, and Prometheus stopped scraping their DCGM and IPMI
-   exporters (2026-12-14). A file may read hostvars for the hosts the run has facts of
+   exporters. A file may read hostvars for the hosts the run has facts of
    when it asks the others with peer_read (it reads peer_read_output), or a line may take
    a variable such a file sets (PEER_READ_RESULTS). An exception stays with its reason in
    OTHER_HOST_FACTS_OK.
@@ -233,23 +233,22 @@
    and Ansible keeps a local delegation's connection for the later items of a delegated
    loop.
    A node image's run once set its server local as a fact, and peer_read's loop over
-   every host then read the server for each (2026-12-15). A host is reached as the
+   every host then read the server for each. A host is reached as the
    inventory says, or as add_host makes a new one (the image's chroot); a play's vars
    may set it for the play's own hosts.
 49. A loop that writes text (`{% for %}`) never walks what difference, intersect, union or
    symmetric_difference gives without sorting it: ansible-core makes them of sets, whose
    order changes from run to run, so the file changes at every deploy and restarts what
-   reads it (the Alertmanagers' peers, 2026-12-24). `reject('in', ...)` or
+   reads it (the Alertmanagers' peers). `reject('in', ...)` or
    `select('in', ...)` keeps the list's own order.
    Nor is union used anywhere: `(a + b) | unique` is the same list in its own order. One
-   written whole (`to_nice_json`) is no loop, and the site facts changed at every deploy
-   (2026-12-27).
+   written whole (`to_nice_json`) is no loop, and the site facts changed at every deploy.
 50. A list put together with `+` is parenthesised before a filter that takes the whole of
    it: `[a] + (b) | join(' ')` joins b alone, and a list plus a text fails the task (every
-   deploy that made a heartbeat check, 2026-12-24).
+   deploy that made a heartbeat check).
 51. A command that only reads apt's cache (apt-cache, apt-get -s) tries again when it
    fails (until): it takes no lock, so one that runs while the host's daily update
-   writes the cache ends with "Cache is out of sync" (a deploy failed on it, 2026-12-24).
+   writes the cache ends with "Cache is out of sync" (a deploy failed on it).
 52. A task has systemd read its units again with systemd_unit's daemon_reload: due, never
    true, "x is changed" or systemctl daemon-reload. Asked for whether or not anything
    changed, a deploy reloaded each host some hundred times, each a run of every generator
@@ -261,12 +260,12 @@
 53. A task with a condition never registers a name an earlier task of the same list
    registered: skipped, it registers too, and what the first one found is gone. The fetch
    --check cannot try was reported as changed, the fetch after it skipped, and the next
-   step went looking for the file: the first preview of a host stopped there (2026-12-27).
+   step went looking for the file: the first preview of a host stopped there.
 54. A role that makes a closed directory below one of deepops' own (deepops_dir,
    deepops_state_dir, deepops_cache_dir) makes that one first, in an earlier task or
    loop item: Ansible gives every parent it creates the mode of the directory asked for.
    The registry's 0700 closed /opt/deepops on a new controller, and the cluster bot's
-   account could not run its own Python below it (2026-12-27).
+   account could not run its own Python below it.
 3. No expression reads the internal `vars` dictionary (`x in vars`, `vars[...]`):
    ansible-core 2.20 deprecates it and 2.24 removes it. Test `x is defined`, or use
    the vars/varnames lookups for a computed name.
@@ -370,7 +369,7 @@ PACKAGE_DIRS = {
 # A backslash in a Python string literal that does not start a known escape. An octal
 # one (\1, \2) is valid Python but never meant in a condition: it is a regular
 # expression's backreference, unescaped to a control character (the kernel stream check
-# of storage_scale_client compared "\x02" and refused every kernel, 2026-12).
+# of storage_scale_client compared "\x02" and refused every kernel).
 INVALID_ESCAPE = re.compile(r"\\(?:\\|[\n'\"abfnrtvxuUN]|(.))", re.S)
 CONDITION_KEYS = ("when", "changed_when", "failed_when", "until")
 
@@ -978,7 +977,7 @@ class TaskRules(unittest.TestCase):
 
     def test_a_command_gated_by_a_file_says_itself_whether_it_ran(self):
         """changed_when: true wins over creates and removes, so a task that ran nothing was a
-        change on every host in every run (iocost turned off where it never was, 2026-12-26)."""
+        change on every host in every run (iocost turned off where it never was)."""
         seen, offenders = 0, []
         for path in ansible_files():
             for task, _ in conditioned_tasks(path):
@@ -993,7 +992,7 @@ class TaskRules(unittest.TestCase):
 
     def test_a_touch_changes_a_file_once(self):
         """`state: touch` moves the times of a file that is there, a change in every run
-        (cloud-init's switch on each host of each deploy, 2026-12-26), unless it keeps them or
+        (cloud-init's switch on each host of each deploy), unless it keeps them or
         runs only after a change."""
         seen, offenders = 0, []
         for path in ansible_files():
@@ -1196,7 +1195,7 @@ class TaskRules(unittest.TestCase):
         # A loop inside what a looped include runs takes item too, and Ansible warns "The
         # variable 'item' is already in use" while the inner loop hides the outer item
         # (one role's repositories looped over package_repos' repo.yml,
-        # whose own loop removes legacy files, 2026-11-25). The include's loop is named.
+        # whose own loop removes legacy files). The include's loop is named.
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
             for task in tasks(path):
@@ -1395,8 +1394,8 @@ class TaskRules(unittest.TestCase):
     def test_no_task_needs_a_python_library_for_docker(self):
         # community.docker's modules need the library docker or requests on the host. A role
         # that did not install it worked where another had: the removal of a container stopped
-        # on twenty nodes, and the Slurm build had it from the registry's role alone
-        # (2026-12-27). Docker's own command is there wherever Docker is (roles/docker,
+        # on twenty nodes, and the Slurm build had it from the registry's role alone.
+        # Docker's own command is there wherever Docker is (roles/docker,
         # roles/container_service tasks_from: removed).
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
@@ -1438,7 +1437,7 @@ class TaskRules(unittest.TestCase):
     def test_commands_debconf_may_ask_run_noninteractive(self):
         # Without a terminal debconf falls back to its Teletype frontend and reads
         # end-of-file as "no": pam-auth-update kept hand-edited PAM files, exited 0, and
-        # a node named SSSD for accounts while PAM never asked it (2026-11-23).
+        # a node named SSSD for accounts while PAM never asked it.
         asks = re.compile(
             r"\b(pam-auth-update|dpkg-reconfigure|mk-build-deps)\b"
             r"|\bapt(-get)?\s+(-\S+\s+)*(install|remove|purge|upgrade|dist-upgrade|full-upgrade)\b"
@@ -1470,7 +1469,7 @@ class TaskRules(unittest.TestCase):
     def test_a_package_task_waits_for_the_package_lock_one_way(self):
         # apt and dnf give up on a held lock in a minute (lock_timeout's default), and
         # unattended-upgrades holds dpkg's for longer: enroot's removal failed on two
-        # servers that way (2026-12-14). One wait for every package task, the site's.
+        # servers that way. One wait for every package task, the site's.
         want = "{{ deepops_package_lock_timeout }}"
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in map(scan.seen, ansible_files()):
@@ -1987,7 +1986,7 @@ class TaskRules(unittest.TestCase):
     def test_ansible_managed_only_in_a_template(self):
         # ansible_managed is defined for the template module's source alone: in a copy's
         # content (or any other module's arguments) it is undefined and fails the task at
-        # run time, which lint and the syntax check never see (ARA 219, 2026-11-23). A role
+        # run time, which lint and the syntax check never see (ARA 219). A role
         # variable that holds it fails the same way where a task writes it (ARA 842).
         scan, offenders = Scan(minimum=MINIMUM_FILES), []
         for path in tracked("roles/*/defaults/*.yml", "roles/*/vars/*.yml"):
@@ -2137,7 +2136,7 @@ class TaskRules(unittest.TestCase):
 
     def test_a_scratch_rpm_database_is_made_by_the_import(self):
         """rpmdb runs in a domain of its own under SELinux, which may write no database outside
-        /var/lib/rpm: Slurm's repository could not be signed on a bare Rocky Linux (2026-12-26).
+        /var/lib/rpm: Slurm's repository could not be signed on a bare Rocky Linux.
         rpmkeys --import makes the database it is given."""
         found = [
             rel(path)

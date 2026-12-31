@@ -1,7 +1,7 @@
 """OpenHPC's line moves as one: the tree's host and every node image upgrade the
 installed *-ohpc packages with the same task (roles/openhpc_software/tasks/line.yml), a
 running node never (its tree is another host's mount). The images had kept pmix-ohpc's
-first build while the tree moved on (2026-12-20)."""
+first build while the tree moved on."""
 
 import sys
 import unittest
@@ -54,7 +54,7 @@ class Line(unittest.TestCase):
 
     def test_an_open_mpi_built_against_pmix_brings_it(self):
         """Its package requires the library, not pmix-ohpc: dnf took another family's Open MPI
-        for it, and mpicc failed on libpmix.so.2 (Rocky Linux 10, 2026-12-26)."""
+        for it, and mpicc failed on libpmix.so.2 (Rocky Linux 10)."""
         packages = [
             "gnu16-compilers-ohpc",
             "openmpi5-pmix-gnu16-ohpc",

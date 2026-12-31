@@ -307,7 +307,7 @@ def await_database(timeout, sleep=time.sleep, clock=time.monotonic):
     """Wait until the server here answers queries: at once for a lone one, once it caught
     up for one of a Galera cluster. Raises RuntimeError past READY_WAIT. Which it is, the
     setting wsrep_on says: a lone server of 12.3 has every wsrep status all the same,
-    wsrep_ready OFF among them, and its backups waited for a cluster (2026-12-25)."""
+    wsrep_ready OFF among them, and its backups waited for a cluster."""
     if "ON" not in mysql("SHOW GLOBAL VARIABLES LIKE 'wsrep_on'", timeout).split():
         return
     until = clock() + READY_WAIT

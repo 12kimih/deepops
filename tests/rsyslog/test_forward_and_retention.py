@@ -7,7 +7,7 @@ rendered file is checked by a copy of the host's rsyslogd (outside its AppArmor 
 
 The client logs expire by modification time only: under tmpfiles' default age-by
 (abcmABM) a read renews an entry (its access time), and on the log server no day folder
-went in the 90 days the role promised (2026-12). Run by the host's systemd-tmpfiles on
+went in the 90 days the role promised. Run by the host's systemd-tmpfiles on
 a scratch tree. Each part is skipped where its program is not installed."""
 
 import os

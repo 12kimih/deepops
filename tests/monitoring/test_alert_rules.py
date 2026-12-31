@@ -28,7 +28,7 @@ RULES = promtool_runner.ROOT / "roles/prometheus/files/rules"
 MAX_STEPS = 1500
 # How long an alert keeps firing after its condition last held (keep_firing_for), the
 # same on every alert: a missed scrape (a node_exporter timing out while an NFS server
-# stalled, 2026-12-02 14:45-15:00) made the alerts on that host's series resolve and
+# stalls) would make the alerts on that host's series resolve and
 # fire again, each time a new Slack message. Rule files are installed as written and
 # read as written by promtool, the smoke test and the dashboards' checks, so the value
 # is in each alert; this is the one it must be. Watchdog is the heartbeat. It is the
@@ -79,7 +79,7 @@ def eval_order():
 
 # A case runs against the rule files it reads, not all of them: promtool evaluates every
 # rule it is given once a step, so one run of every case against every file evaluated
-# ten times the rules the cases read, six minutes on one CPU (2026-12-13). What a file
+# ten times the rules the cases read, six minutes on one CPU. What a file
 # or a case reads: a series a rule records (by its name, or a __name__ matcher), and an
 # alert's ALERTS series (by its alertname, every alert's without one).
 NAME = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*")
@@ -308,7 +308,7 @@ class AlertRuleTests(unittest.TestCase):
         self.assertLess(order.index("components"), order.index("os-updates"))
 
     def test_every_case_fits_its_files_step(self):
-        """2026-11-26: two cases of daily samples spanning 10 and 40 days sat in the
+        """Two cases of daily samples spanning 10 and 40 days sat in the
         minute file, 72,000 of its 76,834 steps, and the test took nine minutes. A case
         spanning days belongs in the file that evaluates hourly."""
         for name in CASE_FILES:
@@ -454,7 +454,7 @@ class AlertRuleTests(unittest.TestCase):
 
 
 class Watchdog(unittest.TestCase):
-    """The heartbeat stops while Slack refuses the notices (the review of 2026-12-10):
+    """The heartbeat stops while Slack refuses the notices (the review of):
     AlertmanagerNotificationsFailing goes through the receiver that fails, so only the
     external check can say it. The metric and its labels are Alertmanager 0.35's
     (notify/metrics.go: notifications_failed_total, labels integration and reason, made

@@ -44,7 +44,7 @@
         # What the host needs is marked installed by name before the plan, so no removal
         # can take it as a dependency nothing else holds, whichever role ran first: a
         # desktop's purge would have autoremoved libopengl0, which jobs load and which
-        # the driver role installs by name only once it runs (2026-11-22). Only what is
+        # the driver role installs by name only once it runs. Only what is
         # installed and marked automatic, and of a pattern's matches only what the
         # removal would free that is not built for one kernel: a pattern
         # (linux-image-*) also matches the old kernels, which must stay automatic for
@@ -73,7 +73,7 @@
         # keep the protected ones that are not one kernel's
         # (plugins/filter/packages.py, packages_kept_by_pattern), a kept server set's
         # among them: the refusal below holds those too, and a bare Ubuntu whose desktop
-        # set stays could not lose fwupd, which brought udisks2 (2026-12-26).
+        # set stays could not lose fwupd, which brought udisks2.
         - name: Work out what removing them frees before any mark (Debian)
           ansible.builtin.command:
             argv: "{{ ['apt-get', '-s', '-q', 'remove', '--autoremove'] + host_baseline_installed }}"
@@ -455,8 +455,8 @@
         # The copy rpm kept of a configuration file deepops wrote (an edit: or file: item
         # of the record read above, before the role that wrote it gave up its claim) is
         # deepops' own leftover when no component that stays claims the file: it goes
-        # with the package, as Debian's purge takes a conffile (2026-12-20:
-        # dnf-automatic's, left on every node once its policy went off). One a component
+        # with the package, as Debian's purge takes a conffile (for
+        # one, dnf-automatic's, left on every node once its policy went off). One a component
         # that stays still claims was put back in place (below). A copy of a file no
         # record names is the site's own edit: kept, and reported (host_audit
         # prompt_copies).

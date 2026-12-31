@@ -1,6 +1,6 @@
 ---
 # Before a file a container mounts is written: a directory in its place is the one
-# `docker run -v` made when the file was missing (2026-06: the registry's config.yml),
+# `docker run -v` made when the file was missing (the registry's config.yml),
 # and goes when it holds nothing or only the file a later template wrote into it.
 # Anything else in it stops the run instead of being removed.
 #   ansible.builtin.include_role:

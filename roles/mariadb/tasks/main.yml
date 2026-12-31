@@ -32,7 +32,7 @@
 # that runs stays as it is until its upgrade (upgrade.yml, which reads this file first). A
 # package only the newer series has (mariadb-server-galera, since 12.3) takes the server
 # with it: five servers of one cluster went at once, before their backup and their stop in
-# turn (2026-12-25).
+# turn.
 - name: Install MariaDB
   repo_package:
     name: "{{ mariadb_packages }}"

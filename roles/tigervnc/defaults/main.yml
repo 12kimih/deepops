@@ -24,7 +24,7 @@ tigervnc_localhost: true
 # reconnections would lock the person out. A rejected client that already hung up also
 # leaves Xvnc in a loop that writes to its log until the disk is full: the refusal
 # cannot be sent, the socket stays writable, and VNCServerST::processSocketWriteEvent
-# does not know a socket that is closing (1.16.2, and master on 2026-12-12).
+# does not know a socket that is closing (1.16.2, and master).
 # session: the name of a file of /usr/share/xsessions, an X11 session of the desktop below.
 tigervnc_options:
   session: "{{ {'Debian': 'ubuntu', 'RedHat': 'gnome'}[ansible_facts.os_family] }}"

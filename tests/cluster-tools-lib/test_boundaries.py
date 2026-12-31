@@ -95,7 +95,7 @@ class BoundaryTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(alive.stdout, "", "what it started is gone too")
         # The block ending while the program is still starting its child: a child forked
-        # as the SIGTERM went out escaped it (a loaded host, 2026-12-07), the SIGKILL after
+        # as the SIGTERM went out escaped it (a loaded host), the SIGKILL after
         # takes it.
         for _ in range(5):
             with proc.stream(["bash", "-c", 'sleep "$0" & wait', marker], silence=5):
@@ -243,7 +243,7 @@ class BoundaryTests(unittest.TestCase):
 
     def test_trees_are_walked_through_the_shared_walker(self):
         """A listing moves the directory's access time: the weekly scan of a home server
-        wrote 1.6 million inodes that way (2026-12-07). cleanup.walk, scandir and names
+        wrote 1.6 million inodes that way. cleanup.walk, scandir and names
         read without."""
         found = {
             p.name

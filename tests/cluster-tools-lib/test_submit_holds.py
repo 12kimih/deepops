@@ -106,7 +106,7 @@ class HoldTests(unittest.TestCase):
             self.assertIn("submit_holds_people{} 0", prom.read_text())
 
     def test_a_silent_directory_lifts_no_hold(self):
-        """2026-12-26: a login without an account here was "not held", so every hold went while
+        """A login without an account here was "not held", so every hold went while
         the directory did not answer."""
         with tempfile.TemporaryDirectory() as d:
             cfg, holds, prom = Path(d, "c.json"), Path(d, "holds"), Path(d, "h.prom")

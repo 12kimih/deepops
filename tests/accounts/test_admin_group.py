@@ -91,7 +91,7 @@ class AdminGroup(unittest.TestCase):
         self.assertTrue(condition(refuse["assert"]["that"], {"retire_local_kept": ["admin1"]}))
 
     def test_a_membership_only_the_files_have_is_put_back(self):
-        # userdel emptied every lab's group on the account source (2026-12-16): the people
+        # userdel emptied every lab's group on the account source: the people
         # kept their accounts and lost the folders of their groups.
         note = task("Note the memberships the directory does not have")
 

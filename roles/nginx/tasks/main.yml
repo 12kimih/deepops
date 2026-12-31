@@ -10,7 +10,7 @@
 
 # "Address already in use" is an error of its log alone: reloaded, nginx keeps what it had
 # and its unit stays active (the web gateway beside the registry cache's proxy, whose
-# container held 443, 2026-12-28).
+# container held 443).
 - name: Refuse a port of the caller's another holds
   ansible.builtin.include_role:
     name: container_service

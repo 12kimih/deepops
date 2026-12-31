@@ -6,7 +6,7 @@ The scopes the bot needs are its manifest's (cluster_bot.commands needed(), by t
 shape here, CONFIG's shape), but the app's
 settings in Slack decide what the token has, and they change only when the owner
 imports the manifest again: a feature added since fails with missing_scope at the first
-person who uses it (2026-11-27). This reads what the token was granted (auth.test's
+person who uses it. This reads what the token was granted (auth.test's
 x-oauth-scopes) and writes, for node_exporter (TEXTFILE_DIR/cluster-bot-scopes.prom):
 
   cluster_bot_scope_missing{scope}                1 for each scope needed and not granted

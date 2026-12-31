@@ -135,7 +135,7 @@ class NhcConf(unittest.TestCase):
         self.assertNotIn("check_hw_ib", conf("redhat.yml", "RedHat"), "a host without the fact's ports")
 
     def test_a_port_once_up_stays_expected_whatever_a_deploy_finds(self):
-        """2026-12-26: a deploy while a port was down, or trained low, wrote the file without it,
+        """A deploy while a port was down, or trained low, wrote the file without it,
         and the node it had drained went back to its jobs with the fault."""
 
         def port(name, rate="200", state="ACTIVE", phys="LinkUp"):
@@ -257,7 +257,7 @@ class NhcConf(unittest.TestCase):
         off = conf("debian.yml", "Debian", slurm_job_private_dirs=[])
         self.assertIn("check_fs_free / 5%", off)
         self.assertNotIn("/var/spool", off)
-        # 2026-12-24: 5% of a disk of 1.6 TiB drained a node with 74 GiB free.
+        # 5% of a disk of 1.6 TiB drained a node with 74 GiB free.
         points = {"/": {"mount": "/", "size_total": 1600 * 2**30},
                   "/var/spool": {"mount": "/var/spool", "size_total": 200 * 2**30}}  # fmt: skip
         with mock.patch.dict(FACTS, mount_points=points):
@@ -336,7 +336,7 @@ class FirstDeploy(unittest.TestCase):
     def test_the_filesystems_it_checks_are_mounted_before_it_is_written(self):
         """nhc.conf names the mount point each path is on as the deploy finds it: written
         before job-scratch.yml mounts the job directories' own, a first deploy checked /
-        for them, and only the next one the filesystem (2026-12-28)."""
+        for them, and only the next one the filesystem."""
         order = [p["import_playbook"] for p in yaml.safe_load((ROOT / "playbooks/slurm-cluster.yml").read_text())
                  if p.get("vars", {}).get("deepops_phase") == "install"]  # fmt: skip
         self.assertLess(order.index("slurm-cluster/job-scratch.yml"), order.index("slurm-cluster/nhc.yml"))

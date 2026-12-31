@@ -3,7 +3,7 @@
 # removes in this same run: where pyxis is wanted, plugstack.conf.d/pyxis.conf names the
 # plugin where the package puts it; elsewhere the entry goes. The entry is rendered here,
 # not left to a play that may not run, because a `required` plugin that cannot load
-# aborts slurmd (2026-11-20: an entry naming the retired /usr/local/lib/slurm outlived
+# aborts slurmd (an entry naming the retired /usr/local/lib/slurm outlived
 # the source build and stopped every slurmd). Clients load SPANK plugins too; slurmctld
 # never does. https://slurm.schedmd.com/spank.html
 #

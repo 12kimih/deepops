@@ -108,7 +108,7 @@ class TheTwin(unittest.TestCase):
             order(partition={"PriorityTier": 0})
 
     def test_every_node_gives_exactly_what_its_own_gpus_leave(self):
-        """2026-12-29: one twin with the least of its nodes held a node of one GPU, with 82
+        """One twin with the least of its nodes held a node of one GPU, with 82
         cores to spare, to the 12 of the nodes of eight it shared a partition with."""
         variables = server(threads=1, cores=96, per_gpu=10)
         full = variables["hostvars"]["s1"]["slurm_node_conf"]
@@ -123,7 +123,7 @@ class TheTwin(unittest.TestCase):
                          [("shared.cpu", "s2", 4), ("shared.cpu2", "s1,s3", 12), ("shared.cpu3", "s4", 82)])  # fmt: skip
 
     def test_unlike_nodes_share_memory_by_the_tightest(self):
-        """2026-12-30: nodes of one GPU type stood in partitions of their own, since a node of
+        """Nodes of one GPU type stood in partitions of their own, since a node of
         more cores lowered every job's memory in a common one, and jobs were preempted in the
         first beside free GPUs of the second."""
         variables = server(cores=96, per_gpu=10)

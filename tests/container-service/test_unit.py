@@ -2,7 +2,7 @@
 
 PartOf=docker.service stops it when docker.service stops, and Restart=always does not
 undo a stop; starting docker.service started nothing back, so a Docker stop and start
-(by hand, or the docker role's socket repair) left every container down (2026-11-22).
+(by hand, or the docker role's socket repair) left every container down.
 WantedBy=docker.service starts it with Docker; systemd_unit enables an enabled unit
 again, so a unit that gains it gets the link."""
 
@@ -142,7 +142,7 @@ class Unit(unittest.TestCase):
         self.assertNotIn("ExecCondition=", self.unit())
 
     def test_each_argument_reaches_the_program_as_given(self):
-        """2026-12-03: the args went into ExecStart raw, so systemd split one at a space
+        """The args went into ExecStart raw, so systemd split one at a space
         and would expand a $ or % in it (node-exporter's unit-include was hand-quoted for
         it). Each is now one word, escaped as the environment is (systemd_exec_arg)."""
         unit = self.unit(args=["--x=^(a|b)$", "--y=50%", "--z=a b"])
@@ -164,7 +164,7 @@ class Unit(unittest.TestCase):
         """Each container runs in deepops' services' slice (--cgroup-parent), which every
         service shares as one budget (docs/deepops/service-budget.md): none states a CPU
         or memory limit of its own, in a key or hidden in options. A cap of its own held
-        the node exporter's scrapes back half of the time (2026-12-15: throttled in 58%
+        the node exporter's scrapes back half of the time (throttled in 58%
         of its CPU periods at --cpus=0.5)."""
         template = (ROOT / "roles/container_service/templates/container.service.j2").read_text()
         self.assertIn("--cgroup-parent={{ deepops_services_slice }}", template)

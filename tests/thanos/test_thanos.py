@@ -78,7 +78,7 @@ class Sidecar(unittest.TestCase):
 
 class Alertmanagers(unittest.TestCase):
     """The hosts' Alertmanagers are one cluster, so an alert each host's Prometheus raises is
-    posted once and repeats at the one interval (each posted it on its own, 2026-12-24)."""
+    posted once and repeats at the one interval (each posted it on its own)."""
 
     def variables(self, host="h1", hosts=("h1", "h2", "h3"), **more):
         addresses = {h: f"192.0.2.{i}" for i, h in enumerate(hosts, 1)}

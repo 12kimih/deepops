@@ -92,7 +92,7 @@ _slurm_required_plugins_since: "{{ slurm_required_plugins_since | combine({_slur
 # plugin was built (packages-build.yml).
 # A build's own output (the unpacked tree, every compile line: megabytes) goes to a log
 # in the build account's home, not into the task's result, which the run history stores
-# whole: ARA's server refuses a body that large (Django's 2.5 MiB upload limit, 2026-12-12)
+# whole: ARA's server refuses a body that large (Django's 2.5 MiB upload limit)
 # and the run's record lost the task. A failed build prints the log's end; the log stays
 # for the rest. argv: _slurm_build_logged + [log file] + the command.
 _slurm_build_logged:

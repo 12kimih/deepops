@@ -2,7 +2,7 @@
 # An upgrade's configuration, worked out and judged with everything still running
 # (playbooks/slurm-cluster/slurm-upgrade.yml, its first play): what conf-change.yml refuses
 # was refused in the controllers' play, with their slurmctld stopped and its packages the new
-# release's, and the scheduler stayed down until somebody ran it again (2026-12-28).
+# release's, and the scheduler stayed down until somebody ran it again.
 - name: Read this host's platform
   ansible.builtin.include_tasks: setup-role.yml
 

@@ -440,7 +440,7 @@ class TheRun(Base):
         )
 
     def test_a_service_account_in_a_person_s_range_keeps_its_sessions(self):
-        """2026-12-15: deepops' service accounts may hold numbers from UID_MIN on (slurm's
+        """Deepops' service accounts may hold numbers from UID_MIN on (slurm's
         22078); a session of one is a service's (cluster_tools.accounts)."""
         self.w.mine, self.w.services = 2002, frozenset({2001})
         run, _ = self.started([self.private()])
@@ -624,7 +624,7 @@ class TheRun(Base):
         self.assertIn("scontrol delete ReservationName=maintenance", self.words())
 
     def test_the_end_of_a_window_nobody_works_in_opens_the_cluster(self):
-        """2026-12-21: a by_hand window nobody started held the cluster closed past its
+        """A by_hand window nobody started held the cluster closed past its
         end, a day at a time. Its end opens it, the work said not done."""
         hand = {"kind": "by_hand", "what": "NVIDIA driver 620, reboot"}
         run, _ = self.started([hand])
@@ -679,7 +679,7 @@ class TheRun(Base):
         self.assertEqual(len([t for c, _, t in chat.posts if c == "#status"]), 1)
 
     def test_a_window_nobody_confirmed_is_called_off_at_its_start(self):
-        """2026-12-21: a window stated a week before ran at its hour while the person
+        """A window stated a week before ran at its hour while the person
         responsible had forgotten it. Without a go-ahead its start takes nothing."""
         self.w.queue = [job(1, "x", "2026-12-12T00:00")]
         run, chat = self.started([{"kind": "stop"}], confirmed=False)
@@ -867,7 +867,7 @@ class TheRun(Base):
         self.assertEqual(self.started([{"kind": "stop"}])[0].logins_work(), silent)
 
     def test_the_check_says_what_would_hold_the_end(self):
-        """2026-12-16: the check said ready, and the window it was asked about was held by the
+        """The check said ready, and the window it was asked about was held by the
         login check, which it had left out."""
         cfg = self.config([{"kind": "by_hand", "what": "x"}])
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -879,7 +879,7 @@ class TheRun(Base):
         self.assertIn("logins: no SSH server answers on port 22", out.getvalue())
 
     def test_a_port_is_asked_where_the_ssh_server_takes_it(self):
-        """2026-12-16: a port taken at the public address alone was asked at the loopback."""
+        """A port taken at the public address alone was asked at the loopback."""
         said = (
             "port 22\nport 7777\nlistenaddress 192.0.2.7:7777\nlistenaddress 127.0.0.1:22\n"
             "listenaddress [::]:22\nlistenaddress 0.0.0.0:2222\n"
@@ -984,7 +984,7 @@ class TheRun(Base):
         run, chat = self.started([self.move()])
         run.tick_now()
         run.tick_now()
-        # 2026-12-06: one DM for the jobs a move touches, saying each one's fate by how
+        # One DM for the jobs a move touches, saying each one's fate by how
         # it stands; the cancel's own notice no longer repeats the same job, and nobody
         # reads a cancel into a job that is still to start.
         self.assertEqual(sorted(chat.dms), [(mw.MOVE_KIND, "user2", True)])
@@ -1116,7 +1116,7 @@ class TheRun(Base):
                          if c == "#admin" and "terminate-user failed for alice, bob" in t])  # fmt: skip
 
     def test_on_report_everything_is_worked_out_and_said_and_nothing_taken(self):
-        """2026-12-10: dry_run silenced Slack and nothing else: the jobs were cancelled,
+        """dry_run silenced Slack and nothing else: the jobs were cancelled,
         the sessions ended and the directories moved, unseen. The window's mode is every
         enforcer's (cluster_tools.enforcement): on report it is worked out, listed and
         posted as it would run, in words that say nothing is taken yet, and takes nothing;
@@ -1177,7 +1177,7 @@ class TheRun(Base):
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "Slurm did not answer" in t])
 
     def test_a_work_is_never_carried_while_its_jobs_may_still_run(self):
-        """2026-12-10: a stop that failed was only noted, and the work went on: a
+        """A stop that failed was only noted, and the work went on: a
         directory renamed away under a running job, and the window recorded done. Before
         each work Slurm is read again; a work whose jobs it does not list as gone is
         skipped, and the skip is what the alert reads, not only a line in Slack."""
@@ -1251,7 +1251,7 @@ class Works(Base):
         self.assertEqual(oct((self.w.dir / "home/alice/from-data").stat().st_mode & 0o777), "0o755")
 
     def test_a_move_never_follows_what_a_person_put_in_its_way(self):
-        """2026-12-06: the move runs as root inside each owner's home, which the owner
+        """The move runs as root inside each owner's home, which the owner
         writes in. A link named as the subdirectory took the rename (and the new
         directory's chown) wherever its owner pointed it: another person's home, a file
         of the system's. A subdirectory, or a home, that is not the owner's own directory
@@ -1460,7 +1460,7 @@ class Works(Base):
         return sorted(p.name for p in (self.w.dir / "tmp").iterdir())
 
     def test_private_dirs_one_entry_that_goes_or_cannot_move_leaves_the_rest_moving(self):
-        """2026-12-07: a socket its dying owner removed between the look at it and its
+        """A socket its dying owner removed between the look at it and its
         rename ended the move. The rest stayed behind and the window said done."""
         for name in ("a.sock", "dead", "held", "z.txt"):
             (self.w.dir / "tmp" / name).write_text("x")
@@ -1495,7 +1495,7 @@ class Works(Base):
         run, chat = self.started([self.private()])
         with mock.patch.object(private_dirs, "migrate", side_effect=OSError(5, "Input/output error")):
             run.tick_now()
-        # 2026-12-10: the settings stayed on, and every login opened on an instance its
+        # The settings stayed on, and every login opened on an instance its
         # entries had not reached. Cut short, the work takes them back.
         self.assertFalse((self.w.dir / "namespace.conf").exists(), "the settings are taken back")
         self.assertTrue((self.w.dir / "tmp" / "mine.txt").exists(), "the shared view is whole again")
@@ -1579,7 +1579,7 @@ class Works(Base):
         )
 
     def test_private_dirs_move_once_the_ended_sessions_processes_are_gone(self):
-        """2026-12-09: 20 people's detached tmux outlived the window: logind ends no
+        """20 people's detached tmux outlived the window: logind ends no
         session it already counts as closing."""
         wait = mw.SESSION_WAIT
         for seconds, stuck, took, said in (
@@ -1605,7 +1605,7 @@ class Works(Base):
                 )
 
     def test_private_dirs_move_nothing_unless_every_session_ended(self):
-        """2026-12-10: loginctl silent or refused, or processes that outlived the kill,
+        """loginctl silent or refused, or processes that outlived the kill,
         were only noted: the entries moved out from under the sessions still open, and
         the work was recorded done. Each takes the settings back and moves nothing."""
         for how in ("loginctl silent", "terminate refused", "processes outlive the kill", "no site facts"):
@@ -1636,7 +1636,7 @@ class Works(Base):
                 )
 
     def test_a_manager_left_failed_by_the_ending_is_cleared_once_its_processes_are_gone(self):
-        """2026-12-09: Ubuntu gives a user manager 5 s to stop; two people's took longer,
+        """Ubuntu gives a user manager 5 s to stop; two people's took longer,
         failed, and HostUserManagersFailed rang for 4 h over what the window itself did."""
         self.w.sessions = [(2001, "alice"), (2002, "bob"), (2003, "admin1")]
         self.w.dying, self.w.stuck, self.w.managers_failed = {2001: 999, 2002: 3}, {2001}, {2001, 2002, 2003}
@@ -1661,7 +1661,7 @@ class Works(Base):
         )
 
     def test_private_dirs_switch_first_then_end_the_sessions_then_move(self):
-        """2026-12-05: with the sessions ended first, a login in the seconds before the
+        """With the sessions ended first, a login in the seconds before the
         switch kept the shared view while its entries moved out of it. The switch comes
         first and is seen to work, then every session still open ends, then entries move."""
         run, _ = self.started([self.private()])
@@ -1676,7 +1676,7 @@ class Works(Base):
         )
 
     def test_private_dirs_move_only_what_an_account_that_logs_in_owns(self):
-        """2026-12-06: every UID from the first person's up moved, so nobody's entries
+        """Every UID from the first person's up moved, so nobody's entries
         (65534) and a service account's with a person's UID would have left the shared
         directory their processes keep using."""
         account = types.SimpleNamespace(pw_name="svc", pw_shell="/usr/sbin/nologin")
@@ -1710,7 +1710,7 @@ class Works(Base):
         self.assertTrue([t for c, _, t in chat.posts if c == "#admin" and "does not get its own" in t])
 
     def test_private_dirs_with_no_one_to_prove_them_with_are_skipped(self):
-        """2026-12-06: carried without a proof, a switch that did not take would end
+        """Carried without a proof, a switch that did not take would end
         everyone's session and move their entries out of their sight. No login to prove
         it with (none set, or every one excluded): nothing written, ended or moved."""
         run, chat = self.started([self.private()], login_users=[])
@@ -1739,7 +1739,7 @@ class Works(Base):
 class Taking(Base):
     """Nothing is taken without a person's go-ahead for the window as it stands, begun and
     not past its end, in whatever state the file says it is. The reservation, jobs and
-    sessions of a whole cluster hang on it (2026-12-21)."""
+    sessions of a whole cluster hang on it."""
 
     # What of the modules the works rest on only reads (or gives back); the rest takes.
     READS = {
@@ -1864,7 +1864,7 @@ class Taking(Base):
 
 
 class OneRunAtATime(Base):
-    """2026-12-07: the timer's look took the phase "running" of a window an administrator was
+    """The timer's look took the phase "running" of a window an administrator was
     carrying for a run that had been interrupted, and opened the cluster in the middle."""
 
     def setUp(self):

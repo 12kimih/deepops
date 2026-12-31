@@ -8,7 +8,7 @@ One canvas for each (channel, TITLE): created once, its ID in the record the cal
 lasts a day at most), and read-only for the channel's members (canvases.access.set; a
 refusal is logged, never fatal). One deleted in Slack is made again (its ID forgotten), and
 so is one whose tab has another title: Slack names a canvas's tab when it is made and a
-rename leaves the tab as it was (2026-12). Not in a channel whose tabs only its managers may
+rename leaves the tab as it was. Not in a channel whose tabs only its managers may
 change: Slack lets the bot delete the canvas there and refuses any new one
 (restricted_action), so it stays, and one that was never made is a failure that says what to
 change. A record lost takes over the channel's tab of that title, so no second one is made.

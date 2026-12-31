@@ -73,7 +73,7 @@ class Commits:
     """What TIPS and all before them did, read once: each commit's first parent, and what it
     changed against that (a merge: what it lands). One git each for the line of every side
     branch, for every question about a commit and for every pair of commits compared was six
-    minutes for a push of 135 commits (2026-12-26)."""
+    minutes for a push of 135 commits."""
 
     def __init__(self, tips: list[str]) -> None:
         self.parent: dict[str, str | None] = {}

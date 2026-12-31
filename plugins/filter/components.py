@@ -41,7 +41,7 @@ on another host (component_hosts) takes them as a run read them from each host
 (roles/peer_read), never from hostvars, which hold another host's facts only when the run
 contacted it or the fact cache kept them. A run limited with -l, or one after the cache's
 day, saw no GPUs and no BMC on the hosts it left out, and Prometheus stopped scraping
-their DCGM and IPMI exporters (2026-12-14).
+their DCGM and IPMI exporters.
 
 A component with not_with: is absent on a host where any component it names is present
 (the log client on the log server itself, which would forward its lines to itself).
@@ -391,7 +391,7 @@ def component_hosts(registry, groups, component, facts=None, unknown="absent", c
     that bear on COMPONENT, for every host together. Ansible works a variable out again
     at each mention, some settings name this one five times, and the whole map for each
     of 31 hosts took 0.3 s a mention: a task that named Alertmanager's service took 14 s,
-    whatever it did (2026-12-26)."""
+    whatever it did."""
     hosts = machines(groups, *groups)
     hardware = "hardware" in (registry.get(component) or {})
     if hardware and facts is None:

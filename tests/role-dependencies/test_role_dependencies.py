@@ -5,7 +5,7 @@ its dependencies' settings, each with its own dependencies' again, once for ever
 that leads to one (ansible.playbook.role.Role.get_default_vars, get_vars). A settings role
 that names another settings role therefore costs every role above both, many times over:
 deploy_defaults, the largest, was named by ten of them, and the merging was a quarter to
-a third of a play over 31 hosts (2026-12-26).
+a third of a play over 31 hosts.
 
 And at the end of each of those ways Ansible makes a pass over every host to mark the role
 complete (Role.compile's role_complete, never skipped for a role that runs no task): 0.17 s

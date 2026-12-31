@@ -107,7 +107,7 @@ def git(cwd, *args):
 class Reads(unittest.TestCase):
     def test_an_expression_ends_where_its_braces_close(self):
         """Read to the first }}, podman's ID ranges ended inside a mapping: the two settings
-        after it were nobody's, and a change of either put no host behind (2026-12-26)."""
+        after it were nobody's, and a change of either put no host behind."""
         for text, found in (
             (
                 "{{ a | combine({'k': {'u': b}}) | f(c) }} x {{ d }}",
@@ -270,7 +270,7 @@ class SharedDefaults(unittest.TestCase):
                     self.assertEqual(moved, set())
 
     def test_a_whole_deploy_a_playbook_imports_counts_for_nobody(self):
-        """2026-12-26: warewulf-image.yml imports slurm-cluster.yml and applies facts: each
+        """warewulf-image.yml imports slurm-cluster.yml and applies facts: each
         line of a playbook put facts behind on every host."""
         self.assertIn("playbooks/provisioning/warewulf-image.yml", self.closure.playbooks({"warewulf"}))
         for role in ("facts", "warewulf", "component_record"):
@@ -311,13 +311,13 @@ class Digest(unittest.TestCase):
         self.assertEqual(set(self.digests()["n1"]), {"app", "other", "component_record"})
 
     def test_a_role_fix_moves_that_component_on_every_host_and_nothing_else(self):
-        # 2026-11-26: the same version, newer code; only the digest tells the hosts apart
+        # The same version, newer code; only the digest tells the hosts apart
         before = self.digests()
         self.edit("roles/app/tasks/main.yml", "dest: /etc/app.conf", "dest: /etc/app.conf\n    mode: '0644'")
         self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
 
     def test_a_collection_bump_moves_the_components_that_use_it(self):
-        """2026-12-26: a new version of a collection put no host behind, though its modules
+        """A new version of a collection put no host behind, though its modules
         are what the tasks run there."""
         pins = self.repo / "roles/requirements.yml"
         pins.write_text(
@@ -363,7 +363,7 @@ class Digest(unittest.TestCase):
                 False,
             ),  # another's entry
             ("roles/helper/vars/main.yml", "app: {group: all}", "app: {group: g}", True),  # its own entry
-            # 2026-12-15: one role added to the platforms' pending lists put every component
+            # One role added to the platforms' pending lists put every component
             # of every cluster behind
             ("roles/helper/vars/main.yml", "pending: [other]", "pending: [other, third]", False),
             ("roles/helper/vars/main.yml", "pending: [other]", "pending: [other, app]", True),  # its own role
@@ -380,7 +380,7 @@ class Digest(unittest.TestCase):
                 True,
             ),  # which platform it is
             ("roles/component_record/tasks/main.yml", "record", "record2", False),  # its own digest
-            # 2026-11-28: cluster_tools_lib installs its modules by a fileglob, so no fix
+            # cluster_tools_lib installs its modules by a fileglob, so no fix
             # to one ever moved a digest
             ("roles/globs/files/mods/a.py", "A = 1", "A = 2", True),  # installed by a fileglob
             ("roles/globs/files/tree/conf/b.conf", "b", "b2", True),  # in a directory copied whole
@@ -396,7 +396,7 @@ class Digest(unittest.TestCase):
                     self.edit(rel, new, old)
 
     def test_a_filter_moves_who_names_it_and_a_value_its_default_works_out(self):
-        """2026-12-28: 102 components were behind on every host for a function none of them names."""
+        """102 components were behind on every host for a function none of them names."""
         (self.repo / "plugins/filter/used.py").write_text(
             "def inner(x):\n    return str(x)\n\n\ndef mine(x):\n    return inner(x)\n\n\ndef another(x):\n    return x\n\n\n"
             "class FilterModule:\n    def filters(self):\n        return {'myfilter': mine, 'another': another}\n"
@@ -463,7 +463,7 @@ class Digest(unittest.TestCase):
         )
 
     def test_a_shared_role_has_its_own_digest_and_its_parts_count_for_who_includes_them(self):
-        """2026-11-29: the cluster_tools package (pulled in whole by eighteen roles) moved
+        """The cluster_tools package (pulled in whole by eighteen roles) moved
         all eighteen digests at every fix, and the owner was told to run eighteen
         playbooks where any one of them installs the release. A shared role's whole run is
         its own digest; a part a role includes with tasks_from still counts for that role."""
@@ -497,7 +497,7 @@ class Digest(unittest.TestCase):
 
     def test_what_a_state_file_picked_at_run_time_includes_counts(self):
         """65 roles pick their tasks file by state (include_tasks: "{{ x_state }}.yml");
-        what those files included never counted (2026-11-29: the cluster_tools_lib command
+        what those files included never counted (the cluster_tools_lib command
         and config parts every tool's present.yml includes)."""
         (self.repo / "roles/app/tasks/present.yml").write_text(
             "- ansible.builtin.include_role:\n    name: helper\n    tasks_from: other\n"
@@ -519,7 +519,7 @@ class Digest(unittest.TestCase):
         self.assertEqual(self.moved(before, self.digests()), {("n1", "app"), ("n2", "app")})
 
     def test_what_it_reads_of_a_role_it_never_runs_counts_by_the_config(self):
-        """2026-11-27: cluster_tools reads the roster (people, through people_roster and
+        """cluster_tools reads the roster (people, through people_roster and
         people.yml) and every host's disk_quota_filesystems (hostvars), all owned by
         roles it never runs: a change to either never moved its digest."""
         cases = [
@@ -535,7 +535,7 @@ class Digest(unittest.TestCase):
                 self.edit(rel, new, old, root=self.config)
 
     def test_a_default_it_reads_of_an_inert_role_counts(self):
-        """2026-12-16: every login leftover kind went to enforce in deploy_defaults, a role
+        """Every login leftover kind went to enforce in deploy_defaults, a role
         of defaults and checks alone (inert), and no host's host_evidence moved where the
         config said nothing: the servers kept recording and ended nothing. What an inert
         role does on a host is nothing, but the defaults it gives are what the code reads."""
@@ -561,7 +561,7 @@ class Digest(unittest.TestCase):
                     self.edit("roles/check/defaults/main.yml", new, old)
 
     def test_a_setting_a_default_names_counts_by_the_config(self):
-        """2026-12-14: the gateway's upstream defaults to grafana_upstream, whose default,
+        """The gateway's upstream defaults to grafana_upstream, whose default,
         in a role of defaults alone (inert), names grafana_port: a site's grafana_port
         never moved the gateway's digest, and the deploy left its upstream on the old port."""
         self.edit("roles/app/meta/main.yml", "  - role: check\n", "  - role: check\n  - role: paths\n")
@@ -581,7 +581,7 @@ class Digest(unittest.TestCase):
         self.assertEqual(self.moved(before, self.digests()), {("n1", "app")})
 
     def test_the_switch_of_a_component_a_default_names_counts(self):
-        """2026-12-20: fail2ban lets the cluster bot in from cluster_bot_host, a default
+        """fail2ban lets the cluster bot in from cluster_bot_host, a default
         that names the bot's entry of the component map (component_hosts(groups,
         'cluster_bot')); turning the bot on moved no fail2ban digest, the deploy left
         fail2ban as it was, and the bot was kept out of every host."""
@@ -605,7 +605,7 @@ class Digest(unittest.TestCase):
         self.assertIn(("n1", "app"), self.moved(before, self.digests()))
 
     def test_a_comment_in_a_yaml_config_file_moves_nothing(self):
-        """2026-12-09: a comment fixed in people.yml put every component of every host
+        """A comment fixed in people.yml put every component of every host
         behind; a YAML config file counts by what it says, another file by its bytes."""
         before = self.digests()
         self.edit(
@@ -616,7 +616,7 @@ class Digest(unittest.TestCase):
         self.assertEqual({c for _, c in self.moved(before, self.digests())}, {"app"})
 
     def test_the_people_count_for_one_role_alone(self):
-        """2026-12-17: one new person put every component that reads the roster behind, 31
+        """One new person put every component that reads the roster behind, 31
         of them on every host. Who is in it is the digest of the role whose playbook
         applies it everywhere; a component that reads the holders of a role keeps those."""
         files = {
@@ -650,12 +650,12 @@ class Digest(unittest.TestCase):
         granted = self.digests()
         self.assertEqual({c for _, c in self.moved(joined, granted)}, {"roster", "holder"})
         # The roster's run converges the accounts and QoS too: with Slurm held back, an edit
-        # of their file alone was applied by nothing (2026-12-24).
+        # of their file alone was applied by nothing.
         self.edit("files/accounting.yml", "low: {}", "low: {priority: 1}", root=self.config)
         self.assertEqual({c for _, c in self.moved(granted, self.digests())}, {"roster"})
 
     def test_what_reads_no_setting_never_brings_the_roster_in(self):
-        """2026-12-15: a list of role names in a default ("people") and a program's prose
+        """A list of role names in a default ("people") and a program's prose
         named the roster's setting, so each change of people.yml put 120 components of
         every host behind; only what a template evaluates, or a script reads by name, is a
         read."""

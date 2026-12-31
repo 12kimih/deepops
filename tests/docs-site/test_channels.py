@@ -207,7 +207,7 @@ class TheGuides(unittest.TestCase):
                 self.assertNotRegex(json.dumps(doc, ensure_ascii=False), r"\[\[(?!#)")
 
     def test_the_guides_of_one_kind_of_channel_are_alike_in_every_cluster(self):
-        """2026-12-26: the administrators' channels of three clusters named two pinned
+        """The administrators' channels of three clusters named two pinned
         messages, one or none, and logs of three names, each from its own site's text."""
         seen = {cluster: guides(cluster) for cluster in CLUSTERS}
         for role in ("admin", "status"):

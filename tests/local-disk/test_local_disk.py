@@ -272,7 +272,7 @@ class LocalTmp(unittest.TestCase):
                "unit:local-tmp-limits.service", "file:/etc/systemd/system/local-tmp-limits.service"]  # fmt: skip
 
     def test_one_limit_for_everyone_on_a_filesystem_mounted_to_count(self):
-        """One person could fill the login node's /tmp for everyone (2026-12-16)."""
+        """One person could fill the login node's /tmp for everyone."""
         use = role_vars("local_disk")["local_disk_uses"]["local_tmp"]
         self.assertIn("usrquota", use["options"].split(","), "XFS takes it only at the mount")
         unit = (ROOT / "roles/local_tmp/templates/local-tmp-limits.service.j2").read_text()
@@ -329,7 +329,7 @@ class LocalTmp(unittest.TestCase):
     def test_the_mark_and_the_labels_come_before_the_binds(self):
         """A service with PrivateTmp= pulled /var/tmp in over the live one before the reboot,
         and on unlabelled directories systemd could make it no private one: hostnamed did not
-        start on a login host of Rocky Linux 10 (2026-12-28)."""
+        start on a login host of Rocky Linux 10."""
         names = [t["name"] for t in TMP]
         bind = names.index("Bind the directories into place from the next boot")
         for name in ("Label them so now", "Keep the binds for the next boot"):
@@ -345,7 +345,7 @@ class LocalTmp(unittest.TestCase):
 
     def test_the_limit_is_set_once_the_filesystem_is_mounted(self):
         """Its unit is skipped where the filesystem is not mounted: set before the mount, it held
-        only from the next run or boot (2026-12-28)."""
+        only from the next run or boot."""
         names = [t["name"] for t in TMP]
         limit = names.index("Set the limit at every boot, and now when it changed")
         self.assertGreater(limit, names.index("Mount the filesystem"))

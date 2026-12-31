@@ -1,7 +1,6 @@
 ---
 # One toolkit for every DGX model: the DGX driver branch's CUDA release (cuda_dgx_version).
-# It used to be chosen by model, and a model it did not name (every DGX OS 7 system)
-# installed nothing yet was recorded present.
+# Not chosen by model: one no list names would install nothing yet be recorded present.
 - name: DGX | install the toolkit of the DGX driver's CUDA release
   repo_package:
     name: "{{ cuda_dgx_version }}"

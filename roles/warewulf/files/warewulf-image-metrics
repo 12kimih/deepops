@@ -134,7 +134,7 @@ def mounted_under(root, mountinfo="/proc/self/mountinfo"):
 def changing(root):
     """Whether the image at ROOT is no whole one now: open for a build, being brought (the note
     beside it, roles/warewulf tasks/image_bring.yml) or not there. rpm --root makes the directory
-    it is asked about, which passed for the image it was to become (2026-12-26)."""
+    it is asked about, which passed for the image it was to become."""
     return (
         not os.path.isfile(os.path.join(root, "etc/os-release"))
         or os.path.exists(f"{os.path.dirname(root)}.under-way")

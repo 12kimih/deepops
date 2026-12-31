@@ -368,7 +368,7 @@ TOP = "/"
 def hidden(path):
     """Why a person may not be shown PATH, or None: what this report shows is what any
     account on the host could read, so a file is shown only when its mode lets everyone
-    read it and every directory above it lets everyone through (2026-12-09: a web
+    read it and every directory above it lets everyone through (a web
     login's database, 0644 in a directory only its service enters, was shown whole, its
     refresh tokens with it), and only text (a NUL byte in the first MiB: binary)."""
     try:
@@ -444,7 +444,7 @@ def changed_conffiles():
         # It holds a file to every package that lists it, one removed but not purged too:
         # fuse's old checksum of /etc/fuse.conf, which fuse3 ships now. The installed
         # package's word counts, as in still_changed: judged two ways, such a file left
-        # the kept list and was new again at each full read (2026-12-26).
+        # the kept list and was new again at each full read.
         shipped = package_files.shipped_checksums() if found else {}
         return [p for p in found if not (os.path.isfile(p) and shipped_as(p, shipped.get(p)))]
     # rpm -V exits with the number of packages that differ: only its error: tells a
@@ -611,7 +611,7 @@ def settings_lines(paths):
 # pam-auth-update writes every /etc/pam.d/common-<type> from the profiles it records
 # (debconf libpam-runtime/profiles), and keeps what it wrote in /var/lib/pam/<type>. A
 # hand edit of a common-* file, or a record that differs from it, is undone or redone by
-# its next run, whoever runs it: on 2026-12-02 break_glass's run put pam_systemd back on
+# its next run, whoever runs it: break_glass's run once put pam_systemd back on
 # every compute node, where an old hand edit had commented it out while the record still
 # named it, and SSH logins left their jobs' cgroups.
 PAM_TYPES = ("auth", "account", "password", "session", "session-noninteractive")

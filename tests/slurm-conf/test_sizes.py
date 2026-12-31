@@ -205,7 +205,7 @@ class WhatASiteSays(unittest.TestCase):
                          {"n1": "8", "n2": "6", "n3": None, "n4": None, "n5": "3"})  # fmt: skip
 
     def test_a_gpu_type_divided_over_partitions_is_said(self):
-        """2026-12-30: 1080 jobs of a month were preempted while the type's other partition had
+        """1080 jobs of a month were preempted while the type's other partition had
         room for the one that took their place."""
         nodes = {"n1": node(56, 2, Gres="gpu:a:8"), "n2": node(56, 2, Gres="gpu:a:6")}
         divided = [{"PartitionName": "a-1", "Nodes": "n1"}, {"PartitionName": "a-2", "Nodes": "n2"}]

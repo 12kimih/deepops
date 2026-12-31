@@ -265,14 +265,14 @@ def trunc(text, cols, mark="~"):
 
 
 # A link: one word, never broken. Broken across lines it is two strings, neither of which
-# opens (2026-12-15: the login banner's AI agents link printed as https://<org>.github.io/
+# opens (the login banner's AI agents link printed as https://<org>.github.io/
 # and the rest on the next line); longer than the line, it runs past it, and the
 # terminal folds it as one string.
 URL = r"[a-z][a-z0-9+.-]*://\S+ ?"
 
 
 # A comma that groups a number's digits (4,096), which never ends a line: the number
-# broken there read as two (2026-12-16: "43/4," and "096" on the next line of `usage`).
+# broken there read as two ("43/4," and "096" on the next line of `usage`).
 GROUPING = r"(?<=\d),(?=\d{3}(?!\d))"
 # A slash ends a line only after a name of a path (/home/), not at its root nor within I/O.
 _SLASH = r"(?<=[^ ,/]{2})/"

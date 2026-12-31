@@ -36,7 +36,7 @@ cluster_tools_lib_modules: >-
 # The programs that import the package and are none of its modules, in the same release
 # (files/release.py): the Slack bot, with the roster module the deploy itself uses and what
 # that imports, under the bot's own names for them.
-# One shipped without a module it imports failed the bot's every start (2026-11-26).
+# One shipped without a module it imports failed the bot's every start.
 _cluster_tools_lib_roster:
   people_roster.py: plugins/filter/people.py
   days.py: plugins/filter/days.py

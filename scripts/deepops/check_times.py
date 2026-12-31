@@ -20,7 +20,7 @@ one. A step never met before is assumed long, so a new slow step cannot end the 
 late.
 
 A test file is one step until it is slow: then each of its methods is one, so the run
-is not as long as that file alone (2026-11-28: one file of playbook runs took 261s of a
+is not as long as that file alone (one file of playbook runs took 261s of a
 407s run). Slow is read from the last run, whole or split, so a file split once stays
 split while its methods together stay slow, and a test file needs no marker for it. A
 suite marked slow (a .slow file) always runs as its methods. A file whose methods cannot

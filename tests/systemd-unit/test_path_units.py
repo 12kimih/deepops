@@ -2,7 +2,7 @@
 deepops_until_unchanged, deepops_path_service_unit). systemd takes the watch off the files
 while the service runs, so what changed meanwhile started nothing: with two passwords set
 within one run of the directory's mirror the second never reached the directory
-(2026-12-26, measured with a user's systemd). And five starts in ten seconds, systemd's
+(measured with a user's systemd). And five starts in ten seconds, systemd's
 default limit, ended the path unit itself."""
 
 import subprocess

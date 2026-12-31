@@ -1,6 +1,6 @@
 """A long oneshot an administrator stops ends clean. systemd counts SIGTERM as a clean end of
 a service but not of a oneshot (systemd.service(5), SuccessExitStatus=), so a wanted stop of
-the weekly scan left a failed unit and rang (2026-12-07). With SuccessExitStatus=SIGTERM a
+the weekly scan left a failed unit and rang. With SuccessExitStatus=SIGTERM a
 stop is a success; a run past TimeoutStartSec still fails (Result=timeout, tried on 255)."""
 
 import re

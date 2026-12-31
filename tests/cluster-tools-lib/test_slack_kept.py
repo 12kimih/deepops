@@ -51,7 +51,7 @@ class Keep(unittest.TestCase):
         self.assertEqual(slack.lacking(self.slack, cid, 0), [])
 
     def test_a_lost_record_finds_the_message_and_posts_no_second(self):
-        """2026-11-26: two copies of the ban list in the admin channel."""
+        """Two copies of the ban list in the admin channel."""
         first = self.keep(1, pin=True)
         self.slack.__dict__.pop("_kept_scanned")  # a restart
         again = self.keep(2, record=None, pin=True)

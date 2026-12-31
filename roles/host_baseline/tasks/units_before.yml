@@ -17,7 +17,7 @@
 # starts, but not the units host_baseline_units_packages ship (those go with them) nor
 # host_baseline_units_own (the caller's, which it starts again or reboots for). A
 # package's script, run long after its release, stopped a unit that was not its own and
-# nothing started it again (2026-12-05).
+# nothing started it again.
 - name: Read the units the host keeps up before the change
   unit_guard:
     state: snapshot

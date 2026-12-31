@@ -16,7 +16,7 @@ common word, so a verb in its own sense passes.
 
 One word per thing, in titles and sentences alike: an entry has no
 second form, since two names for one thing (중단 노드 in titles beside 쓸 수 없는 노드
-in sentences, 2026-11-27) read as a broken promise of one word; the other name goes
+in sentences) read as a broken promise of one word; the other name goes
 under not. Titles are nouns: a title idiom (title_not) is refused in titles only, and no
 title ends a sentence (titles: endings) unless its file is exempt (titles: exempt, each
 with why). The title positions
@@ -59,7 +59,7 @@ QUOTING = {
     "tests/docs-site/test_checks.py",
 }
 # The directories whose every file quotes them: what the code posted at earlier commits,
-# as it posted it (the restyle's fixtures, and the tidy's of the looks it clears, 2026-12-01).
+# as it posted it (the restyle's fixtures, and the tidy's of the looks it clears).
 QUOTING_DIRS = ("tests/cluster-bot/fixtures/restyle/", "tests/cluster-bot/fixtures/tidy/")
 FIELDS = ("use", "not", "title_not", "why", "scope", "id", "code")
 KOREAN = re.compile("[\uac00-\ud7a3]")
@@ -75,7 +75,7 @@ def load(path=GLOSSARY):
     """The entries [{use, not, title_not, why, scope, id, code}], each variant compiled
     once (`patterns`, and `title_patterns` for title_not: refused in a title only), and
     the title rules; an entry needs its one word (use), something it refuses, and a
-    reason, and has no second form (title, retired 2026-11-29)."""
+    reason, and has no second form (title, retired)."""
     data = yaml_load.load(Path(path).read_text()) or {}
     entries = Glossary(data.get("terms") or [])
     for e in entries:

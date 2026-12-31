@@ -45,7 +45,7 @@ def config_dir(test, **group_vars):
 
 class Promised(unittest.TestCase):
     """What the config says a host does, for the alert that compares it with the host: a
-    window moved in the schedule and never deployed passed its hour unsaid (2026-12)."""
+    window moved in the schedule and never deployed passed its hour unsaid."""
 
     def promised(self, files=None, **group_vars):
         path = config_dir(self, **group_vars)
@@ -218,7 +218,7 @@ class Handed(unittest.TestCase):
 
 
 class Desired(unittest.TestCase):
-    """2026-12-02: a component never deployed whole on a host went unseen (master's
+    """A component never deployed whole on a host went unseen (master's
     rsyslog config from June). The state each host should have is the deploy's own map
     (components_desired over the registry), switches resolved from the config."""
 
@@ -246,7 +246,7 @@ class Desired(unittest.TestCase):
             )
 
     def test_a_component_no_switch_decides_is_present_where_its_kinds_deploy_runs_it(self):
-        """2026-12-13: the boot target, the locale and the rest outside the registry had no
+        """The boot target, the locale and the rest outside the registry had no
         state, so a host that never had one deployed whole went unsaid."""
         states = self.states()
         registry = component_playbooks.registry()
@@ -257,7 +257,7 @@ class Desired(unittest.TestCase):
             self.assertNotIn("default_target", registry)
 
     def test_a_role_its_play_applies_under_a_false_condition_is_left_alone(self):
-        """2026-12-22: a role applied only where it is configured, and configured nowhere,
+        """A role applied only where it is configured, and configured nowhere,
         was present on every host, so each change of its code put five hosts behind."""
         off = self.states()
         self.assertEqual({off[h]["move-home-dirs"] for h in off}, {"unmanaged"})
@@ -366,8 +366,8 @@ class Changes(unittest.TestCase):
 
     def test_each_host_runs_its_own_playbook_and_a_held_one_is_named_apart(self):
         """people is applied by people.yml without a directory and by authentication.yml
-        with one (people.yml refuses there): each site gets the one that runs
-        (2026-11-28). A component the site holds back is never listed to run."""
+        with one (people.yml refuses there): each site gets the one that runs.
+        A component the site holds back is never listed to run."""
         moved = {"n1": ["people", "slurm"]}
         lines = component_expected.describe(
             {}, moved, {"people": "{{ x }}", "slurm": "playbooks/s.yml"},

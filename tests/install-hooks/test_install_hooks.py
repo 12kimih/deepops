@@ -1,6 +1,6 @@
 """scripts/deepops/install-hooks.sh: deepops's hooks in this clone, and the configuration's
 in any clone of it. setup.sh installed them only in config/, so a second clone of the
-configuration committed unchecked (2026-12-14: a commit with a non-conventional subject
+configuration committed unchecked (a commit with a non-conventional subject
 reached its remote before the hooks were linked there by hand)."""
 
 import os

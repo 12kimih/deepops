@@ -1,7 +1,7 @@
 ---
 # crash_restart -- a host whose operating system died starts again by itself. Without it
 # a kernel panic "will loop forever" and a frozen system stays so until someone cycles
-# its power (every host of three clusters stood so, 2026-12-23). A Slurm node has
+# its power (every host of three clusters stood so). A Slurm node has
 # roles/node_recovery beside it, through its BMC from the controller; the controller
 # itself, the login nodes and a standalone server had nothing.
 

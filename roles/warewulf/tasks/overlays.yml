@@ -185,7 +185,7 @@
 # slurmd's options (configless --conf-server, the PMIx settings for containers) are the
 # image's, written by roles/slurm as on any host: the one writer. OpenHPC's slurmd.ww in
 # the system overlay replaced that file at boot with its --conf-server line alone, and
-# the PMIx settings were lost (2026-12-14): an overlay deepops wrote before goes.
+# the PMIx settings were lost: an overlay deepops wrote before goes.
 - name: Leave slurmd's options to the image
   ansible.builtin.file:
     path: "{{ warewulf_overlay_dir }}/{{ warewulf_system_overlay }}/rootfs/etc/sysconfig/slurmd.ww"

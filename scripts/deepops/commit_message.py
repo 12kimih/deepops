@@ -11,7 +11,7 @@ follow one standard:
 
 A message is read by every tool that shows history (terminals, mail, logs in other
 encodings) and stays in history for good: rewriting it later means rewriting every
-commit after it. Two messages with non-ASCII text were pushed (2026-11-22) because the
+commit after it. Two messages with non-ASCII text were pushed because the
 rule was written down but nothing checked it. This checks it where a message is made
 and again where it leaves the clone, so a commit made without hooks is caught too.
 

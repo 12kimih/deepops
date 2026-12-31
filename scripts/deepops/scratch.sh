@@ -15,7 +15,7 @@
 # A trap removes a directory only when the script gets to run it. A run killed outright
 # (SIGKILL from a timeout, a closed session's process group) left its mktemp directory in
 # /tmp, and a hook's copy of the tree stayed registered as a worktree: thousands of
-# entries in a week (2026-12-06). So every run's directory lives under one per-person
+# entries in a week. So every run's directory lives under one per-person
 # root with a lock file beside it, held open by the run and by every process it starts;
 # the next run of any of these scripts removes each directory whose lock nobody holds.
 # The lock is taken before its name is visible, so a starting run is never swept.
@@ -58,7 +58,7 @@ scratch_root() {
 # A run's directory, its lock, and the bytecode Python compiled for its files: with
 # PYTHONPYCACHEPREFIX set, that goes to the prefix's mirror of the directory's path, not
 # into the directory, and a run's paths are never used again (199,000 files of runs long
-# gone filled an account's file limit, 2026-12-13).
+# gone filled an account's file limit).
 _scratch_remove() {
     local dir="$1"
     chmod -R u+rwx "${dir}" 2>/dev/null || true
@@ -106,13 +106,13 @@ scratch_dir() {
 # A run's worktree is locked with this host's name and the run's process
 # (scratch_worktree_reason), so that `git worktree prune` keeps it: prune drops the entry of
 # every worktree whose directory it cannot see, and a clone on shared storage holds runs of
-# several hosts, each under its own host's /tmp (2026-12-21: a prune on one host dropped a
+# several hosts, each under its own host's /tmp (a prune on one host dropped a
 # worktree in another host's /tmp, and git failed in it). git-worktree(1) has lock for one
 # "stored on a portable device or network share which is not always mounted". So these
 # scripts never prune: scratch_prune_worktrees removes the entries of runs that are gone,
 # and nothing of a person's own. A directory not to be seen does not say its run is gone:
 # each Slurm job on a host may have a /tmp of its own, and one job's check took the tree
-# from under another's (2026-12-26). Gone is a run of this host whose process is, killed
+# from under another's. Gone is a run of this host whose process is, killed
 # with its job or not, and one of any host after SCRATCH_RUN_DAYS: a compute node may not
 # see another check for months.
 SCRATCH_RUN_DAYS=2

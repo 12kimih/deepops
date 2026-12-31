@@ -122,7 +122,7 @@ def plan(samples, ranks, limit=(), only=(), skip=(), first=(), hosts=()):
     does not hold last; the components behind that name no playbook). SAMPLES: the
     metric's label sets. LIMIT: these hosts alone; ONLY, SKIP: playbook names (nhc).
     HOSTS: the order every list has the hosts in. FIRST: the playbooks the others refuse to run without; ONLY keeps those too, on the
-    hosts its own playbooks go to (2026-12-23: a roster edit alone was refused, the
+    hosts its own playbooks go to (a roster edit alone was refused, the
     package behind since the last sync)."""
     found, rest = {}, set()
     for s in samples:
@@ -288,7 +288,7 @@ def previews(runs, password, at_once=PREVIEWS, took=None):
     """What run() gives for each of RUNS, previewed, in their order, each one's seconds
     added to TOOK ([(playbook, seconds)]); its output is shown
     whole when its turn comes. A preview changes nothing, so none needs another's end:
-    sixty-five in a row took an hour, four fifths of it waiting on a host (2026-12-26).
+    sixty-five in a row took an hour, four fifths of it waiting on a host.
     The first runs alone: it opens the connections, and one that finds a refused password
     or no host ends the rest."""
 
@@ -505,7 +505,7 @@ class Monitoring:
     once for all of them (component_expected.state), and each question goes to all of
     them in one Ansible run, which asks the hosts side by side: one Prometheus per
     standalone server took a run per question and per server, one after another, and the
-    state once per server (seven minutes for five servers, 2026-12-14). Asked at their
+    state once per server (seven minutes for five servers). Asked at their
     loopback addresses through Ansible, which reaches every host of the inventory
     whatever the cluster's firewall; never with sudo."""
 
@@ -603,7 +603,7 @@ class Monitoring:
     def deployed(self):
         """{host: whether its component record (deepops_component_record, readable by
         everyone) names the prometheus component} for each Prometheus: until its first
-        deploy there is no monitoring to ask (a new cluster's first deploy.py, 2026-12-14).
+        deploy there is no monitoring to ask (a new cluster's first deploy.py).
         One whose host cannot be reached (off) leaves self.prometheuses while another
         answers: nothing is known of what it watches, and the rest are deployed without it."""
         out = {}
@@ -638,7 +638,7 @@ class Monitoring:
         PROMETHEUSES' node_exporter reads it, as sync.py does on its own host, then wait
         until their rules have read it: what is behind is judged against what this checkout
         deploys. A Prometheus on another machine kept the export of its last prometheus.yml
-        run, and the list missed every change since (2026-12-14). {host: True once read;
+        run, and the list missed every change since. {host: True once read;
         False (said) where the controller's account may not write there (not in the
         administrators' group, roles/textfile_keep) or the rules did not read it in time}."""
         done = {}
@@ -682,7 +682,7 @@ class Monitoring:
         # When Prometheus, by its own clock, first answered with the new file, held: an
         # evaluation after that has read it. Not the scrape's own time: a scrape is stamped
         # at its start and stored at its end, and an evaluation between the two read the
-        # state before (2026-12-24: one server's list was the last commit's).
+        # state before (one server's list was the last commit's).
         answered = {}
         for _ in range(max(1, wait // every)):
             self.sleep(every)
@@ -729,7 +729,7 @@ def undeployed(state, hosts):
     on a host and the site does not hold back there is behind, with its playbook. So is one it wants where the host has the hardware (the GPU and BMC
     exporters): the config cannot say whether it has, its playbook reads it there and
     leaves a host without it as it is. Left out, a new cluster had neither exporter and
-    nothing said so (2026-12-26)."""
+    nothing said so."""
     import component_expected
 
     wants = ("present", component_expected.IF_HARDWARE)

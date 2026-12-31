@@ -55,7 +55,7 @@ _warewulf_image_mounts: >-
      + [{'fstype': 'none', 'src': _warewulf_image_dnf_cache, 'dest': '/var/cache/dnf', 'opts': 'bind'}] }}
 # Each image's dnf cache, on the server: the image's exit script cleans the image's own, so
 # every build fetched each repository's lists again, the unchanging ones of an old minor
-# release too (20 minutes on a busy line, 2026-12-26). dnf asks whether they changed.
+# release too (20 minutes on a busy line). dnf asks whether they changed.
 _warewulf_image_dnf_cache: "{{ _warewulf_image_dnf_caches }}/{{ _warewulf_set_image_name }}"
 _warewulf_image_dnf_caches: "{{ deepops_cache_dir }}/image-dnf"
 # The root a node runs from (nodes.conf root): a tmpfs wwinit copies the image into before
@@ -63,7 +63,7 @@ _warewulf_image_dnf_caches: "{{ deepops_cache_dir }}/image-dnf"
 # container: "Container runtimes such as Podman require filesystem features ... that are
 # not available with the default initramfs root filesystem" (Warewulf's Troubleshooting;
 # runc's pivot_root fails there, which stopped every container unit and would stop enroot
-# and Apptainer's jobs, 2026-12-12). A tmpfs root is also spread over the NUMA nodes
+# and Apptainer's jobs). A tmpfs root is also spread over the NUMA nodes
 # (mpol=interleave) and can be swapped, where ramfs pages stay pinned (Disks).
 _warewulf_node_root: tmpfs
 # SELinux labels files in extended attributes. A tmpfs root can hold them, but the image
