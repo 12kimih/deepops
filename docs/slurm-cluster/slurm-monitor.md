@@ -1101,7 +1101,7 @@ and the cancels come as on every cluster. The
 channels are switches of their own: with a bot token and `slack_channels.status` the
 hourly, daily, weekly and monthly reports are posted all the same, naming people as text, and the
 administrators' channel gets what it gets. With neither, only the runs that act
-are installed (idle GPUs, the I/O rule, the filesystem rule, the alerts that name a person).
+are installed (idle GPUs, the I/O rule, the alerts that name a person).
 
 The administrators keep one record of what people are told, the same on every cluster
 (`slack_dm_log_channel`, `roles/slack_defaults`; empty keeps none): one message a day,

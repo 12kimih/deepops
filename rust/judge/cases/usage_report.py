@@ -396,7 +396,7 @@ def configs(add):
     for name, change in {
         "no idle hours": {"idle_hours": 0}, "idle hours of a text": {"idle_hours": "6"}, "a key missing": {"people": None}, "a key nobody knows": {"nothing": 1}, "io minutes": {"io_minutes": 4}, "io busy": {"io_busy": 1.5},
         "a medium": {"notify_medium": "mail"}, "a cancel after the window": {"io_cancel_after_hours": 4}, "a window of days": {"io_cancel_window_hours": 25}, "a mode": {"idle_cancel": "yes"}, "a mode that is not off": {"gpu_per_node": "off"},
-        "fs minutes": {"fs_minutes": 0}, "mounts of no path": {"io_mounts": ["home"]}, "mounts in a map": {"io_mounts": {"/home": {}}}, "a mode of true": {"unrunnable": True}, "no reports named": {"reports": None}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
+        "mounts of no path": {"io_mounts": ["home"]}, "mounts in a map": {"io_mounts": {"/home": {}}}, "a mode of true": {"unrunnable": True}, "no reports named": {"reports": None}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
         "a pattern of mounts": {"disk_mounts": "/(home"}, "what a cleanup removed": {"scratch_removed": {"record": "x"}}, "whole days": {"stale_days": 1.5},
     }.items():  # fmt: skip
         add(f"config: {name}", ("--dry-run",), config=change, slurm={"jobs": []})
@@ -1527,36 +1527,12 @@ def shared(add):
     login = [("login", at("n1", "ann"), 0.5), *rows(jobs=())]
     run("a login on a host this is not", login, config={"io_login_host": "login1"})
     run("a login here, of nobody known", login, config={"io_login_host": "n1"})
-    holds = "source_mount:fs_share:heavy and count_over_time(source_mount:fs_share:heavy[15m:1m]) >= 15"
-    source = [
-        stub.sample("0.8", source="job", job_id="7", user="ann", host="n1", mountpoint="/home"),
-        stub.sample("0.6", source="login", host="login1", user="ann", mountpoint="/home"),
-    ]
-    for modes in itertools.product(("enforce", "report", "off"), repeat=2):
-        for args in ((), ("--dry-run",)):
-            cfg = {**dict(zip(("fs_cancel_jobs", "fs_end_processes"), modes)), "io_login_host": "login2"}
-            add(
-                f"fs: modes {modes} {args}",
-                ("--fs", *args),
-                config=cfg,
-                series={holds: source},
-                slurm={"jobs": [idle.job(7)]},
-                state={"fs": {"done": {"job 5": {"t": NOW - 60}}}},
-            )
-    add(
-        "fs: refused",
-        ("--fs",),
-        config={"fs_cancel_jobs": "enforce"},
-        series={holds: source},
-        slurm={"jobs": [idle.job(7)], "events": [{"on": "scancel", "fail": "no"}]},
-    )
 
 
 def logins(add):
     """The login processes of this host that hold a disk: named by what they moved there since the
     last run, and ended as a job is cancelled. Each runs on a host of its own, with real processes."""
     G, at = 2**30, io_report.at
-    HOLDS = "source_mount:fs_share:heavy and count_over_time(source_mount:fs_share:heavy[15m:1m]) >= 15"
 
     def host(slice_=4 * G, **what):
         h = Host()
@@ -1632,23 +1608,6 @@ def logins(add):
     )
     run("with no file there", host(cwd="/dev"))
     run("an editor's or a shell", host(session=2, tty=34816))
-    for mode in ("enforce", "report"):
-        h, _ = host()
-        h.changes(
-            "proc/2/io",
-            *(
-                f"rchar: {n}\nwchar: 0\nsyscr: 1\nsyscw: 1\nread_bytes: 0\nwrite_bytes: 0\n"
-                for n in (5, 5, 900)
-            ),
-        )
-        holder = [stub.sample("0.8", source="login", host="n1", user="user1", mountpoint="/run/disk")]
-        add(
-            f"fs: a login process, {mode}",
-            ("--fs",),
-            config={"fs_end_processes": mode, "io_login_host": "n1"},
-            series={HOLDS: holder},
-            on=h,
-        )
 
 
 def sites(add):
@@ -1823,7 +1782,7 @@ U = "usage_report"
 U = "usage_report"
 U = "usage_report"
 U = "usage_report"
-FEWER = (194, 192, "no record of before is read: a warning of SSH, the daily run's of the limits")
+FEWER = (201, 200, "the filesystem rule's minutes are gone with it")
 BREAKS = [
     ("cards", "PEOPLE = (\"user\", \"owner\")", "PEOPLE = (\"owner\",)"),
     ("cards", 'return f"{login} ({team})" if team else login', 'return f"{login} ({team})"'),
@@ -2025,5 +1984,4 @@ BREAKS = [
     (U, "yield start, start + 86400\n", "yield start, start + 86400 - 60\n"),
     (U, "out[key][field] +=", "out[key][field] ="),
     (U, 'if cfg["io_minutes"] < 5 or', 'if cfg["io_minutes"] < 4 or'),
-    (U, 'if cfg["fs_minutes"] < 1:', 'if False:'),
 ]  # fmt: skip

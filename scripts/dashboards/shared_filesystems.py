@@ -1,7 +1,7 @@
 """Shared filesystems: what each job, person, account and node asks of the network and
 parallel filesystems (roles/fs_usage), how long the operations take, and who was the
-largest while the filesystem kept its clients waiting: the figures a site sets the
-filesystem rule's levels from (roles/prometheus rules fs-usage.yml).
+largest while the filesystem kept its clients waiting: the figures a site sets the I/O
+rule's levels for a parallel filesystem from (roles/prometheus rules fs-usage.yml).
 
 Distributions are across the sources at each moment (p50, p95, p99 and the largest of
 the jobs, people or nodes then), and over the time range in the tables (each job's
@@ -172,31 +172,35 @@ def build():
         ),
         row("While nodes were slow"),
         table(
-            "Largest sources while nodes were slow",
-            f"topk(30, avg_over_time((source_mount:fs_share:ratio5m{{{MOUNT}}} and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
-            ["source", "job_id", "host", "user", "account", "partition", "mountpoint", "Share"],
+            "Largest people while nodes were slow",
+            f"topk(30, avg_over_time((max by (user, mountpoint) (user_mount_measure:fs_share:judged{{{MOUNT}}}) and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
+            ["user", "mountpoint", "Share"],
             w=12,
             sort="Share",
             value=("Share", "percentunit", None),
-            description="Each job's (on every node) and each person's logins' (on each host) share of the filesystem's "
-            "load, its bytes or its metadata operations whichever is larger, averaged over the minutes in the range "
-            "when a node was slow on it: who the rule would look at.",
+            description="Each person's share of the filesystem's load, their jobs on every node and their logins together, "
+            "its bytes or its metadata operations whichever is larger, averaged over the minutes in the range when a node "
+            "was slow on it: who the I/O rule would look at.",
+        ),
+        table(
+            "Largest jobs while nodes were slow",
+            f"topk(30, avg_over_time((sum by (job_id, user, mountpoint) (job_mount:fs_share:ratio5m{{{MOUNT}}}) and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
+            ["job_id", "user", "mountpoint", "Share"],
+            w=12,
+            sort="Share",
+            value=("Share", "percentunit", None),
+            description="The same share of each job, on every node of it: what the I/O rule would cancel, the largest first.",
             links={"job_id": job_links("${__value.raw}")},
         ),
         timeseries(
-            "Held by the filesystem rule",
-            [
-                query(
-                    f"source_mount:fs_share:heavy{{{MOUNT}}}",
-                    "{{source}} {{job_id}} {{host}} {{user}} {{mountpoint}}",
-                )
-            ],
+            "Held by a person",
+            [query(f"user_mount:disk_share:heavy{{{MOUNT}}}", "{{user}} {{mountpoint}}")],
             unit="percentunit",
             legend="table",
             calcs=("max", "mean"),
-            description="A source the rule judges to hold the filesystem (rules fs-usage.yml source_mount:fs_share:heavy: "
-            "the largest, at the share or more over 15 minutes, while nodes are slow on it), with its share. Recorded "
-            "whether the rule acts or not, so its levels can be read against it.",
+            description="A person the I/O rule judges to hold the filesystem (rules io-usage.yml user_mount:disk_share:heavy: "
+            "at the share or more over 15 minutes, while enough nodes are slow on it), with their share. Recorded for the "
+            "filesystems the rule judges (io_shared_filesystems), whether its cancel is on or not.",
         ),
     ]
     return dashboard(

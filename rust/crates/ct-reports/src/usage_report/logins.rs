@@ -1,5 +1,5 @@
-//! The login processes of this host, as the rules on a disk and on a filesystem see them: which of
-//! a person's did how much there, and the end of one.
+//! The login processes of this host, as the rule on a disk sees them: which of a person's did how
+//! much there, and the end of one.
 //!
 //! The kernel counts no I/O of a process by its disk. So one counts only with a file on the
 //! filesystem, against what the person's slice moved on the disk under it, from one sample to the
@@ -10,16 +10,9 @@ use std::path::Path;
 
 use ct_hosts::login_procs::{self, Before};
 use ct_sys::accounts;
-use ct_sys::exits::Failure;
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_usage::io_report::{Person, Process};
-
-use super::kept::Kept;
-use super::{Reports, joined, journal};
-use crate::fs_rule::{self, Host};
-use ct_site::enforcement::Mode;
-use ct_sys::output;
 
 const PROC: &str = "/proc";
 const SYS: &str = "/sys";
@@ -95,40 +88,4 @@ pub(super) fn name(people: &mut [Person], here: &str, kept: &mut Map) {
         seen.insert(key);
     }
     kept.retain(|key, _| seen.contains(key));
-}
-
-impl Reports<'_> {
-    /// The rule on a filesystem: what it did, or would do, is in the journal.
-    pub(super) fn fs(&self) -> Result<(), Failure> {
-        let rule = self.config.fs;
-        if rule.jobs == Mode::Off && rule.logins == Mode::Off {
-            return Ok(());
-        }
-        let preview = self.asked.is_preview();
-        let mut kept = Kept::beside(self, "fs.json")?;
-        let mut here = Host {
-            proc_root: Path::new(PROC),
-        };
-        let done = fs_rule::Run {
-            rule,
-            prometheus: &self.prometheus(),
-            slurm: self.slurm,
-            logins: &mut here,
-            here: &self.config.io.login_host,
-            preview,
-            now: ct_sys::time::now(),
-        }
-        .act(&mut kept.state)?;
-        for line in &done.lines {
-            if preview {
-                output::write(&format!("{line}\n"))?;
-            } else {
-                journal(line);
-            }
-        }
-        if !preview {
-            kept.save()?;
-        }
-        joined(&done.failures)
-    }
 }

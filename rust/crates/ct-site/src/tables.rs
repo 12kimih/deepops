@@ -72,7 +72,7 @@ pub const RULES: &[Rule] = &[
         title: "공유 스토리지 I/O 과다 점유",
         action: "notice, cancel",
         enforcer: "io_report",
-        settings: &["slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models", "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms", "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"],
+        settings: &["slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models", "io_shared_filesystems", "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms", "prometheus_fs_slow_ms", "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"],
         check: "usage io",
         anchor: "policy/rules/#io",
         group: "Storage",

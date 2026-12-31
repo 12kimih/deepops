@@ -79,9 +79,6 @@ groups:
         labels: {name: slurm-usage-report-alerts.service, textfile: slurm-usage-report-alerts.prom, one_host: "no"}
       - record: deepops:textfile_producer:info
         expr: vector(1)
-        labels: {name: slurm-usage-report-fs.service, textfile: slurm-usage-report-fs.prom, one_host: "no"}
-      - record: deepops:textfile_producer:info
-        expr: vector(1)
         labels: {name: slurm-usage-report-io.service, textfile: slurm-usage-report-io.prom, one_host: "no"}
       - record: deepops:textfile_producer:info
         expr: vector(1)

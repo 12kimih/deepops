@@ -5,14 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
 
 use ct_cli::own_arguments;
 use ct_notify::mail::{Attachment, Mail, Refusal, Reply, SendError, Smtp};
-use ct_prom::Prometheus;
 use ct_prom::api::At;
 use ct_reports::energy_ledger::config::Split;
-use ct_reports::fs_rule::{self, Host, Logins, Measure, Process, Rule};
 use ct_reports::ladder::{self, Clock, Memory, Outcome, Target};
 use ct_reports::site_usage::{self, Disk, Source};
 use ct_reports::status_mail;
@@ -22,7 +19,6 @@ use ct_reports::usage_bill::{
 use ct_reports::xlsx::{self, Cell, Sheet};
 use ct_reports::{days, words};
 use ct_site::Site;
-use ct_site::enforcement::{Allowed, Mode};
 use ct_slurm::Slurm;
 use ct_slurm::acting::On;
 use ct_sys::exits::{AT_RISK, CANNOT_RUN, Failure, OK};
@@ -249,86 +245,6 @@ fn cancel(at: impl Fn(usize) -> Json) -> Json {
     Json::List(vec![done, failures.into()])
 }
 
-/// The people and processes a case has, and what was asked of them.
-struct Told {
-    uids: Json,
-    found: Json,
-    ended: Json,
-    asked: Vec<Json>,
-}
-
-impl Logins for Told {
-    fn uid(&self, user: &str) -> Option<i64> {
-        self.uids.get(user).as_int()
-    }
-
-    fn busiest(&mut self, uid: i64, mount: &str, measure: Measure) -> Option<Process> {
-        let asked = vec![
-            "find".into(),
-            uid.into(),
-            mount.into(),
-            measure.name().into(),
-        ];
-        self.asked.push(Json::List(asked));
-        Some(Process {
-            key: self.found.find("key")?.text().to_owned(),
-            pid: self.found.get("pid").as_int()?,
-            comm: self.found.get("comm").text().to_owned(),
-        })
-    }
-
-    fn end(&mut self, key: &str, uid: i64) -> Result<bool, String> {
-        self.asked
-            .push(Json::List(vec!["end".into(), key.into(), uid.into()]));
-        match &self.ended {
-            Json::Str(why) => Err(why.clone()),
-            ended => Ok(ended.truthy()),
-        }
-    }
-}
-
-fn act(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
-    let config = at(0);
-    let mode = |key: &str| Mode::read(config.get(key), key, "", Allowed::Any);
-    let rule = Rule {
-        minutes: config.get("fs_minutes").as_int().unwrap_or(0),
-        jobs: mode("fs_cancel_jobs")?,
-        logins: mode("fs_end_processes")?,
-    };
-    let mut told = Told {
-        uids: at(6),
-        found: at(7),
-        ended: at(8),
-        asked: Vec::new(),
-    };
-    let mut state = at(2);
-    let (here, now) = (at(4), number(&at(3)));
-    let done = {
-        let prometheus = Prometheus::new(at(1).text(), Duration::from_secs(30), "");
-        let slurm = Slurm::from_env();
-        let mut run = fs_rule::Run {
-            rule,
-            prometheus: &prometheus,
-            slurm: &slurm,
-            logins: &mut told,
-            here: here.text(),
-            preview: at(5).truthy(),
-            now,
-        };
-        match &mut state {
-            Json::Map(state) => run.act(state),
-            _ => return Err(no("no state")),
-        }
-    };
-    let done = done.map_err(|error| Failure::NoAnswer(error.to_string()))?;
-    Ok(object([
-        ("lines", done.lines.into()),
-        ("failures", done.failures.into()),
-        ("state", state),
-        ("asked", Json::List(told.asked)),
-    ]))
-}
-
 fn site(at: impl Fn(usize) -> Json) -> Result<Json, Failure> {
     let sources = site_usage::load(at(0).items(), "here")?;
     let names: BTreeSet<String> = at(2)
@@ -485,20 +401,6 @@ fn called(function: (&str, &str), given: &[Json]) -> Result<Json, Failure> {
             Ok(ladder::is_due(since, number(&at(1)), number(&at(2))).into())
         }
         ("ladder", "cancel") => Ok(cancel(at)),
-        ("fs_rule", "act") => act(at),
-        ("fs_rule", "busiest") => {
-            let measure = match at(2).text() {
-                "bytes" => Measure::Bytes,
-                _ => Measure::Metadata,
-            };
-            let mut host = Host {
-                proc_root: Path::new("/proc"),
-            };
-            let found = host.busiest(at(0).as_int().unwrap_or(0), at(1).text(), measure);
-            Ok(found.map_or(Json::Null, |found| {
-                Json::List(vec![found.key.into(), found.pid.into(), found.comm.into()])
-            }))
-        }
         ("status_mail", "sizes") => Ok(each(given, |of| status_mail::size(number(of)).into())),
         ("site_usage", "read") => site(at),
         ("site_usage", "disks") => Ok(each(given, |of| site_usage::disk_of(of.text()).into())),

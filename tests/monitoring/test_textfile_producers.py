@@ -26,7 +26,7 @@ import yaml_load  # noqa: E402
 TABLE = "deepops:textfile_producer:"
 # A textfile's name as a role writes it: its own variables, a program's {run}.
 NAME = re.compile(r"((?:\{\{[^{}]*\}\}|\{run\}|[\w$-])+)\.prom\b")
-RUNS = ("hourly", "weekly", "monthly", "disk", "io", "fs", "ssh", "alerts", "bill")
+RUNS = ("hourly", "weekly", "monthly", "disk", "io", "ssh", "alerts", "bill")
 # {textfile: its alert that it never came}: the unit is in that alert's expression.
 OWN = {
     "container-storage-gc": "ContainerStorageCleanupNeverReported",
@@ -67,7 +67,6 @@ TIMED = {
     "slack-apps": "slack_apps_last_success_timestamp_seconds",
     "slurm-backup": "slurm_backup_last_success_timestamp_seconds",
     "slurm-usage-report-alerts": "slurm_usage_report_last_success_timestamp_seconds",
-    "slurm-usage-report-fs": "slurm_usage_report_last_success_timestamp_seconds",
     "slurm-usage-report-hourly": "slurm_usage_report_last_success_timestamp_seconds",
     "slurm-usage-report-io": "slurm_usage_report_last_success_timestamp_seconds",
     "slurm-usage-report-ssh": "slurm_usage_report_last_success_timestamp_seconds",

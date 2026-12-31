@@ -62,6 +62,17 @@ prometheus_nfs_client_slow_ms: {/home: 100}
 # minutes is gone before NfsClientSlow's 15; {} watches none.
 prometheus_nfs_client_stall_ms: {/home: 1000}
 prometheus_nfs_client_stall_hosts: 2
+# When a node is slow on a network or parallel filesystem (rules/fs-usage.yml host_mount:fs_slow):
+# its metadata operations take this many milliseconds or more on average over 5 minutes, or
+# (Storage Scale) a thread of its daemon has waited so many seconds or more. The I/O rule judges
+# the filesystems of io_shared_filesystems by it. Published on the Prometheus host as
+# deepops_fs_slow_seconds and deepops_fs_waiter_seconds.
+prometheus_fs_slow_ms: 100
+prometheus_fs_waiter_seconds: 30
+# The load of the whole cluster on a filesystem below which a share of it holds nobody: bytes
+# and metadata operations a second.
+prometheus_fs_min_bytes_per_second: 100663296  # 96 MiB
+prometheus_fs_min_meta_per_second: 1000
 
 # How many people's systemd user managers (user@UID.service) failed on one host at once
 # make it the host's fault (HostUserManagersFailed): one person's failing is their own

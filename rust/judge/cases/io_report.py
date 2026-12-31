@@ -9,7 +9,7 @@ from judge import Case
 _names = iter(range(10**9))
 RECORDS = {
     "job": "job_mount:disk_seconds:rate5m", "proven": "job_mount:disk_seconds_proven:rate5m", "login": "host_user_mount:login_disk_seconds:rate5m", "node": "host_user_mount:unjobbed_disk_seconds:rate5m",
-    "share": "user_mount:disk_share:ratio5m", "total": "mount:disk_seconds:rate5m", "busy": "mount:disk_busy:ratio5m", "slow_at": "deepops_nfs_client_slow_seconds", "slow": "host_mount_operation:nfs_response_seconds:slow",
+    "share": "user_mount:disk_share:ratio5m", "total": "mount:disk_seconds:rate5m", "busy": "mount:disk_busy:ratio5m", "slow_at": "mount:io_slow_seconds", "slow": "host_mount:io_slow",
 }  # fmt: skip
 OF_PEOPLE = ("job", "proven", "login", "node", "share")
 HEAVY = "user_mount:disk_share:heavy"

@@ -71,7 +71,7 @@ groups:
       - alert: NfsClientSlow
         expr: |
           host_mount_operation:nfs_response_seconds:slow
-          and on (mountpoint) (mount:nfs_slow_hosts:count == 1)
+          and on (mountpoint) (mount:io_slow_hosts:count == 1)
         for: 15m
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -99,7 +99,7 @@ groups:
       # Several nodes slow for an hour without stalling: the server or its disk. An hour,
       # because shorter spells came with a stall, which tells them.
       - alert: NfsServerSlow
-        expr: mount:nfs_slow_hosts:count >= 2
+        expr: mount:io_slow_hosts:count >= 2
         for: 1h
         keep_firing_for: 15m
         labels: {severity: warning}
@@ -378,9 +378,15 @@ groups:
             host_device:io_model_mount:info
             and on (host) (time() - nfsd_usage_last_success_timestamp_seconds < 120)
           )
+      # A parallel filesystem's disks are its servers' own: what is judged there is each
+      # source's share of its load as every host's kernel counted it (rules/fs-usage.yml),
+      # measured for each job and login, so nothing of it is an estimate. A share stands
+      # for disk time below, the whole load for one second a second.
       - record: mount:io_basis_measured:active
         expr: |
-          mount:nfsd_usage:fresh and on () (max(deepops_io_basis_measured) == 1)
+          (mount:nfsd_usage:fresh and on () (max(deepops_io_basis_measured) == 1))
+          or
+          max by (mountpoint) (deepops_io_shared_filesystem)
       # Each job's disk time on each measured mount on the basis in force: the one the
       # I/O rule, `usage io`, the dashboards and the alerts read.
       - record: job_mount:disk_seconds:rate5m
@@ -388,13 +394,18 @@ groups:
           (job_mount:disk_seconds_measured:rate5m and on (mountpoint) mount:io_basis_measured:active)
           or
           (job_mount:disk_seconds_estimated:rate5m unless on (mountpoint) mount:io_basis_measured:active)
+          or
+          (job_mount:fs_share:ratio5m and on (mountpoint) deepops_io_shared_filesystem)
       # A person's measured time from nodes they run no job on, where that basis is in force.
       - record: host_user_mount:unjobbed_disk_seconds:rate5m
         expr: |
           host_user_mount:nfsd_unjobbed_disk_seconds:rate5m and on (mountpoint) mount:io_basis_measured:active
       # Here, every measured mount together.
       - record: job:nfs_disk_seconds:rate5m
-        expr: sum by (host, job_id, cgroup, user) (job_mount:disk_seconds:rate5m)
+        expr: |
+          sum by (host, job_id, cgroup, user) (
+            job_mount:disk_seconds:rate5m unless on (mountpoint) deepops_io_shared_filesystem
+          )
       # Whether a job's part of its node's NFS time is proven, not only estimated (1) or
       # not (0): the I/O rule cancels a job only on its proven part
       # (job_mount:disk_seconds_proven:rate5m, cluster_tools.io_report.targets). It is
@@ -514,11 +525,15 @@ groups:
             "direction", "write", "", ""
           )
           )
+          or
+          (host_user_mount:fs_login_share:ratio5m and on (mountpoint) deepops_io_shared_filesystem)
       # Every source's disk time on each measured mount, the share's denominator past
       # one second a second (the model then overstates; shares are scaled to sum to 1),
       # and how busy its disk is, measured.
       - record: mount:disk_seconds:rate5m
         expr: |
+          max by (mountpoint) (deepops_io_shared_filesystem)
+          or
           sum by (mountpoint) (host_mount:nfs_disk_seconds:rate5m or host_user_mount:login_disk_seconds:rate5m)
       - record: mount:disk_busy:ratio5m
         expr: |
@@ -616,9 +631,24 @@ groups:
             node_memory_Dirty_bytes * on (host) group_left (mountpoint)
             max by (host, mountpoint) (host_device:io_model_mount:info)
           )
-      # How many nodes' reads or writes on a watched mount are slow now.
-      - record: mount:nfs_slow_hosts:count
-        expr: count by (mountpoint) (max by (host, mountpoint) (host_mount_operation:nfs_response_seconds:slow))
+      # The nodes a judged mount is slow on now, how many, and the time an operation takes
+      # there past which it is: an NFS client's reads or writes (the NfsClientSlow alert's
+      # judgement), a parallel filesystem's metadata operations (host_mount:fs_slow).
+      - record: host_mount:io_slow
+        expr: |
+          (max by (host, mountpoint) (host_mount:fs_slow) and on (mountpoint) deepops_io_shared_filesystem)
+          or
+          (
+            max by (host, mountpoint) (host_mount_operation:nfs_response_seconds:slow)
+            unless on (mountpoint) deepops_io_shared_filesystem
+          )
+      - record: mount:io_slow_hosts:count
+        expr: count by (mountpoint) (host_mount:io_slow)
+      - record: mount:io_slow_seconds
+        expr: |
+          max by (mountpoint) (deepops_io_shared_filesystem) * scalar(max(deepops_fs_slow_seconds))
+          or
+          max by (mountpoint) (deepops_nfs_client_slow_seconds)
       # A person holding a measured disk while others wait: their share over the last 15
       # minutes at or past the I/O rule's (deepops_io_heavy_share,
       # slurm_usage_report_io_share, published on the Prometheus host) while
@@ -631,20 +661,20 @@ groups:
       - record: user_mount:disk_share:heavy
         expr: |
           (avg_over_time(user_mount:disk_share:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
-          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
+          and on (mountpoint) (max_over_time(mount:io_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
       # The same judgement on each basis, for the comparison.
       - record: user_mount:disk_share_estimated:heavy
         expr: |
           (avg_over_time(user_mount:disk_share_estimated:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
-          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
+          and on (mountpoint) (max_over_time(mount:io_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
       - record: user_mount:disk_share_proven:heavy
         expr: |
           (avg_over_time(user_mount:disk_share_proven:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
-          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
+          and on (mountpoint) (max_over_time(mount:io_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
       - record: user_mount:disk_share_measured:heavy
         expr: |
           (avg_over_time(user_mount:disk_share_measured:ratio5m[15m]) >= scalar(max(deepops_io_heavy_share)))
-          and on (mountpoint) (max_over_time(mount:nfs_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
+          and on (mountpoint) (max_over_time(mount:io_slow_hosts:count[15m]) >= scalar(max(deepops_io_heavy_slow_nodes) or vector(1)))
       # The rule is set to the measured basis, but a measured mount's server has no fresh
       # counts (nfsd-usage stopped, or not deployed): the rule judges that mount by the
       # estimate meanwhile, cancelling only on its proven part.

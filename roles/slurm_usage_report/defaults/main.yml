@@ -70,15 +70,12 @@ slurm_usage_report_prometheus_url: "{{ prometheus_url_format | format('localhost
 # other rule's; a site sets the thresholds.
 
 # The I/O rule's run (systemd OnCalendar, every 5 minutes): the people holding a
-# measured export (io_fairness_models, roles/deploy_defaults; the rule and its steps are in
+# measured export or a parallel filesystem (io_fairness_models and io_shared_filesystems,
+# roles/deploy_defaults; the rule and its steps are in
 # roles/slurm_usage_report_defaults) are named with their share in the day message's
 # hourly line, and their jobs cancelled where the rule's cancel is on, each told by DM
-# after its cancel. No models, no rule.
+# after its cancel. No such mount, no rule.
 slurm_usage_report_io_schedule: "*:0/5"
-
-# The filesystem rule's run (systemd OnCalendar, every 5 minutes; installed only while
-# one of slurm_usage_report_fs_cancel_jobs and _fs_end_processes is not off).
-slurm_usage_report_fs_schedule: "*:0/5"
 
 # The SSH rate notices (systemd OnCalendar, every 5 minutes; roles/ssh_rate, while
 # ssh_rate runs on some host): a person whose new logins are refused gets a DM when it

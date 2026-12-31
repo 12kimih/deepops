@@ -53,12 +53,11 @@ SHARE = "user_mount:disk_share:ratio5m"
 HEAVY = "user_mount:disk_share:heavy"
 TOTAL = "mount:disk_seconds:rate5m"
 BUSY = "mount:disk_busy:ratio5m"
-SLOW = "host_mount_operation:nfs_response_seconds:slow"
+SLOW = "host_mount:io_slow"
 # The response time past which SLOW holds, by mount (prometheus_nfs_client_slow_ms, the
-# NfsClientSlow alert's), and the minutes its mean is taken over (the record's 5m): every
-# text that says "slow" says this figure ("응답 지연" told no one how
-# slow).
-SLOW_AT = "deepops_nfs_client_slow_seconds"
+# NfsClientSlow alert's; prometheus_fs_slow_ms on a parallel filesystem), and the minutes its
+# mean is taken over (the record's 5m): every text that says "slow" says this figure.
+SLOW_AT = "mount:io_slow_seconds"
 SLOW_MINUTES = 5
 # The minutes HEAVY judges over (the record's 15m: the share's mean, and a slow node
 # within them), as the docs' rule page states it.

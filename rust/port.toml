@@ -83,7 +83,7 @@ wave = 3
 crates = "ct-reports"
 why = "the hourly and weekly reports, the bill and the energy ledger; the idle GPU rule that cancels jobs"
 modules = [
-  "accounting", "energy_ledger", "fs_rule", "ladder", "record_archive", "site_usage", "status_mail",
+  "accounting", "energy_ledger", "ladder", "record_archive", "site_usage", "status_mail",
   "usage_bill", "usage_report", "xlsx",
 ]
 
@@ -136,7 +136,6 @@ modules = [
   "failover_lease",
   "files",
   "forbidden",
-  "fs_rule",
   "fs_usage",
   "fstypes",
   "gpu_diag_idle",

@@ -122,5 +122,5 @@ cluster_tools_lib_items: ["dir:{{ cluster_tools_lib_dir }}"]
 # Whether the I/O rule runs, for the help's words (cluster_tools_lib_derived_info) and the rules
 # file of roles/cluster_tools alike: the usage report judges a measured export.
 cluster_tools_lib_io_share: >-
-  {{ io_fairness_models | length > 0
+  {{ io_rule_mounts | length > 0
      and deepops_component_registry | component_hosts(groups, 'slurm_usage_report', clusters=slurm_clusters) | length > 0 }}

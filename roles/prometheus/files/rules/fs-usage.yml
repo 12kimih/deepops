@@ -104,7 +104,7 @@ groups:
       # A node is slow on a filesystem while its metadata operations but stats take
       # deepops_fs_slow_seconds or more on average, or (Storage Scale) its daemon has had a
       # thread waiting deepops_fs_waiter_seconds or more (published on the Prometheus host
-      # from slurm_usage_report_fs_slow_ms and slurm_usage_report_fs_waiter_seconds).
+      # from prometheus_fs_slow_ms and prometheus_fs_waiter_seconds).
       - record: host_mount:fs_slow
         expr: |
           (host_mount:fs_meta_seconds:mean5m >= scalar(max(deepops_fs_slow_seconds))) * 0 + 1
@@ -115,68 +115,78 @@ groups:
           )
       - record: mount:fs_slow_hosts:count
         expr: count by (mountpoint) (host_mount:fs_slow)
-      # Each source's share of a filesystem's load, cluster-wide, on two measures: its
-      # bytes (read and written) over everyone's, and its metadata operations over
-      # everyone's. A job is one source across its nodes; a person's logins one source on
-      # each host (the rule ends processes on the host they run on).
-      - record: source_mount_measure:fs_share:ratio5m
+      # Each source's load on a filesystem by the two measures a share is taken of: its
+      # bytes (read and written) and its metadata operations. A job on each of its nodes, a
+      # person's logins on each host, and the cluster's, everyone's together.
+      - record: job_mount_measure:fs_load:rate5m
         expr: |
           label_replace(
-            label_replace(
-              sum by (job_id, user, account, partition, mountpoint) (job_mount_direction:fs_bytes:rate5m{job_id!=""})
-              / on (mountpoint) group_left () (sum by (mountpoint) (mount_direction:fs_bytes:rate5m) > 0),
-              "source", "job", "", ""),
-            "measure", "bytes", "", "")
+            sum by (host, job_id, user, mountpoint) (job_mount_direction:fs_bytes:rate5m{job_id!="", user!="", user!="root"}),
+            "measure", "bytes", "", ""
+          )
           or
           label_replace(
-            label_replace(
-              sum by (job_id, user, account, partition, mountpoint) (job_mount_op:fs_ops:rate5m{job_id!="", op!~"read|write"})
-              / on (mountpoint) group_left () (sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}) > 0),
-              "source", "job", "", ""),
-            "measure", "meta", "", "")
+            sum by (host, job_id, user, mountpoint) (job_mount_op:fs_ops:rate5m{job_id!="", user!="", user!="root", op!~"read|write"}),
+            "measure", "meta", "", ""
+          )
+      - record: host_user_mount_measure:fs_login_load:rate5m
+        expr: |
+          label_replace(
+            sum by (host, user, mountpoint) (host_user_mount_direction:fs_login_bytes:rate5m{user!="", user!="root"}),
+            "measure", "bytes", "", ""
+          )
           or
           label_replace(
-            label_replace(
-              sum by (host, user, mountpoint) (host_user_mount_direction:fs_login_bytes:rate5m)
-              / on (mountpoint) group_left () (sum by (mountpoint) (mount_direction:fs_bytes:rate5m) > 0),
-              "source", "login", "", ""),
-            "measure", "bytes", "", "")
-          or
-          label_replace(
-            label_replace(
-              sum by (host, user, mountpoint) (host_user_mount_op:fs_login_ops:rate5m{op!~"read|write"})
-              / on (mountpoint) group_left () (sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}) > 0),
-              "source", "login", "", ""),
-            "measure", "meta", "", "")
+            sum by (host, user, mountpoint) (host_user_mount_op:fs_login_ops:rate5m{user!="", user!="root", op!~"read|write"}),
+            "measure", "meta", "", ""
+          )
       - record: mount_measure:fs_load:rate5m
         expr: |
           label_replace(sum by (mountpoint) (mount_direction:fs_bytes:rate5m), "measure", "bytes", "", "")
           or
           label_replace(sum by (mountpoint) (mount_op:fs_ops:rate5m{op!~"read|write"}), "measure", "meta", "", "")
-      # The share the rule judges by: the larger of the two, each counted only while the
-      # cluster's load on it is at deepops_fs_min_bytes or deepops_fs_min_meta_ops a
-      # second or more (a share of next to nothing holds nobody).
-      - record: source_mount:fs_share:ratio5m
+      # Each person's share of a filesystem's load, their jobs on every node and their
+      # logins on every host together, on each measure while the cluster's load on it is at
+      # deepops_fs_min_bytes or deepops_fs_min_meta_ops a second or more (a share of next to
+      # nothing holds nobody).
+      - record: user_mount_measure:fs_share:ratio5m
         expr: |
-          max without (measure) (
-            source_mount_measure:fs_share:ratio5m
-            and on (mountpoint, measure) (
-              mount_measure:fs_load:rate5m{measure="bytes"} >= scalar(max(deepops_fs_min_bytes))
-              or mount_measure:fs_load:rate5m{measure="meta"} >= scalar(max(deepops_fs_min_meta_ops))
-            )
+          sum by (user, mountpoint, measure) (job_mount_measure:fs_load:rate5m or host_user_mount_measure:fs_login_load:rate5m)
+          / on (mountpoint, measure) group_left ()
+          (
+            mount_measure:fs_load:rate5m{measure="bytes"} >= scalar(max(deepops_fs_min_bytes)) > 0
+            or mount_measure:fs_load:rate5m{measure="meta"} >= scalar(max(deepops_fs_min_meta_ops)) > 0
           )
-      - record: source_mount:fs_share:avg15m
-        expr: avg_over_time(source_mount:fs_share:ratio5m[15m])
-      # The filesystem rule's judgement (cluster_tools.usage_report --fs; on report or
-      # off, it is recorded all the same, so the levels can be read against it): a source
-      # is the largest on a filesystem, at deepops_fs_heavy_share of its load or more over
-      # the last 15 minutes, while deepops_fs_heavy_slow_nodes nodes or more (one where
-      # it is not published) were slow on it in those minutes. The value is the share.
-      - record: source_mount:fs_share:heavy
+      # The one measure each person is judged by, the one their share is larger on, and each
+      # of their sources' share on it: what the I/O rule takes for a filesystem whose disks
+      # are its servers' own (deepops_io_shared_filesystem, rules/io-usage.yml).
+      - record: user_mount_measure:fs_share:judged
         expr: |
-          (source_mount:fs_share:avg15m >= scalar(max(deepops_fs_heavy_share)))
-          and (source_mount:fs_share:avg15m == on (mountpoint) group_left () max by (mountpoint) (source_mount:fs_share:avg15m))
-          and on (mountpoint) (max_over_time(mount:fs_slow_hosts:count[15m]) >= scalar(max(deepops_fs_heavy_slow_nodes) or vector(1)))
+          (
+            user_mount_measure:fs_share:ratio5m{measure="meta"}
+            unless on (user, mountpoint)
+            (user_mount_measure:fs_share:ratio5m{measure="bytes"} >= on (user, mountpoint) user_mount_measure:fs_share:ratio5m{measure="meta"})
+          )
+          or
+          (
+            user_mount_measure:fs_share:ratio5m{measure="bytes"}
+            unless on (user, mountpoint)
+            (user_mount_measure:fs_share:ratio5m{measure="meta"} > on (user, mountpoint) user_mount_measure:fs_share:ratio5m{measure="bytes"})
+          )
+      - record: job_mount:fs_share:ratio5m
+        expr: |
+          sum by (host, job_id, user, mountpoint) (
+            job_mount_measure:fs_load:rate5m
+            / on (mountpoint, measure) group_left () mount_measure:fs_load:rate5m
+            and on (user, mountpoint, measure) user_mount_measure:fs_share:judged
+          )
+      - record: host_user_mount:fs_login_share:ratio5m
+        expr: |
+          sum by (host, user, mountpoint) (
+            host_user_mount_measure:fs_login_load:rate5m
+            / on (mountpoint, measure) group_left () mount_measure:fs_load:rate5m
+            and on (user, mountpoint, measure) user_mount_measure:fs_share:judged
+          )
       - alert: FsUsageStale
         expr: time() - fs_usage_last_success_timestamp_seconds > 300
         keep_firing_for: 15m

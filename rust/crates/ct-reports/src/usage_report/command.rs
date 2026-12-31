@@ -30,20 +30,18 @@ enum Which {
     Disk,
     Morning,
     Io,
-    Fs,
     Ssh,
     Bill,
     Alerts,
 }
 
 impl Which {
-    const OTHERS: [(&'static str, Which); 9] = [
+    const OTHERS: [(&'static str, Which); 8] = [
         ("weekly", Which::Weekly),
         ("monthly", Which::Monthly),
         ("disk", Which::Disk),
         ("morning", Which::Morning),
         ("io", Which::Io),
-        ("fs", Which::Fs),
         ("ssh", Which::Ssh),
         ("bill", Which::Bill),
         ("alerts", Which::Alerts),
@@ -71,11 +69,7 @@ fn parser() -> Parser {
             "--morning",
             "tell the people the reports' runs found something about instead",
         ),
-        flag("--io", "tell who drives an NFS export's load instead"),
-        flag(
-            "--fs",
-            "end what holds a shared filesystem instead (or say what it would)",
-        ),
+        flag("--io", "cancel what holds a shared storage instead"),
         flag("--ssh", "tell who opens too many new SSH sessions instead"),
         flag(
             "--bill",
@@ -262,7 +256,6 @@ pub(super) fn run(arguments: &[String]) -> Result<(), Failure> {
         Which::Disk => reports.disk(),
         Which::Morning => reports.morning(),
         Which::Io => reports.io(),
-        Which::Fs => reports.fs(),
         Which::Ssh => reports.ssh(),
         Which::Bill => reports.bill(),
         Which::Alerts => reports.alerts(),

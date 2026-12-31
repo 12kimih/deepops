@@ -144,6 +144,14 @@ slurm_enable_io_fairness: false
 # rules, roles/io_usage names each mount's local disk, the I/O rule and usage io read the
 # result), and iocost where it is on.
 io_fairness_models: {}
+# The parallel filesystems (mountpoints) the I/O rule judges as well: their disks are their
+# servers' own, so what counts is each person's share of the filesystem's load, their bytes or
+# their metadata operations, as every host's kernel counted it (roles/fs_usage, which must
+# measure them: slurm_enable_fs_usage, fs_usage_filesystems). A mount is here or in
+# io_fairness_models, never in both.
+io_shared_filesystems: []
+# The mounts the I/O rule judges, of both kinds: derived, never set.
+io_rule_mounts: "{{ (io_fairness_models | list + io_shared_filesystems) | sort }}"
 # What each NFS server's nfsd does for each person, by export, measured by a bpftrace
 # program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
 # (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.

@@ -457,7 +457,7 @@ class Failed(Made):
                 )
 
     def test_no_program_that_acts_is_started_again_at_once(self):
-        acts = """container_gc disk_quota egress_metrics fs_rule home_links host_evidence job_notice login_leftovers login_load
+        acts = """container_gc disk_quota egress_metrics home_links host_evidence job_notice login_leftovers login_load
             maintenance_window move_to_owners node_recovery package_copies package_mirror people_renumber private_dirs
             record_archive rolling_updates scratch_space shared_data slack_apps status_mail submit_holds usage_report""".split()
         self.assertEqual(side.REPEATABLE & set(acts), set())

@@ -193,9 +193,11 @@ SOURCES = {
     # The I/O rule's share and its basis and the size a read counts as sequential, the
     # same run's (slurm_usage_report_io_share, slurm_usage_report_io_basis): always written.
     "io_rule": r"deepops_io_(sequential_bytes|heavy_share|heavy_slow_nodes|basis_measured)",
-    # The filesystem rule's levels, the textfile each prometheus.yml run writes
-    # (slurm_usage_report_fs_*, rules fs-usage.yml).
-    "fs_rule": r"deepops_fs_(heavy_share|heavy_slow_nodes|slow_seconds|waiter_seconds|min_bytes|min_meta_ops)",
+    # When a node is slow on a parallel filesystem and the load a share counts from, the
+    # textfile each prometheus.yml run writes (prometheus_fs_*, rules fs-usage.yml), and the
+    # filesystems the I/O rule judges by it: none on a cluster without one.
+    "fs_levels": r"deepops_fs_(slow_seconds|waiter_seconds|min_bytes|min_meta_ops)",
+    "io_shared_filesystems": r"deepops_io_shared_filesystem",
     # Each job's disk time on each measured mount on each basis, recorded by the rules
     # each prometheus.yml run renders per mount (roles/prometheus templates/rules/io-mounts.yml).
     "io_mounts": r"job_mount:disk_seconds_(estimated|measured):rate5m",

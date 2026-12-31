@@ -1534,8 +1534,116 @@
     },
     {
       "type": "table",
-      "title": "Largest sources while nodes were slow",
-      "description": "Each job's (on every node) and each person's logins' (on each host) share of the filesystem's load, its bytes or its metadata operations whichever is larger, averaged over the minutes in the range when a node was slow on it: who the rule would look at.",
+      "title": "Largest people while nodes were slow",
+      "description": "Each person's share of the filesystem's load, their jobs on every node and their logins together, its bytes or its metadata operations whichever is larger, averaged over the minutes in the range when a node was slow on it: who the I/O rule would look at.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "None",
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "nan",
+                      "result": {
+                        "text": "no data",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "expr": "topk(30, avg_over_time((max by (user, mountpoint) (user_mount_measure:fs_share:judged{mountpoint=~\"$mountpoint\"}) and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value": "Share"
+            },
+            "indexByName": {
+              "user": 0,
+              "mountpoint": 1,
+              "Share": 2
+            }
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "user",
+                "mountpoint",
+                "Share"
+              ]
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Share"
+              }
+            ]
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "id": 20
+    },
+    {
+      "type": "table",
+      "title": "Largest jobs while nodes were slow",
+      "description": "The same share of each job, on every node of it: what the I/O rule would cancel, the largest first.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1600,7 +1708,7 @@
       },
       "targets": [
         {
-          "expr": "topk(30, avg_over_time((source_mount:fs_share:ratio5m{mountpoint=~\"$mountpoint\"} and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
+          "expr": "topk(30, avg_over_time((sum by (job_id, user, mountpoint) (job_mount:fs_share:ratio5m{mountpoint=~\"$mountpoint\"}) and on (mountpoint) (mount:fs_slow_hosts:count > 0))[$__range:1m]))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1620,14 +1728,10 @@
               "Value": "Share"
             },
             "indexByName": {
-              "source": 0,
-              "job_id": 1,
-              "host": 2,
-              "user": 3,
-              "account": 4,
-              "partition": 5,
-              "mountpoint": 6,
-              "Share": 7
+              "job_id": 0,
+              "user": 1,
+              "mountpoint": 2,
+              "Share": 3
             }
           }
         },
@@ -1636,12 +1740,8 @@
           "options": {
             "include": {
               "names": [
-                "source",
                 "job_id",
-                "host",
                 "user",
-                "account",
-                "partition",
                 "mountpoint",
                 "Share"
               ]
@@ -1660,17 +1760,17 @@
         }
       ],
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 68,
         "w": 12,
         "h": 8
       },
-      "id": 20
+      "id": 21
     },
     {
       "type": "timeseries",
-      "title": "Held by the filesystem rule",
-      "description": "A source the rule judges to hold the filesystem (rules fs-usage.yml source_mount:fs_share:heavy: the largest, at the share or more over 15 minutes, while nodes are slow on it), with its share. Recorded whether the rule acts or not, so its levels can be read against it.",
+      "title": "Held by a person",
+      "description": "A person the I/O rule judges to hold the filesystem (rules io-usage.yml user_mount:disk_share:heavy: at the share or more over 15 minutes, while enough nodes are slow on it), with their share. Recorded for the filesystems the rule judges (io_shared_filesystems), whether its cancel is on or not.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1715,8 +1815,8 @@
       },
       "targets": [
         {
-          "expr": "source_mount:fs_share:heavy{mountpoint=~\"$mountpoint\"}",
-          "legendFormat": "{{source}} {{job_id}} {{host}} {{user}} {{mountpoint}}",
+          "expr": "user_mount:disk_share:heavy{mountpoint=~\"$mountpoint\"}",
+          "legendFormat": "{{user}} {{mountpoint}}",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"
@@ -1725,12 +1825,12 @@
         }
       ],
       "gridPos": {
-        "x": 12,
-        "y": 68,
+        "x": 0,
+        "y": 76,
         "w": 12,
         "h": 8
       },
-      "id": 21
+      "id": 22
     }
   ]
 }

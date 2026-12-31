@@ -4,7 +4,6 @@ pub mod accounting;
 pub mod days;
 pub mod energy_ledger;
 mod figures;
-pub mod fs_rule;
 mod html;
 pub mod ladder;
 pub mod record_archive;

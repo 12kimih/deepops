@@ -35,8 +35,8 @@ const SHARE: &str = "user_mount:disk_share:ratio5m";
 const HEAVY: &str = "user_mount:disk_share:heavy";
 const TOTAL: &str = "mount:disk_seconds:rate5m";
 const BUSY: &str = "mount:disk_busy:ratio5m";
-const SLOW: &str = "host_mount_operation:nfs_response_seconds:slow";
-const SLOW_AT: &str = "deepops_nfs_client_slow_seconds";
+const SLOW: &str = "host_mount:io_slow";
+const SLOW_AT: &str = "mount:io_slow_seconds";
 /// The share and the slow nodes the rule judges by, as Prometheus holds them: the one copy.
 const JUDGED: &str = "deepops_io_heavy_share";
 const JUDGED_NODES: &str = "deepops_io_heavy_slow_nodes";

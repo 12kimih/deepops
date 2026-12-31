@@ -14,11 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
 from cluster_tools import (
-    fs_rule,
     ladder,
-    login_procs,
     mail,
-    prometheus,
     site,
     site_usage,
     slurm,
@@ -87,33 +84,6 @@ def cancelled(job_id, rule, label, user, waiting=False, same=None):
     return [ladder.cancel(job_id, rule, failures, slurm.run, label, user, judged, waiting), failures]
 
 
-def fs_act(cfg, url, state, now, here, preview, uids, found, ended):
-    """act() with the login process FOUND, and what comes of ending it: true, false or why not."""
-    asked = []
-
-    def find(uid, mountpoint, measure):
-        asked.append(["find", uid, mountpoint, measure])
-        return found
-
-    def end(key, uid):
-        asked.append(["end", key, uid])
-        if isinstance(ended, str):
-            raise OSError(ended)
-        return ended
-
-    login_procs.end = end
-    prom = prometheus.Prometheus(url)
-    lines, failures = fs_rule.act(
-        cfg, prom, state, now, slurm.run, here=here, preview=preview, uid_of=uids.__getitem__, find=find
-    )
-    return {"lines": lines, "failures": failures, "state": state, "asked": asked}
-
-
-def busiest(uid, mount, measure):
-    found = fs_rule.login_process(uid, mount, measure)
-    return found and [found["key"], found["pid"], found["comm"]]
-
-
 def message(sources, disks, people, failures):
     try:
         return site_usage.disk_message("2026-12-13", sources, disks, people, failures)
@@ -138,7 +108,6 @@ def site_read(sources, mounts, names, at=None):
 
 FUNCTIONS = {
     "ladder": {"track": tracked, "due": ladder.cancel_due, "cancel": cancelled},
-    "fs_rule": {"act": fs_act, "busiest": busiest},
     "status_mail": {"sizes": lambda *of: [status_mail.size(n) for n in of]},
     "site_usage": {"read": site_read, "disks": lambda *of: [site_usage.disk_of(d) for d in of], "shares": lambda *of: [site_usage.share(*s) for s in of]},
     "usage_bill": {"run": bill_run, "settle": usage_bill.settle, "model": bill_model, "periods": periods, "check": lambda bill: usage_bill.check(bill, "here")},

@@ -205,7 +205,7 @@ files at 5 MB/s with most of the disk's I/Os.
 
 To choose the levels, replay them over what Prometheus kept: count, per person, the
 5-minute samples where the 15-minute mean of `user_mount:disk_share:ratio5m` is at the
-level while `mount:nfs_slow_hosts:count` was at `slurm_usage_report_io_slow_nodes` or more,
+level while `mount:io_slow_hosts:count` was at `slurm_usage_report_io_slow_nodes` or more,
 within each 3 hours (`scripts/deepops/nfs_stalls.py` replays exactly this). A level is
 right when it names the people an operator would have called, and nobody on a day
 without one.
@@ -348,40 +348,32 @@ the p50, p95, p99 and largest of the jobs', people's and nodes' rates at each mo
 each job's peak over the time range, each account and partition's mean, and who was
 the largest while nodes were slow.
 
-Prometheus judges, each minute, which source holds a filesystem
-(`source_mount:fs_share:heavy`): the largest on it, at `slurm_usage_report_fs_share` of
-its load or more over 15 minutes (its bytes or its metadata operations, whichever share
-is larger, each counted only while the cluster's load is at
-`slurm_usage_report_fs_min_bytes_per_second` or `_fs_min_meta_per_second`), while
-`slurm_usage_report_fs_slow_nodes` nodes or more were slow on it (their metadata
-operations but stats, which the client's cache mostly answers at once, at
-`slurm_usage_report_fs_slow_ms` or more on average, or a Storage Scale
-waiter at `slurm_usage_report_fs_waiter_seconds`). It is recorded whatever the rule
-does. After a week or two of the site's own load:
+The I/O rule above judges the parallel filesystems a site names in `io_shared_filesystems`
+as it judges a measured export, by one difference: their disks are their servers' own, so
+what a person holds is a share of the filesystem's load, not of a disk's time. The share is
+of its bytes or of its metadata operations, whichever is larger for that person
+(`user_mount_measure:fs_share:judged`), their jobs on every node and their logins on every
+host together, each measure counted only while the cluster's load is at
+`prometheus_fs_min_bytes_per_second` or `prometheus_fs_min_meta_per_second`. It is counted for
+each job and login by the kernel, so all of it is proven. A node is slow there
+(`host_mount:fs_slow`) while its metadata operations but stats, which the client's cache mostly
+answers at once, take `prometheus_fs_slow_ms` or more on average, or a Storage Scale thread
+has waited `prometheus_fs_waiter_seconds`. All else is the one rule: `slurm_usage_report_io_share`,
+`_io_slow_nodes`, the hours added up within the window, the largest jobs first until the
+person is under the share, what they are told. A login's processes are ended on the host
+under the export's disk alone, so on a parallel filesystem only jobs are cancelled.
+
+After a week or two of the site's own load, before the rule's cancel is on:
 
 1. On the dashboard, over the whole range, read the nodes' mean metadata time and the
    waiters at the moments people complained, and on a quiet day: set
-   `slurm_usage_report_fs_slow_ms` and `_fs_waiter_seconds` between the two.
-2. Read the largest sources while nodes were slow, and the jobs' p99 and peaks: set
-   `slurm_usage_report_fs_share` so it names the ones an operator would have stopped,
-   and the minimum loads under what the cluster does when it is slow.
-3. Deploy the monitoring (the levels are published on the Prometheus host), read
-   `source_mount:fs_share:heavy` for a few days, then set
-   `slurm_usage_report_fs_cancel_jobs` and `_fs_end_processes` to `report`
-   (`playbooks/slurm-cluster/slurm-usage-report.yml`).
-
-### The rule (off by default)
-
-`cluster_tools.usage_report --fs` (`cluster_tools.fs_rule`, every 5 minutes, installed
-only while one of its modes is not `off`) acts on a source held
-`slurm_usage_report_fs_minutes` in a row: a job is marked `fs-heavy` in its
-AdminComment and cancelled; a person's logins on the host the report runs on lose the
-one process with a file on the filesystem that did the most of the measure it was held
-by, over 5 seconds (its system-call bytes, or its read and write calls for metadata:
-the kernel counts no stat by process, so this is an estimate); a login on another host
-is said, not ended. On `report` the journal says once what it would end. Nobody is told
-by DM, and the rule is not in `usage`'s rules yet: announcing it (its title, its page
-in the user docs, its DM) comes with turning it on.
+   `prometheus_fs_slow_ms` and `prometheus_fs_waiter_seconds` between the two.
+2. Read the largest people and jobs while nodes were slow. On a parallel filesystem somebody
+   is past 30 % of its load most of the time (90 % of two weeks on one cluster of 28 nodes),
+   so the share tells whom to look at and the slow nodes whether anybody waits: set
+   `slurm_usage_report_io_slow_nodes` so that one node's trouble holds nobody.
+3. Name the filesystems, deploy the monitoring and read `user_mount:disk_share:heavy` for a
+   few days, then set `slurm_usage_report_io_cancel_after_hours`.
 
 ## NFS latency
 

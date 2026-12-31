@@ -47,9 +47,6 @@ const KEYS: Keys<'static> = Keys {
         ("io_login_host", Kind::Text),
         ("io_cancel_jobs", Kind::Text),
         ("io_end_processes", Kind::Text),
-        ("fs_minutes", Kind::Whole),
-        ("fs_cancel_jobs", Kind::Text),
-        ("fs_end_processes", Kind::Text),
         ("gpu_per_node", Kind::Text),
         ("unrunnable", Kind::Text),
         ("idle_cancel", Kind::Text),
@@ -67,7 +64,7 @@ const KEYS: Keys<'static> = Keys {
         ("actions_days", Kind::Whole),
     ],
     optional: &[],
-    retired: &[],
+    retired: &["fs_minutes", "fs_cancel_jobs", "fs_end_processes"],
 };
 const HOUR: f64 = 3600.0;
 const DAY: f64 = 24.0 * HOUR;
@@ -125,7 +122,6 @@ pub(super) struct Config {
     pub success_textfile: String,
     pub io: Io,
     pub jobs: JobRules,
-    pub fs: crate::fs_rule::Rule,
     /// The administrators' record of what people are told, "" for none.
     pub log_channel: String,
     pub dm_metrics: String,
@@ -244,14 +240,6 @@ impl Config {
             unrunnable: mode("unrunnable", Allowed::On)?,
         };
         let idle_cancel = mode("idle_cancel", Allowed::Any)?;
-        let fs = crate::fs_rule::Rule {
-            jobs: mode("fs_cancel_jobs", Allowed::Any)?,
-            logins: mode("fs_end_processes", Allowed::Any)?,
-            minutes: whole("fs_minutes"),
-        };
-        if fs.minutes < 1 {
-            return Err(wrong("fs_minutes must be 1 or more"));
-        }
         let mounts = get("io_mounts").items().iter().map(|mount| {
             let mount = mount.as_str().filter(|mount| mount.starts_with('/'));
             mount.map(str::to_owned)
@@ -308,7 +296,6 @@ impl Config {
                 processes: io_processes,
             },
             jobs,
-            fs,
             log_channel: text("dm_log_channel"),
             dm_metrics: text("dm_metrics"),
             ssh_rate: get("ssh_rate").truthy(),

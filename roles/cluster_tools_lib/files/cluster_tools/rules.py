@@ -146,7 +146,9 @@ RULES = (
           "scratch_space_purge_down_to_fill", "scratch_space_projects_kept"), "usage storage", "policy/rules/#scratch", "Storage"),
     Rule("io-heavy", f"공유 스토리지 {IO_OVER}", "notice, cancel", "io_report",
          ("slurm_usage_report_io_share", "slurm_usage_report_io_slow_nodes", "slurm_usage_report_io_minutes", "io_fairness_models",
+          "io_shared_filesystems",
           "slurm_usage_report_io_cancel_after_hours", "slurm_usage_report_io_cancel_window_hours", "prometheus_nfs_client_slow_ms",
+          "prometheus_fs_slow_ms",
           "slurm_usage_report_io_cancel_jobs", "slurm_usage_report_io_end_processes"),
          "usage io", "policy/rules/#io", "Storage"),
     Rule("login-limits", "로그인 노드 한도", "limit", "user_slice",
@@ -273,8 +275,10 @@ def figures(rule_id, settings):
         return {}
     from . import io_report
 
-    mounts = sorted(settings.get("io_fairness_models") or {})
-    slow = settings.get("prometheus_nfs_client_slow_ms") or {}
+    shared = settings.get("io_shared_filesystems") or []
+    mounts = sorted([*(settings.get("io_fairness_models") or {}), *shared])
+    slow = {**(settings.get("prometheus_nfs_client_slow_ms") or {}),
+            **dict.fromkeys(shared, settings.get("prometheus_fs_slow_ms"))}  # fmt: skip
     out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
            "io_slow_minutes": io_report.SLOW_MINUTES,
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip

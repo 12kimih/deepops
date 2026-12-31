@@ -11,8 +11,7 @@ _slurm_usage_report_config: "{{ cluster_tools_lib_config_dir }}/{{ _slurm_usage_
 # success goes by (_slurm_usage_report_success, SlurmUsageReportRunStale). quiet: a run every few
 # minutes keeps systemd's start and finish lines out of the journal. acts: the run
 # cancels what a rule says (the idle GPUs', the I/O rule's, the GPU counts per node's),
-# which every cluster keeps (the filesystem rule's only while one of its modes is not
-# off: _slurm_usage_report_off_runs).
+# which every cluster keeps.
 # retry: it runs again after a failure (deepops_calendar_retry): a run that comes once a day
 # or less, whose period a failure would lose; the others' next run is minutes away.
 # notices: it makes people's notices, so it runs wherever those are made
@@ -32,8 +31,6 @@ _slurm_usage_report_all_runs:
      schedule: "{{ slurm_usage_report_morning_schedule }}", what: morning notices, calls: true}
   - {unit: "{{ _slurm_usage_report_name }}-io", run: io, args: [--io], schedule: "{{ slurm_usage_report_io_schedule }}",
      what: I/O rule, quiet: true, acts: true}
-  - {unit: "{{ _slurm_usage_report_name }}-fs", run: fs, args: [--fs], schedule: "{{ slurm_usage_report_fs_schedule }}",
-     what: filesystem rule, quiet: true, acts: true}
   - {unit: "{{ _slurm_usage_report_name }}-ssh", run: ssh, args: [--ssh], schedule: "{{ slurm_usage_report_ssh_schedule }}",
      what: SSH rate notices, quiet: true, notices: true}
   - {unit: "{{ _slurm_usage_report_name }}-alerts", run: alerts, args: [--alerts],
@@ -74,13 +71,8 @@ _slurm_usage_report_bill: >-
        'smtp': cluster_mail_smtp,
        'sender': cluster_mail_sender,
        'dir': '/var/lib/' ~ _slurm_usage_report_name ~ '/bills'} }}
-# The runs whose rule is off: their units are left out.
-_slurm_usage_report_off_runs: >-
-  {{ ['fs'] if [slurm_usage_report_fs_cancel_jobs | enforcement_mode('slurm_usage_report_fs_cancel_jobs'),
-                slurm_usage_report_fs_end_processes | enforcement_mode('slurm_usage_report_fs_end_processes')]
-               | unique == ['off'] else [] }}
 slurm_usage_report_runs: >-
-  {{ _slurm_usage_report_all_runs | rejectattr('run', 'in', _slurm_usage_report_off_runs) | selectattr('run', 'in',
+  {{ _slurm_usage_report_all_runs | selectattr('run', 'in',
        _slurm_usage_report_all_runs | selectattr('acts', 'defined') | map(attribute='run') | list
        + (_slurm_usage_report_all_runs | selectattr('notices', 'defined') | map(attribute='run') | list
           if _slurm_usage_report_notices | bool else [])

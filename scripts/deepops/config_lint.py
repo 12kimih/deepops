@@ -1537,7 +1537,7 @@ SIZE_SETTINGS = {
     "nfs_server_dirty_bytes": "bytes",
     "io_sequential_bytes": "bytes",
     "ai_agent_rules_max_bytes": "bytes",
-    "slurm_usage_report_fs_min_bytes_per_second": "bytes",
+    "prometheus_fs_min_bytes_per_second": "bytes",
     "cuda_install_free_gib": "GiB",
     "hpcsdk_install_free_gib": "GiB",
     "maintenance_ready_free_gib": "GiB",

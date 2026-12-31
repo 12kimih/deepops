@@ -268,8 +268,13 @@ class Collect(unittest.TestCase):
         self.assertEqual(
             heavy.count(f"[{io_report.OVER_MINUTES}m]"), 2, "the share's mean and the slow nodes"
         )
-        slow = rules.split(f"- record: {io_report.SLOW}", 1)[1].split("- alert:", 1)[0]
-        self.assertIn(f"nfs_response_seconds:mean{io_report.SLOW_MINUTES}m", slow)
+        nfs = rules.split("- record: host_mount_operation:nfs_response_seconds:slow", 1)[1].split(
+            "- alert:", 1
+        )[0]
+        self.assertIn(f"nfs_response_seconds:mean{io_report.SLOW_MINUTES}m", nfs)
+        parallel = (ROLES / "prometheus/files/rules/fs-usage.yml").read_text()
+        slow = parallel.split("- record: host_mount:fs_slow", 1)[1].split("- record:", 1)[0]
+        self.assertIn(f"host_mount:fs_meta_seconds:mean{io_report.SLOW_MINUTES}m", slow)
 
     def test_the_sources_are_each_job_the_largest_first(self):
         """One list for the cancel and its DM (parts): a job on several nodes is one
