@@ -14,7 +14,7 @@
 | 노드 이름(`gpu1` 같은 것), GPU 모델명 | "컴퓨팅 노드", `<GPU 타입>` (확인: `sq` 또는 `sinfo -o "%G"`) |
 | 파티션의 이름, 최대 실행 시간, 노드 수, 노드당 GPU 수, 받는 QoS | `partitions:table` 생성 블록 (slurm.conf에서 옴. 사이트의 `sensitive-patterns`가 파티션 이름을 막으면 데이터에 표가 없으므로 쓰지 않음) |
 | 파티션마다 노드 한 대의 CPU 수, 메모리, GPU 종류와 수 | `partitions:hardware` 생성 블록 (slurm.conf가 선언한 값. `partitions:table`과 같은 조건으로 데이터에 있음) |
-| QoS의 단계, 선점, 최대 실행 시간, 한 사람의 한도, 받는 잡 | `qos:table` 생성 블록 (accounting 파일과 잡 제출 정책에서 옴. `sensitive-patterns`가 QoS 이름을 막으면 데이터에 표가 없으므로 쓰지 않음). 그때 팀별 QoS 이름과 팀 이름은 `<팀 QoS>` (확인: `qos`) |
+| QoS의 단계, 선점, 최대 실행 시간, 한 사람의 한도, 받는 잡 | `qos:table` 생성 블록 (accounting 파일과 잡 제출 정책에서 옴. `sensitive-patterns`가 QoS 이름을 막으면 데이터에 표가 없으므로 쓰지 않음). 팀과 프로젝트의 이름은 `<프로젝트 이름>`처럼 자리표시자로 씁니다 (확인: `qos`) |
 | CPU 잡과 GPU 잡이 QoS마다 받는 최대 실행 시간, 한도, 선점 관계 | `qos:kinds` 생성 블록 (`qos:table`과 같은 곳에서 옴. 파티션과 GPU 타입을 적지 않으므로 `sensitive-patterns`가 그 이름을 막는 사이트에서도 씀) |
 | CPU 잡의 `--time`에 따라 정해지는 QoS (하루 이하는 `high` 같은 문장) | `qos:by-time` 생성 블록 (잡 제출 정책의 `time_qos`에서 옴) |
 | 클러스터의 이름 | `name:title_ko` 등 생성 블록 (`cluster_info`에서 옴). 첫 페이지 제목은 사이트 이름 그대로 |
@@ -24,8 +24,7 @@
 | 소프트웨어 버전 (Slurm, CUDA, Enroot 등) | `module avail`, `sinfo --version` 같은 확인 명령 |
 | 연구실, 학교, 부서 이름, 실제 사람, 실제 사고의 구체적 내용 | 일반화한 설명 |
 
-쓸 수 있는 일반 값: Slurm 명령과 옵션, 기본 QoS가
-선점될 수 있다는 사실, `sq`/`qos` 같은 클러스터 공통 명령, Slack 채널 이름.
+쓸 수 있는 일반 값: Slurm 명령과 옵션, 모든 팀이 같이 쓰는 QoS 이름(`low`, `high`), `sq`/`qos` 같은 클러스터 공통 명령, Slack 채널 이름.
 
 ## 문체
 
@@ -130,7 +129,7 @@ Slack에는 끝에 "궁금한 점은 (질문 채널)에 편하게 남겨 주세�
 `data/site.json`에서 생성합니다(`service:dashboard`, `service:job_notices`, `rule:sessions` 등, `scripts/docs/site/blocks.py` 맨 위).
 검사가 막는 것:
 
-- 자리표시자 `<...>`는 읽는 사람이 채우는 값(`<JOBID>`, `<팀 QoS>`, `<아이디>` 등)과 계정을 받을 때 따로 알려 드리는 값
+- 자리표시자 `<...>`는 읽는 사람이 채우는 값(`<JOBID>`, `<GPU 타입>`, `<아이디>` 등)과 계정을 받을 때 따로 알려 드리는 값
   (`<로그인 주소>`, `<SSH 포트>`)만 씁니다. 목록은 `scripts/docs/site/checks.py`의 `READER`와 `PRIVATE`에 있습니다. 클러스터가 아는 값은 생성 블록으로 씁니다.
 - 규정과 안내 페이지에는 "도입 중", "예정", "준비 중", "지금은", "아직 없"처럼 시점에 묶인 말을 쓰지 않습니다. 날짜가 있는 일은
   "**날짜**부터"처럼 날짜와 함께 씁니다. 공지는 날짜가 있는 글이라 예외입니다.

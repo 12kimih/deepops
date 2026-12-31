@@ -1700,9 +1700,8 @@ local function check_qos(job_desc, partition, kind, admin, parts)
             slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job in partition %s runs on %s (the qos command " ..
                            "lists yours). Remove --qos and submit again.", qos, partition, takes)
         else
-            slurm.log_user("QoS '%s' is for CPU-only jobs; a GPU job runs on %s. Remove --qos " ..
-                           "and submit again.", qos, GPU_PARTITION_QOS ~= "" and
-                           string.format("QoS '%s' or its team's", GPU_PARTITION_QOS) or "its team's QoS")
+            slurm.log_user("QoS '%s' is for CPU-only jobs (the qos command lists those a GPU job runs on). " ..
+                           "Remove --qos and submit again.", qos)
         end
         return slurm.ERROR
     end

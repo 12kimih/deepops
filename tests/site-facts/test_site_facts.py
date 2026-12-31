@@ -889,20 +889,7 @@ class OnlyWhatRuns(unittest.TestCase):
         self.assertIn("/scratch", storage["summary_ko"])
 
 
-class InteractiveTeamQos(unittest.TestCase):
-    def test_whether_gpu_sessions_must_name_a_team_qos_and_never_the_pattern(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            config = site(tmp)
-            self.assertIs(
-                sf.facts(config)["policy"]["interactive_team_qos"], False, "the role default: no rule"
-            )
-            (config / "group_vars" / "slurm-cluster.yml").write_text(
-                'slurm_job_submit_policy: {interactive_gpu_qos: ["^team_"]}\n'
-            )
-            every = sf.facts(config)
-        self.assertIs(every["policy"]["interactive_team_qos"], True)
-        self.assertNotIn("^team_", json.dumps(sf.public(every)))
-
+class SessionQos(unittest.TestCase):
     def test_the_tier_a_gpu_session_names_is_said_without_the_table(self):
         """The table of the QoS names partitions, so a site whose rules keep those private lost
         the name of the tier with it (2026-12-30)."""
@@ -1434,7 +1421,6 @@ class PublicAllowList(unittest.TestCase):
                 "cancel_after_hours": 6,
                 "leave_grace_days": 60,
                 "shared_stale_days": 60,
-                "interactive_team_qos": True,
                 "submit_holds_disk": True,
                 "extra": 1,
             },  # fmt: skip
@@ -1459,7 +1445,6 @@ class PublicAllowList(unittest.TestCase):
                 "actions_days",
                 "leave_grace_days",
                 "shared_stale_days",
-                "interactive_team_qos",
                 "submit_holds_disk",
             },
         )

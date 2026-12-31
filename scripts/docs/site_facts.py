@@ -241,7 +241,6 @@ PUBLIC = {
         "leave_grace_days",
         "shared_stale_days",
         "shared_grace_days",
-        "interactive_team_qos",
         "session_qos",
         "submit_holds",
         "submit_holds_disk",
@@ -1501,13 +1500,11 @@ def quota_increase(s):
 
 
 def submit_policy(p):
-    """The submit policy as the user pages state it, never its patterns or names: whether
-    GPU sessions must name a team QoS, the allowed GPUs per node ([] any), the partitions
+    """The submit policy as the user pages state it, never its patterns or names: the allowed GPUs per node ([] any), the partitions
     that take counts of their own (gpus_per_node_by_partition), whether a job
     without a GPU type gets the default one, whether interactive jobs run at all, the most
     CPUs per GPU (0 any), and each switch of SUBMIT_RULES."""
     return {
-        "interactive_team_qos": bool(p["interactive_gpu_qos"]),
         "gpus_per_node": [int(n) for n in p["gpus_per_node"]],
         "gpus_by_partition": {
             name: [int(n) for n in counts] for name, counts in p["gpus_per_node_by_partition"].items()

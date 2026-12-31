@@ -1001,9 +1001,8 @@ def show_users(t, model, with_teams=True):
 
     # The one column order: (header, align, width cap, cell of a user, cell of the total).
     # Each GPU type is a group of columns under its name: HIGH, held under a high QoS (the
-    # team's quota), LOW, under a low one (preemptible), and MEDIUM or a QoS whose name
-    # says no tier, each by its name, while someone holds a GPU under one, all in the
-    # site's order; "-" for none.
+    # team's quota), LOW, under a low one (preemptible), and any other QoS by its name
+    # while someone holds a GPU under it, all in the site's order; "-" for none.
     held_sides = {side for u in users for side, kinds_held in u["gpus"].items() if kinds_held}
     sides = sorted({"high", "low"} | held_sides, key=order.qos)
     cols = [("USER", "l", 16, None, lambda: ("total", s))]

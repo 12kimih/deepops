@@ -16,7 +16,7 @@ DATA = {
         {"flags": ["-a", "--all"], "metavar": "", "help": "everything"},
         {"flags": ["-u", "--user"], "metavar": "LOGIN", "help": "one person | theirs"}], "subcommands": [
         {"name": "part", "summary_ko": "한 부분", "options": [{"flags": ["--deep"], "metavar": "", "help": "deeper"}]}]}},
-    "policy": {"stale_days": 60, "grace_days": 14, "warn_fraction": 0.9, "interactive_team_qos": True,
+    "policy": {"stale_days": 60, "grace_days": 14, "warn_fraction": 0.9,
                "inodes_per_tib": 3000000},
     "terms": [{"id": "idle_job", "use": "GPU 유휴 잡", "not": []}],
     "rules": [
@@ -499,18 +499,11 @@ class Blocks(unittest.TestCase):
         )
 
     def test_the_sessions_rule_says_whether_submit_checks_it(self):
-        on = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=True))
-        off = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=False))
-        self.assertIn("팀 QoS(`--qos=<팀 QoS>`)로만 사용할 수 있습니다", blocks.sessions_rule(on))
-        self.assertIn("팀 QoS(`--qos=<팀 QoS>`)를 지정하세요", blocks.sessions_rule(off))
-        # A cluster whose QoS are all open to everyone has no team QoS to name.
-        tiers = [{"name": "low", "own": False}, {"name": "high", "own": False}]
-        self.assertEqual(blocks.sessions_rule(dict(off, qos=tiers)), "")
-        self.assertIn("팀 QoS", blocks.sessions_rule(dict(off, qos=[*tiers, {"name": "t", "own": True}])))
+        policy = {k: v for k, v in DATA["policy"].items() if k != "session_qos"}
+        self.assertEqual(blocks.sessions_rule(dict(DATA, policy=policy)), "")
         # Named without the table of the QoS too, which a site may keep private.
-        named = dict(on, policy=dict(on["policy"], session_qos=["high"]))
         self.assertEqual(
-            blocks.sessions_rule(named),
+            blocks.sessions_rule(dict(DATA, policy=dict(policy, session_qos=["high"]))),
             "`srun`과 `salloc`으로 여는 GPU 세션은 `high` QoS로만 사용할 수 있습니다.\n",
         )
 
@@ -1043,10 +1036,9 @@ class FromTheData(unittest.TestCase):
                     "preempts": ["low"] if name == "high" else [],
                     "preempted_by": ["high"] if name == "low" else [], **more}  # fmt: skip
 
-        policy = dict(self.data()["policy"], interactive_team_qos=True)
         tiers = {"cpu": [tier("low", 7), tier("high", 1, max_cpus_per_person=1256)],
                  "gpu": [tier("low", 1), tier("high", None, team_gpus=True)]}  # fmt: skip
-        got = blocks.body(dict(self.data(), policy=policy, tiers=tiers), "qos:kinds").splitlines()
+        got = blocks.body(dict(self.data(), tiers=tiers), "qos:kinds").splitlines()
         self.assertEqual(
             [line for line in got if line and not line.startswith("|--")],
             [
@@ -1061,9 +1053,8 @@ class FromTheData(unittest.TestCase):
             ],
         )
         # One table where both kinds get the same, and a column only where it tells something.
-        alike = [tier("low", 7), tier("high", 7)]
-        policy = dict(policy, interactive_team_qos=False)
-        got = blocks.body(dict(self.data(), policy=policy, tiers={"cpu": alike, "gpu": alike}), "qos:kinds")
+        alike = [tier("low", 7), tier("high", 7, sessions=False)]
+        got = blocks.body(dict(self.data(), tiers={"cpu": alike, "gpu": alike}), "qos:kinds")
         self.assertEqual(
             got.splitlines()[::3],
             [

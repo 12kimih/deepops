@@ -78,9 +78,6 @@ count in that person's fair share like any other, while the GPUs are counted by 
   stops no `low` job meanwhile. One that asks for more than the whole limit is refused at once,
   with the limit and whose it is. With several QoS to try (`--qos=high,low`) the licenses could
   be right for one alone, so such a GPU job is refused.
-- **A project** that shares nothing with its members' teams is an account of its own with its own
-  `fairshare`: it stands beside the people of the lab as one of them, its use lowers its own
-  place and not its members'. With `qos: [high]` it brings them no second share of `low`.
 - **`sq`, `qos` and `usage` show each team's quota** and what its jobs hold of it, and `sq` the team of
   each person and job. A team has one colour in all of them, by its place in this file, for the first
   eight teams; the name always stands in it.

@@ -2795,7 +2795,7 @@ def refusal_cases(policy, gpu_type, types, qos=""):
                 "gpu_rule_interactive_qos",
                 ["srun", "--gres=gpu:%s:%d" % (t, n)],
                 True,
-                "an interactive GPU job on the default QoS",
+                "an interactive GPU job without --qos",
             )
         )
     return cases

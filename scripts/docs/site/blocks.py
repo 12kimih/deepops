@@ -55,8 +55,8 @@ Generators:
   qos:kinds       what a job gets on each QoS (site.json tiers), a table for the jobs without
                   GPUs and one for those with them, or one for both where they are alike:
                   its longest time, the limits, who preempts whom; no partition is named
-  qos:by-time     the QoS a CPU job gets by its --time, inline (하루 이하는 `short`, 7일 이하는
-                  `medium`, 7일 초과는 `long`): the steps of qos:table's by_time
+  qos:by-time     the QoS a CPU job gets by its --time, inline (하루 이하는 `high`, 하루
+                  초과는 `low`): the steps of qos:table's by_time
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
                   queued jobs, the submit holds), each a section with what to do
   date:NAME       one announced date (the site's schedule); in notices only (docs/news/)
@@ -125,9 +125,8 @@ Generators:
                   muted from the bot's Home tab when the bot runs, or nothing
   paths:shared_data the shared data folders, as paths
   chat:ROLE       the Slack channel of ROLE (announce, help, status, admin), as code
-  rule:sessions   whether srun and salloc GPU sessions must name a team QoS, checked at
-                  submit (policy.interactive_team_qos), or only asked to; nothing where
-                  the cluster has no team QoS
+  rule:sessions   the QoS srun and salloc GPU sessions are held to at submission
+                  (policy.session_qos), or nothing where none is asked
   quota:section   the per-person disk limits (what happens at one, the warning, a table),
                   or that there are none: it appears when the cluster sets limits
   quota:each:M    "사용자당 5 TB까지 쓸 수 있고, " for mount M, or nothing
@@ -462,7 +461,7 @@ def qos_kinds(data):
         raise ValueError(
             "tiers is empty: the site's accounting file (slurm_accounting_file) names no QoS people use"
         )
-    held = bool(data["policy"]["interactive_team_qos"]) and any(q["sessions"] for q in tiers.get("gpu") or [])
+    held = any(q["sessions"] for q in tiers.get("gpu") or [])
     if len(tiers) == 2 and tiers["cpu"] == tiers["gpu"]:
         return _tiers(tiers["gpu"], "잡", held)
     return "\n".join(
@@ -1295,18 +1294,14 @@ def shared_data(data):
 
 
 def sessions_rule(data):
-    """Which QoS a GPU session (srun, salloc) runs on: where submit checks it
-    (policy.interactive_team_qos) the tiers that take one (policy.session_qos), else a team's;
-    nothing where no QoS is a team's (none a person's own association grants)."""
-    checked = data["policy"]["interactive_team_qos"]
+    """The QoS GPU sessions (srun, salloc) are held to at submission (policy.session_qos), or
+    nothing where none is asked."""
     named = [f"`{name}`" for name in data["policy"].get("session_qos") or []]
-    if checked and named:
-        return f"`srun`과 `salloc`으로 여는 GPU 세션은 {', '.join(named)} QoS로만 사용할 수 있습니다.\n"
-    if data.get("qos") is not None and not any(q.get("own") for q in data["qos"]):
-        return ""
-    if checked:
-        return "`srun`과 `salloc`으로 여는 GPU 세션은 팀 QoS(`--qos=<팀 QoS>`)로만 사용할 수 있습니다.\n"
-    return "`srun`이나 `salloc`으로 여는 GPU 세션에는 팀 QoS(`--qos=<팀 QoS>`)를 지정하세요.\n"
+    return (
+        f"`srun`과 `salloc`으로 여는 GPU 세션은 {', '.join(named)} QoS로만 사용할 수 있습니다.\n"
+        if named
+        else ""
+    )
 
 
 def login_parts(data):
