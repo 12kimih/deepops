@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Slurm's packages tried on a cluster of containers before they reach one of machines.
 
-    scripts/deepops/slurm_rehearsal.py NEW_DEBS [--from OLD_DEBS] [--seconds 60] [--platform NAME] [--keep]
+    scripts/deepops/slurm_rehearsal.py NEW [--from OLD] [--seconds 60] [--platform NAME] [--keep]
 
-NEW_DEBS and OLD_DEBS are directories with the role's own .deb files of one build each
+NEW and OLD are directories with the role's own packages of one build each, .deb or .rpm files
 (slurm_repo_dir keeps them). A controller and nine nodes of unlike size and made-up GPUs, on a
 network of their own without a way out, run the slurm.conf and the submit policy roles/slurm
-renders for the patches NEW_DEBS carries (docs/slurm-cluster/slurm-patches.md):
+renders for the patches NEW carries (docs/slurm-cluster/slurm-patches.md):
 
-1. With --from: jobs of every kind start on OLD_DEBS, Slurm is replaced under them, the partitions
-   change to one a GPU type, and OLD_DEBS come back. No running job may change, and each must end
+1. With --from: jobs of every kind start on OLD, Slurm is replaced under them, the partitions
+   change to one a GPU type, and OLD comes back. No running job may change, and each must end
    well and start its steps throughout.
 2. Nodes filled at random, then one more job: with room somewhere it may preempt nobody and must
    go to the node of the lowest Weight with the fewest free GPUs; without, it must preempt, and
@@ -49,12 +49,29 @@ SHAPES = {f"n{i}": (48, 8, "a" if i % 2 else "b", 10) for i in range(1, 6)} | {
 HOSTS = ["ctl", *SHAPES]
 APART = {"a-1": ("n[1,3,5]", 10), "a-2": ("n8", 8), "b-1": ("n[2,4,9]", 10), "b-2": ("n[6-7]", 16)}
 ONE = {"a": "n[1,3,5,8]", "b": "n[2,4,6,7,9]"}
-PACKAGES = ("", "-client", "-slurmctld", "-slurmd", "-slurmdbd")
+# By a package's file name ending: the first of files is the package whose version names the build,
+# install puts every file of /packages and what the containers need into the image, replace the
+# files it is given over the ones there, newer or older; platform is the image unless --platform
+# names one.
+PACKAGINGS = {
+    ".deb": {
+        "files": [f"slurm-smd{part}_*.deb" for part in ("", "-client", "-slurmctld", "-slurmd", "-slurmdbd")],
+        "install": "export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y"
+        " --no-install-recommends /packages/*.deb mariadb-server munge",
+        "replace": "dpkg -i --force-downgrade",
+        "platform": "ubuntu-24.04",
+    },
+    ".rpm": {
+        "files": [f"slurm{part}-[0-9]*.rpm" for part in ("", "-slurmctld", "-slurmd", "-slurmdbd")],
+        "install": "dnf -y -q install epel-release && dnf -y -q install /packages/*.rpm mariadb-server munge procps-ng",
+        "replace": "rpm --upgrade --oldpackage --replacepkgs",
+        "platform": "rocky-9",
+    },
+}
 HEAD = """ClusterName=rehearsal
 SlurmctldHost=ctl
-AuthType=auth/slurm
-CredType=auth/slurm
-AuthInfo=use_client_ids
+AuthType=auth/munge
+CredType=cred/munge
 SlurmUser=root
 SlurmdUser=root
 StateSaveLocation=/var/spool/slurmctld
@@ -82,7 +99,8 @@ PreemptMode=REQUEUE
 SchedulerParameters=bf_interval=3,sched_interval=3,bf_window=10080,bf_resolution=600,bf_continue
 """
 DATABASE = """set -e
-mkdir -p /run/mysqld; chown mysql /run/mysqld
+mkdir -p /run/mysqld /run/mariadb; chown mysql /run/mysqld /run/mariadb
+[ -d /var/lib/mysql/mysql ] || mariadb-install-db --user=mysql >/dev/null
 (mariadbd-safe --skip-networking >/dev/null 2>&1 &)
 for i in $(seq 60); do mariadb -e 'select 1' >/dev/null 2>&1 && break; sleep 0.5; done
 slurmdbd; for i in $(seq 30); do sacctmgr -n show cluster >/dev/null 2>&1 && break; sleep 0.5; done
@@ -94,8 +112,8 @@ for u in root u1; do
   sacctmgr -i add user $u account=a cluster=rehearsal; sacctmgr -i modify user $u set qos=low,firm,high defaultqos=low
 done
 """
-# A job that starts a step every three seconds and says at its end how many failed. One may, while
-# its node's slurmd is replaced: auth/slurm asks that one for a token.
+# A job that starts a step every three seconds and says at its end how many failed: some may while
+# its node's slurmd or slurmctld is replaced.
 STEPS = (
     "f=0; e=$(($(date +%s)+SECONDS_)); while [ $(date +%s) -lt $e ]; do srun -n1 true || f=$((f+1)); sleep 3; done; "
     "echo ended $f"
@@ -192,17 +210,24 @@ def gres_conf():
 # --- The cluster --------------------------------------------------------------------
 
 
-def image(debs, top, platform):
-    """An image of the role's build image for PLATFORM with the packages of DEBS and what the controller needs."""
-    context = top / "image"
-    (context / "debs").mkdir(parents=True)
-    for package in PACKAGES:
-        for file in debs.glob(f"slurm-smd{package}_*.deb"):
-            shutil.copy(file, context / "debs")
+def packaging(directory):
+    """The kind of packages (PACKAGINGS) DIRECTORY holds one build of."""
+    found = {end: [f.name for f in directory.glob(kind["files"][0])] for end, kind in PACKAGINGS.items()}
+    if sorted(map(len, found.values())) != [0, 1]:
+        sys.exit(f"{directory}: the packages of one build, please, not {sum(found.values(), []) or 'none'}")
+    return next(end for end, files in found.items() if files)
+
+
+def image(packages, top, platform):
+    """An image of the role's build image for PLATFORM with the PACKAGES and what the controller needs."""
+    context, kind = top / "image", PACKAGINGS[packaging(packages)]
+    (context / "packages").mkdir(parents=True)
+    for pattern in kind["files"]:
+        for file in packages.glob(pattern):
+            shutil.copy(file, context / "packages")
     base = load("roles/slurm/defaults/main.yml")["slurm_build_images"][platform]
     (context / "Dockerfile").write_text(
-        f"FROM {base}\nENV DEBIAN_FRONTEND=noninteractive\nCOPY debs /debs\n"
-        "RUN apt-get -qq update && apt-get -qq install -y --no-install-recommends /debs/*.deb mariadb-server >/dev/null\n"
+        f"FROM {base}\nCOPY packages /packages\nRUN {{ {kind['install']}; }} >/dev/null\n"
         "RUN useradd -m u1; mkdir -p /etc/slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/slurm /g /out;"
         " chmod 1777 /out; touch /g/g0 /g/g1 /g/g2 /g/g3 /g/g4 /g/g5 /g/g6 /g/g7\n"
     )
@@ -216,7 +241,8 @@ def start(top, new):
             "--network-alias", host, "--cpus", "1.5", "--memory", "2g", "-v", f"{top / 'conf'}:/conf:ro",
             "-v", f"{new}:/new:ro", f"{NAME}:1", "sleep", "2h")  # fmt: skip
     everywhere(
-        "cp /conf/{gres.conf,cgroup.conf,slurmdbd.conf,slurm.key} /etc/slurm/; chmod 600 /etc/slurm/slurm{.key,dbd.conf}"
+        "cp /conf/{gres.conf,cgroup.conf,slurmdbd.conf} /etc/slurm/; chmod 600 /etc/slurm/slurmdbd.conf;"
+        " install -o munge -m 400 /conf/munge.key /etc/munge/; install -d -o munge /run/munge; runuser -u munge munged"
     )
 
 
@@ -226,12 +252,13 @@ def configure(step, tell=True):
         on("ctl", "scontrol reconfigure")
 
 
-def replace(debs):
-    """The packages of DEBS on every host, its daemons down meanwhile, the controller first."""
-    files = " ".join(f"{debs}/slurm-smd{package}_*.deb" for package in PACKAGES)
-    stop = "pkill -x '{0}'; while pgrep -x '{0}' >/dev/null; do sleep .1; done; dpkg -i --force-downgrade {1} >/dev/null 2>&1"
-    on("ctl", stop.format("slurmctld|slurmdbd", files) + "; slurmdbd; sleep 1; slurmctld")
-    everywhere(stop.format("slurmd", files) + "; slurmd", list(SHAPES))
+def replace(packages, kind):
+    """The PACKAGES, a directory in the containers, of KIND on every host, its daemons down
+    meanwhile, the controller first."""
+    files = " ".join(f"{packages}/{pattern}" for pattern in kind["files"])
+    stop = "pkill -x '{0}'; while pgrep -x '{0}' >/dev/null; do sleep .1; done; {1} {2} >/dev/null 2>&1 || exit 1"
+    on("ctl", stop.format("slurmctld|slurmdbd", kind["replace"], files) + "; slurmdbd; sleep 1; slurmctld")
+    everywhere(stop.format("slurmd", kind["replace"], files) + "; slurmd", list(SHAPES))
     settle()
 
 
@@ -277,17 +304,17 @@ def running():
     return {j[0]: tuple(j[1:6]) for j in jobs() if j[2] == "RUNNING"}
 
 
-def replaced(say, old_step, new_step, back_step):
+def replaced(say, kind, old_step, new_step, back_step):
     """Jobs of every kind over the change of packages, that of the partitions and the way back."""
     for qos, options in KINDS:
         submit(qos, options, STEPS.replace("SECONDS_", "75"))
     time.sleep(6)
     before = running()
     for text, change in (
-        ("the new packages, slurm.conf as it was", lambda: replace("/new")),
+        ("the new packages, slurm.conf as it was", lambda: replace("/new", kind)),
         ("one partition a GPU type", lambda: configure(new_step)),
         ("the partitions as they were", lambda: configure(back_step)),
-        ("the old packages", lambda: replace("/debs")),
+        ("the old packages", lambda: replace("/packages", kind)),
     ):
         change()
         time.sleep(3)
@@ -467,18 +494,19 @@ def given_back(say):
 
 def main():
     parser = cli.parser(__doc__)
-    parser.add_argument("new", type=Path, metavar="NEW_DEBS")
-    parser.add_argument("--from", dest="old", type=Path, metavar="OLD_DEBS")
+    parser.add_argument("new", type=Path, metavar="NEW")
+    parser.add_argument("--from", dest="old", type=Path, metavar="OLD")
     parser.add_argument("--seconds", type=int, default=60, help="how long to place jobs (60)")
     parser.add_argument(
-        "--platform", default="ubuntu-24.04", help="what the packages were built for (ubuntu-24.04)"
+        "--platform", help="what the packages were built for (.deb: ubuntu-24.04, .rpm: rocky-9)"
     )
     parser.add_argument("--keep", action="store_true", help="leave the containers running")
     args = parser.parse_args()
-    found = {d: [f.name for f in d.glob("slurm-smd_*.deb")] for d in (args.new, args.old) if d}
-    if any(len(files) != 1 for files in found.values()):
-        sys.exit(f"one build in each directory, please: {found}")
-    patches = {d: sc.slurm_built_patches([files[0].replace("_", " ")]) for d, files in found.items()}
+    kinds = {d: packaging(d) for d in (args.new, args.old) if d}
+    if len(set(kinds.values())) != 1:
+        sys.exit("packages of one kind, please: .deb or .rpm files in both directories")
+    kind = PACKAGINGS[kinds[args.new]]
+    patches = {d: sc.slurm_built_patches([next(d.glob(kind["files"][0])).name]) for d in kinds}
     new, old = patches[args.new], patches.get(args.old, [])
     say = Findings()
     with tempfile.TemporaryDirectory(prefix=f"{NAME}-", dir="/var/tmp") as tmp:
@@ -491,21 +519,21 @@ def main():
             (top / "conf" / f"{step}.lua").write_text(lua)
         (top / "conf/gres.conf").write_text(gres_conf())
         (top / "conf/cgroup.conf").write_text("CgroupPlugin=disabled\n")
-        (top / "conf/slurm.key").write_bytes(random.SystemRandom().randbytes(1024))
+        (top / "conf/munge.key").write_bytes(random.SystemRandom().randbytes(1024))
         (top / "conf/slurmdbd.conf").write_text(
-            "AuthType=auth/slurm\nAuthInfo=use_client_ids\nDbdHost=ctl\nSlurmUser=root\nStorageType=accounting_storage/mysql\n"
+            "AuthType=auth/munge\nDbdHost=ctl\nSlurmUser=root\nStorageType=accounting_storage/mysql\n"
             "StorageUser=root\nStorageHost=localhost\nStorageLoc=acct\nPidFile=/run/slurm/dbd.pid\nLogFile=/var/log/slurm/slurmdbd.log\n"
         )
         try:
-            image(args.old or args.new, top, args.platform)
+            image(args.old or args.new, top, args.platform or kind["platform"])
             start(top, args.new.resolve())
             configure("old" if args.old else "one", tell=False)
             on("ctl", DATABASE + "slurmctld")
             everywhere("slurmd", list(SHAPES))
             settle()
             if args.old:
-                replaced(say, "old", "one", "old")
-                replace("/new")
+                replaced(say, kind, "old", "one", "old")
+                replace("/new", kind)
                 configure("one")
                 settle()
             placed(say, args.seconds)

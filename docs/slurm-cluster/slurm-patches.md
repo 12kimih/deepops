@@ -116,7 +116,8 @@ On a cluster that runs, in two deploys:
    ([the steps](slurm-conf.md#one-partition-a-gpu-type)).
 
 Rehearse it before the first deploy, with the packages the role built and those that run
-(`slurm_repo_dir` keeps both; one build in each directory), on any host with Docker:
+(`slurm_repo_dir` keeps both; one build in each directory; `.deb` or `.rpm` files), on any host
+with Docker:
 
 ```bash
 uv run scripts/deepops/slurm_rehearsal.py <new packages> --from <the ones that run>
@@ -128,7 +129,8 @@ both steps and the way back, and more are placed on nodes filled at random. On 2
 ended well, and of 23 jobs with room somewhere none preempted another and each took the fullest
 node. Jobs with and without GPUs are placed beside each other too: on 2026-12-31, with GPU jobs
 waiting for every node, nine of nine CPU jobs that would outlast the wait started at once, and
-of the jobs preempted for three GPUs all three held a GPU.
+of the jobs preempted for three GPUs all three held a GPU. The RPMs, built on Rocky Linux 9, did the
+same on 2027-01-01.
 
 ## Without them again
 
