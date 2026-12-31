@@ -296,7 +296,7 @@ def replaced(say, old_step, new_step, back_step):
             before and not other,
             f"{text}: {len(before)} jobs run on" + (f", not {', '.join(other)}" if other else ""),
         )
-    end = time.monotonic() + 90
+    end = time.monotonic() + 300  # they last as long as their steps wait for the daemons
     while set(before) & set(running()) and time.monotonic() < end:
         time.sleep(2)
     ended = []
@@ -443,6 +443,27 @@ def apart(say, days=2):
     clear()
 
 
+def given_back(say):
+    """Jobs that wait, whose CPUs an administrator fixed, get what their node gives again."""
+    kind = SHAPES["n1"][2]
+    fixed = "CPUsPerTask={0} MinCPUsNode={0} NumCPUs={0}"
+    ids = {}
+    for name, (_, gpus, of, per_gpu) in SHAPES.items():
+        if of == kind and gpus > 1:
+            ids[submit("low", f"-H --gres=gpu:{of}:2 -w {name}")] = str(2 * per_gpu)
+    for job in ids:
+        for change in (fixed.format(40), "CpusPerTres=", fixed.format(1), "CpusPerTres="):
+            on("ctl", f"scontrol update jobid={job} {change}")
+        on("ctl", f"scontrol release {job}")
+    started(ids, 30)
+    got = {j[0]: j[1] for j in jobs("%i|%C|%T") if j[2] == "RUNNING"}
+    say(
+        got == ids,
+        f"{len(got)} jobs whose CPUs were fixed get their node's own again: {sorted(got.values())}",
+    )
+    clear()
+
+
 def main():
     parser = cli.parser(__doc__)
     parser.add_argument("new", type=Path, metavar="NEW_DEBS")
@@ -489,6 +510,8 @@ def main():
             placed(say, args.seconds)
             waited(say)
             apart(say)
+            if "nodedefaults" in new:
+                given_back(say)
         finally:
             if not args.keep:
                 for host in HOSTS:
