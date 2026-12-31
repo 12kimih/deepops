@@ -71,6 +71,12 @@ def qos(name):
     return vocab.qos_order(name, _listed("qos_order") or ())
 
 
+def qos_counted(names):
+    """The QoS Slurm counts a waiting job on, of the NAMES it was submitted with
+    (--qos=high,low): the one of the highest priority, which it tries first."""
+    return max(vocab.names(names), key=qos, default="")
+
+
 _qos = qos  # job() names a QoS so
 
 

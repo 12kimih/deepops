@@ -334,6 +334,23 @@ def of_slurm(add, prom, busy):
 
         return {"assoc": assoc, "qos": levels}
 
+    def several(data):
+        for n, j in enumerate(data["jobs"]):
+            if n % 2 and j["qos"]:
+                j.update(qos=f"low,{j['qos']}", job_state=["PENDING"])
+
+    tried = sq.scene("usage-several-qos", sq.edited(busy, jobs=several, **capped(None, None, 2)))
+    for n in range(1, 12):
+        add(
+            f"jobs of several QoS, user{n}",
+            "submit",
+            "-u",
+            f"user{n}",
+            "--json",
+            prom=series(f"user{n}"),
+            replies=tried,
+        )
+
     # A cap on the CPUs of the jobs without GPUs, and jobs still on the old name of a QoS.
     def of_both_kinds(data):
         for q in data["qos"]:
@@ -586,7 +603,8 @@ BREAKS = [
     ("rules", 'full = (limit["used"] if limit["everyone"] is None else limit["everyone"]) >= limit["limit"]', 'full = limit["used"] >= limit["limit"]'),
     ("rules", 'figure = _mebibytes if limit["what"] == qos.WHAT["mem"] else _pieces', "figure = _pieces"),
     ("rules", '("PENDING", "RUNNING", "SUSPENDED", "CONFIGURING")', '("PENDING", "RUNNING")'),
-    ("rules", "slurm.job_tasks(job)\n            by_qos", "1\n            by_qos"),
+    ("rules", "slurm.job_tasks(job)\n            level", "1\n            level"),
+    ("rules", "level = order.qos_counted(job.get(\"qos\", \"\"))", "level = job.get(\"qos\", \"\")"),
     ("rules", 'and not counts.get(a.get("account", "")):', "and True:"),
     ("rules", 'if cap is not None and (q.get("name") in mine or by_qos.get(q.get("name"))):', 'if cap is not None and q.get("name") in mine:'),
     ("rules", 'state = "act" if n >= cap else "warn" if n >= near(cfg) * cap', 'state = "act" if n > cap else "warn" if n >= near(cfg) * cap'),

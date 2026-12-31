@@ -119,6 +119,10 @@ class JobTests(unittest.TestCase):
             "array_task_string": "0-11%1",
         }
         self.assertEqual(slurm.job_label(record), "9_[0-11%1]")
+        long = {**record, "array_task_string": ",".join(map(str, range(1, 200, 2))) + "%4"}
+        self.assertRegex(slurm.job_label(long), r"^9_\[1,3,5,[\d,]+\d,\.\.\.%4\]$")
+        self.assertLess(len(slurm.job_label(long)), 75)
+        self.assertEqual(slurm.job_tasks(long), 100)
 
     def test_an_accounting_record_has_the_label_squeue_and_the_metrics_give(self):
         self.assertEqual(
@@ -385,6 +389,10 @@ class ErrorTests(unittest.TestCase):
             slurm.run("no-such-slurm-client")
         self.assertEqual((ctx.exception.status, str(ctx.exception)),
                          (2, "no-such-slurm-client not found; run this on a Slurm client."))  # fmt: skip
+
+    def test_the_client_gives_an_arrays_task_list_whole(self):
+        """Cut to 64 bytes, an array of 100 tasks counted as 23."""
+        self.assertEqual(slurm.run("sh", "-c", "echo $SLURM_BITSTR_LEN"), "0\n")
 
     def test_failed_client_names_itself(self):
         with self.assertRaises(slurm.Failed) as ctx:

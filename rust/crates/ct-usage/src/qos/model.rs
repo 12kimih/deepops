@@ -8,7 +8,7 @@ use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
 use ct_slurm::jobs::partition_threads;
 use ct_slurm::order::SiteOrder;
-use ct_slurm::pools::{By, partitions, without_gpus};
+use ct_slurm::pools::{By, of_both, partitions, without_gpus};
 use ct_slurm::read::num;
 use ct_slurm::tres::listed;
 use ct_text::Json;
@@ -41,13 +41,21 @@ pub(super) struct Asks<'a> {
 }
 
 /// The two kinds of job: without GPUs, with them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Jobs {
     Cpu,
     Gpu,
 }
 
 impl Jobs {
+    /// Its name in the rules file.
+    fn key(self) -> &'static str {
+        match self {
+            Jobs::Cpu => "cpu",
+            Jobs::Gpu => "gpu",
+        }
+    }
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Jobs::Cpu => "CPU",
@@ -142,8 +150,13 @@ struct Partitions {
 
 const EVERY: &str = "*";
 
-/// The longest --time of a `QoS` on each partition, in minutes; None for no limit.
-type Walls = IndexMap<String, Option<i64>>;
+/// The longest --time of a `QoS` for each kind of job on each partition, in minutes; None for no
+/// limit.
+type Walls = IndexMap<String, IndexMap<Jobs, Option<i64>>>;
+
+/// The partitions of one longest --time, each with the kinds of job it holds for; none for all
+/// that run there.
+type Holds = IndexMap<String, BTreeSet<Jobs>>;
 
 fn text(value: &Json) -> String {
     value.text().to_owned()
@@ -217,35 +230,35 @@ impl Partitions {
 
     /// The longest --time of a job whose `QoS` allows so many minutes, on each of these: the
     /// partition's own where that is shorter, unless the `QoS` holds over it. `walls` are the
-    /// `QoS`'s own for a partition.
+    /// `QoS`'s own for each kind of job on a partition: one whose kinds differ stands in several.
     fn times(
         &self,
         partitions: &[String],
         wall: Option<i64>,
         over: bool,
         walls: &Walls,
-    ) -> Vec<Longest> {
+    ) -> IndexMap<Option<i64>, Holds> {
         let wall = wall.filter(|&minutes| minutes != 0);
-        let mut found: IndexMap<Option<i64>, Vec<String>> = IndexMap::new();
+        let mut found: IndexMap<Option<i64>, Holds> = IndexMap::new();
         for name in partitions {
             let own = self.longest.get(name).copied().flatten();
             let own = own.filter(|&minutes| minutes != 0 && !over);
-            let wall = walls.get(name).copied().unwrap_or(wall);
-            let wall = wall.filter(|&minutes| minutes != 0);
-            let longest = wall.into_iter().chain(own).min();
-            found.entry(longest).or_default().push(name.clone());
+            let mut add = |kind: Option<Jobs>, wall: Option<i64>| {
+                let wall = wall.filter(|&minutes| minutes != 0);
+                let on = found.entry(wall.into_iter().chain(own).min()).or_default();
+                on.entry(name.clone()).or_default().extend(kind);
+            };
+            match walls.get(name) {
+                Some(kinds) => kinds
+                    .iter()
+                    .for_each(|(&kind, &wall)| add(Some(kind), wall)),
+                None => add(None, wall),
+            }
         }
         if found.is_empty() {
-            found.insert(wall, Vec::new());
+            found.insert(wall, Holds::new());
         }
-        let time = |(minutes, partitions)| Longest {
-            jobs: None,
-            partitions,
-            seconds: seconds(minutes),
-            preempts: Vec::new(),
-            preempted_by: Vec::new(),
-        };
-        found.into_iter().map(time).collect()
+        found
     }
 }
 
@@ -303,9 +316,10 @@ struct Beside<'a> {
     /// None where the jobs were not read.
     used: Option<GpusUsed>,
     /// What kinds of job each `QoS` takes and how long each may run (the rules file's
-    /// `job_rules`), and the partitions of the jobs without GPUs.
+    /// `job_rules`), the partitions of the jobs without GPUs, and those of either kind.
     rules: &'a Json,
     without: BTreeSet<String>,
+    both: BTreeSet<String>,
 }
 
 impl Beside<'_> {
@@ -329,78 +343,99 @@ impl Beside<'_> {
         if !rules.truthy() {
             return (partitions, Walls::new());
         }
-        let rule = |partition: String| {
-            let kind = if self.without.contains(&partition) {
-                "cpu"
-            } else {
-                "gpu"
-            };
-            let rule = rules
-                .as_map()?
-                .get(kind)
-                .filter(|rule| !matches!(rule, Json::Null))?;
-            Some((partition, rule.get("max_wall").as_int()))
+        let wall = |kind: Jobs| {
+            let rule = rules.as_map()?.get(kind.key())?;
+            (!matches!(rule, Json::Null)).then(|| (kind, rule.get("max_wall").as_int()))
         };
-        let walls: Walls = partitions.into_iter().filter_map(rule).collect();
+        let of = |partition: String| {
+            let kinds = self.sides(&partition).into_iter().filter_map(wall);
+            let kinds: IndexMap<Jobs, Option<i64>> = kinds.collect();
+            (!kinds.is_empty()).then_some((partition, kinds))
+        };
+        let walls: Walls = partitions.into_iter().filter_map(of).collect();
         (walls.keys().cloned().collect(), walls)
     }
 
-    /// Whether a `QoS` runs jobs of the kind of the partition's.
-    fn beside(&self, name: &str, partition: &String) -> bool {
-        let runs = self.of_kinds(name).0;
-        let without = self.without.contains(partition);
-        let mut runs = runs.iter().map(|other| self.without.contains(other));
-        runs.len() == 0 || runs.any(|other| other == without)
+    /// The kinds of job that run on a partition: those without GPUs have partitions of their own,
+    /// on GPU nodes too, where neither kind takes what the other holds.
+    fn sides(&self, partition: &str) -> BTreeSet<Jobs> {
+        if self.both.contains(partition) {
+            BTreeSet::from([Jobs::Cpu, Jobs::Gpu])
+        } else if self.without.contains(partition) {
+            BTreeSet::from([Jobs::Cpu])
+        } else {
+            BTreeSet::from([Jobs::Gpu])
+        }
+    }
+
+    /// Whether a `QoS` runs jobs of these kinds; one that runs nowhere known is not left out.
+    fn beside(&self, name: &str, here: &BTreeSet<Jobs>) -> bool {
+        let (partitions, walls) = self.of_kinds(name);
+        let runs: BTreeSet<Jobs> = if walls.is_empty() {
+            let kinds = partitions
+                .iter()
+                .flat_map(|partition| self.sides(partition));
+            kinds.collect()
+        } else {
+            walls.values().flat_map(IndexMap::keys).copied().collect()
+        };
+        runs.is_empty() || !runs.is_disjoint(here)
     }
 
     /// The times with what a job preempts and what preempts it on each one's partitions, those
     /// that differ in it apart. The whole lists where no partition is known.
     fn by_kind(
         &self,
-        times: Vec<Longest>,
+        times: IndexMap<Option<i64>, Holds>,
         preempts: &[String],
         preempted_by: &[String],
     ) -> Vec<Longest> {
         type Lists = (Option<i64>, Vec<String>, Vec<String>);
-        let mut found: IndexMap<Lists, Vec<String>> = IndexMap::new();
-        for time in times {
-            if time.partitions.is_empty() {
-                let whole = (time.seconds, preempts.to_vec(), preempted_by.to_vec());
+        let mut found: IndexMap<Lists, (Vec<String>, BTreeSet<Jobs>)> = IndexMap::new();
+        for (minutes, holds) in times {
+            let seconds = seconds(minutes);
+            if holds.is_empty() {
+                let whole = (seconds, preempts.to_vec(), preempted_by.to_vec());
                 found.entry(whole).or_default();
             }
-            for partition in time.partitions {
-                let here = |names: &[String]| -> Vec<String> {
-                    let beside = names.iter().filter(|name| self.beside(name, &partition));
+            for (partition, kinds) in holds {
+                let here = if kinds.is_empty() {
+                    self.sides(&partition)
+                } else {
+                    kinds
+                };
+                let beside = |names: &[String]| -> Vec<String> {
+                    let beside = names.iter().filter(|name| self.beside(name, &here));
                     beside.cloned().collect()
                 };
-                let lists = (time.seconds, here(preempts), here(preempted_by));
-                found.entry(lists).or_default().push(partition);
+                let lists = (seconds, beside(preempts), beside(preempted_by));
+                let (partitions, kinds) = found.entry(lists).or_default();
+                partitions.push(partition);
+                kinds.extend(here);
             }
         }
         // Where each line is one kind of job and each kind one line, its name says it all.
-        let without = |partitions: &Vec<String>| -> BTreeSet<bool> {
-            let kinds = partitions.iter().map(|name| self.without.contains(name));
-            kinds.collect()
-        };
-        let kinds: Vec<BTreeSet<bool>> = found.values().map(without).collect();
-        let every: BTreeSet<bool> = kinds.iter().flatten().copied().collect();
-        let named = !self.without.is_empty()
-            && kinds.len() == every.len()
-            && kinds.iter().all(|kinds| kinds.len() == 1);
-        let line = |(((seconds, preempts, preempted_by), partitions), kinds): (
-            (Lists, Vec<String>),
-            BTreeSet<bool>,
+        let every: BTreeSet<Jobs> = found
+            .values()
+            .flat_map(|(_, kinds)| kinds)
+            .copied()
+            .collect();
+        let named = !(self.without.is_empty() && self.both.is_empty())
+            && found.len() == every.len()
+            && found.values().all(|(_, kinds)| kinds.len() == 1);
+        let line = |((seconds, preempts, preempted_by), (partitions, kinds)): (
+            Lists,
+            (Vec<String>, BTreeSet<Jobs>),
         )| {
-            let jobs = kinds.first().filter(|_| named);
             Longest {
-                jobs: jobs.map(|&without| if without { Jobs::Cpu } else { Jobs::Gpu }),
+                jobs: kinds.first().copied().filter(|_| named),
                 partitions,
                 seconds,
                 preempts,
                 preempted_by,
             }
         };
-        found.into_iter().zip(kinds).map(line).collect()
+        found.into_iter().map(line).collect()
     }
 
     fn row(&self, qos: &Json, mine: bool, types: &[String]) -> Row {
@@ -478,6 +513,7 @@ impl Model {
             used: replies.jobs.map(gpu_used),
             rules: asks.rules.get("job_rules").unwrap_or(&Json::Null),
             without: without_gpus(asks.site.get("submit_policy")),
+            both: of_both(asks.site.get("submit_policy")),
         };
         let mut partition_qos = IndexMap::new();
         let (mut shown, mut hidden) = (Vec::new(), 0);

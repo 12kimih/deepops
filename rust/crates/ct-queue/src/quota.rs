@@ -338,8 +338,9 @@ const TOTAL: Style = Style::Bold(Role::Sub);
 const BAR: usize = 10;
 const BAR_LEAST: usize = 3;
 
-/// Per team, its quota of each GPU type and how much of it its jobs hold now, then the totals;
-/// the reader's own teams marked. A `QoS` that all the quotas are of is named once, over the
+/// Per team, its quota of each GPU type and how much of it its jobs hold now, then the totals, of
+/// the teams alone: an account below one has its part of the team's quota, not more. The reader's
+/// own teams are marked. A `QoS` that all the quotas are of is named once, over the
 /// table. None where no team has one.
 pub fn show(
     theme: &Theme,
@@ -355,9 +356,12 @@ pub fn show(
         quotas.map(|(_, quota)| *quota)
     };
     let total = |place: usize| {
-        let limits: Vec<i64> = of_column(place).filter_map(|quota| quota.limit).collect();
+        let teams = rows.iter().filter(|row| names.contains(&row.team));
+        let quotas = teams.filter_map(|row| row.quotas.get(place).map(|(_, quota)| *quota));
+        let quotas: Vec<Quota> = quotas.collect();
+        let limits: Vec<i64> = quotas.iter().filter_map(|quota| quota.limit).collect();
         Quota {
-            used: of_column(place).map(|quota| quota.used).sum(),
+            used: quotas.iter().map(|quota| quota.used).sum(),
             limit: (!limits.is_empty()).then(|| limits.iter().sum()),
         }
     };

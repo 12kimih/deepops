@@ -235,6 +235,13 @@ impl SiteOrder {
         qos_place(name, &self.qos)
     }
 
+    /// The `QoS` Slurm counts a waiting job on, of those it was submitted with
+    /// (`--qos=high,low`): the one of the highest priority, which it tries first.
+    pub fn qos_counted<'n>(&self, names: &'n str) -> &'n str {
+        let highest = names.split(',').max_by_key(|name| self.qos(name));
+        highest.unwrap_or_default()
+    }
+
     /// The `QoS` the site has, none where it names none: a list of the past shows one that is gone
     /// since as [`crate::states::PAST`].
     pub fn site_qos(&self) -> &[String] {

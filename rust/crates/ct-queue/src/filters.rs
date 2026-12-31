@@ -85,12 +85,13 @@ impl Filters {
             self.states.contains(&job.state)
         };
         let one = std::slice::from_ref::<String>;
+        let tried: Vec<String> = job.qos.split(',').map(str::to_owned).collect();
         let checks = [
             (&self.users, one(&job.user)),
             (&self.partitions, job.partitions.as_slice()),
             (&self.nodes, job.hosts.as_slice()),
             (&self.accounts, one(&job.account)),
-            (&self.qos, one(&job.qos)),
+            (&self.qos, tried.as_slice()),
             (&self.names, one(&job.name)),
         ];
         by_state

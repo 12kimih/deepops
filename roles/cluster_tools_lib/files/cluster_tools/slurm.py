@@ -72,9 +72,12 @@ class NotOneJob(Error):
 
 def run(*cmd):
     """stdout of a Slurm client command; Missing, or Failed when it fails or has not
-    answered within TIMEOUT seconds."""
+    answered within TIMEOUT seconds. An array's task list comes whole: the client cuts it to
+    64 bytes by default, and every count of the tasks came out short (scontrol(1),
+    SLURM_BITSTR_LEN)."""
+    env = {**os.environ, "SLURM_BITSTR_LEN": "0"}
     try:
-        return proc.run(cmd, timeout=TIMEOUT, capture_output=True, text=True).stdout
+        return proc.run(cmd, timeout=TIMEOUT, capture_output=True, text=True, env=env).stdout
     except FileNotFoundError:
         raise Missing(f"{cmd[0]} not found; run this on a Slurm client.") from None
     except (proc.CalledProcessError, proc.TimeoutExpired) as e:
@@ -661,11 +664,17 @@ def job_tasks(job):
     return array_tasks(job["array_task_string"]) if job.get("array_task_string") else 1
 
 
+LABEL_TASKS = 60  # the longest task list a label shows, about what squeue does
+
+
 def _label(job_id, array, task, pending=""):
     if array and task is not None:
         return f"{array}_{task}"
     if array and pending:
-        return f"{array}_[{pending}]"
+        tasks, percent, most = pending.partition("%")
+        if len(tasks) > LABEL_TASKS:
+            tasks = tasks[:LABEL_TASKS].rpartition(",")[0] + ",..."
+        return f"{array}_[{tasks}{percent}{most}]"
     return str(job_id)
 
 
@@ -900,9 +909,11 @@ def elsewhere(job, partitions, policy):
     if aside & set(own):  # reached by its name alone: nobody is moved out of it, or into it
         sent = []
 
+    qos = set(vocab.names(job.get("qos") or ""))  # any of several: Slurm tries each
+
     def takes(partition):
         listed = vocab.names(((partition or {}).get("qos") or {}).get("allowed"))
-        return partition and (not listed or "ALL" in listed or job.get("qos") in listed)
+        return partition and (not listed or "ALL" in listed or qos & set(listed))
 
     to = [
         n

@@ -1650,7 +1650,7 @@ def qos_table(config, parts, policy):
                 caps[str(key)[len("license/") :]] = int(n)
     limit = {p["name"]: p["max_time_seconds"] for p in parts}
     rules = accounting.job_rules(spec)
-    without = pools.without_gpus(policy)
+    without, both = pools.without_gpus(policy), pools.of_both(policy)
     sessions = [
         re.compile(p.replace("%", "\\")) for p in _names_of(policy["interactive_gpu_qos"])
     ]  # Lua's own
@@ -1669,7 +1669,7 @@ def qos_table(config, parts, policy):
             cpus = (kinds.get(accounting.CPU) or {}).get("max_cpus_per_user")
         # A partition that names no QoS takes every one: said where the kinds of job tell them apart.
         takes = [p["name"] for p in parts if name in p["qos"] or (kinds and not p["qos"])]
-        on, walls = cluster_qos.of_kinds(takes, kinds, without)
+        on, walls = cluster_qos.of_kinds(takes, kinds, without, both)
         out.append({
             "name": name,
             "partitions": on,
@@ -1677,7 +1677,7 @@ def qos_table(config, parts, policy):
             "sessions": any(pattern.search(name) for pattern in sessions),
             "tier": ranks.index(int(q.get("priority") or 0)) + 1,
             "preempt": sorted((n for n in _names_of(accounting.preempts(every, name)) if n in shown), key=shown.index),
-            "times": cluster_qos.times(on, limit, wall, "partitiontimelimit" in flags, walls),
+            "times": cluster_qos.times(on, limit, wall, "partitiontimelimit" in flags, walls, both),
             "shared": len(kinds) > 1 if kinds is not None
             else name in limits and not with_gpus.isdisjoint(allowed.get(name, [])),
             "cpus_of_cpu_jobs": cpus is not None and "cpu" not in most,
@@ -1719,7 +1719,8 @@ def tiers_by_kind(config, parts, rows, policy):
         for q in rows:
             # Partitions that name no QoS take every one (their times then name no partition).
             here = [min(filter(None, (t["seconds"], None if t["partitions"] else open_to)), default=None)
-                    for t in q["times"] if on and (not t["partitions"] or on.intersection(t["partitions"]))]  # fmt: skip
+                    for t in q["times"] if on and (not t["partitions"]
+                    or any(kind in t.get("kinds", {}).get(p, [kind]) for p in on.intersection(t["partitions"])))]  # fmt: skip
             if q["own"] or not here:
                 continue
             both = not q["cpus_of_cpu_jobs"]

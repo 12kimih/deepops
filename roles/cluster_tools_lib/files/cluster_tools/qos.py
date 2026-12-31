@@ -8,7 +8,7 @@ itself, so a script reads the same figures a person sees.
 import json
 import sys
 
-from . import config, order, pools, quota, rules, slurm, vocab
+from . import config, order, pools, quota, rules, site, slurm, vocab
 from .cli import Command, Opt, me, opt_all, opt_json, opt_me, opt_user, run_main
 from .quota import ANY, gpu_limits, gpu_type, gpu_used, quota_cell, quota_figure
 from .render import Grid, duration, width
@@ -241,65 +241,77 @@ def _partition_qos(parts_data, show_all=False):
 CPU, GPU = "cpu", "gpu"  # the two kinds of job: without GPUs, with them
 
 
-def of_kinds(parts, rules, without):
-    """(those of PARTS a QoS takes jobs in, {partition: its longest --time there in seconds, None
-    for no limit}) by its RULES for each kind of job ({kind: {"max_wall": minutes}}, the rules
-    file's job_rules), WITHOUT being the partitions of the jobs without GPUs. Every partition
-    and no time where it has no such rules."""
+def of_kinds(parts, rules, without, both=()):
+    """(those of PARTS a QoS takes jobs in, {partition: {kind of job: its longest --time there in
+    seconds, None for no limit}}) by its RULES for each kind of job ({kind: {"max_wall":
+    minutes}}, the rules file's job_rules), WITHOUT being the partitions of the jobs without
+    GPUs, BOTH those of either kind. Every partition and no time where it has no such rules."""
     if not rules:
         return list(parts), {}
     walls = {}
     for p in parts:
-        rule = rules.get(CPU if p in without else GPU)
-        if rule is not None:
-            walls[p] = rule["max_wall"] * 60 if rule.get("max_wall") else None
+        for kind in sorted(sides([p], without, both)):
+            rule = rules.get(kind)
+            if rule is not None:
+                walls.setdefault(p, {})[kind] = rule["max_wall"] * 60 if rule.get("max_wall") else None
     return list(walls), walls
 
 
-def times(parts, max_time, wall, over=False, walls=None):
+def kinds_run(parts, walls, without, both=()):
+    """The kinds of job a QoS runs on its PARTS by its WALLS (of_kinds)."""
+    return {kind for own in walls.values() for kind in own} if walls else sides(parts, without, both)
+
+
+def times(parts, max_time, wall, over=False, walls=None, both=()):
     """[{"partitions", "seconds"}]: the longest --time a job on a QoS of MaxWall WALL may ask
     on each of PARTS (MAX_TIME: {partition: MaxTime}, all in seconds), the partitions of one
     figure together, in PARTS' order; None for no limit. The shorter of the two holds, or the
-    QoS's alone where it holds OVER the partition's (PartitionTimeLimit). WALLS (of_kinds): the
-    QoS's own for a partition. One entry at least."""
+    QoS's own for each kind of job on a partition: one of BOTH kinds whose times differ stands in
+    several entries, which say of which it is ("kinds": {partition: [kind]}). One entry at least."""
     found = {}
     for p in parts:
-        own = (walls or {}).get(p, wall)
-        limits = [own] if over else [own, max_time.get(p)]
-        found.setdefault(min(filter(None, limits), default=None), []).append(p)
-    return [{"partitions": on, "seconds": n} for n, on in (found or {wall or None: []}).items()]
+        for kind, own in ((walls or {}).get(p) or {None: wall}).items():
+            limits = [own] if over else [own, max_time.get(p)]
+            on = found.setdefault(min(filter(None, limits), default=None), {})
+            on.setdefault(p, []).append(kind)
+    out = []
+    for seconds, on in (found or {wall or None: {}}).items():
+        part = {p: kinds for p, kinds in on.items() if walls and p in both and len(kinds) == 1}
+        out.append({"partitions": list(on), "seconds": seconds, **({"kinds": part} if part else {})})
+    return out
 
 
-def sides(parts, without):
+def sides(parts, without, both=()):
     """The kinds of job that run on PARTS: those WITHOUT GPUs have partitions of their own, on GPU
-    nodes too, where neither kind takes what the other holds."""
-    return {CPU if p in without else GPU for p in parts}
+    nodes too, where neither kind takes what the other holds; those of BOTH run either."""
+    return {kind for p in parts for kind in ((CPU, GPU) if p in both else (CPU,) if p in without else (GPU,))}
 
 
-def by_kind(times, runs, preempts, preempted_by, without):
+def by_kind(times, runs, preempts, preempted_by, without, both=()):
     """TIMES (times) with what a job preempts and what preempts it on each entry's partitions:
     {"jobs", ..., "preempts", "preempted_by"}, those of PREEMPTS and PREEMPTED_BY that run jobs of its
-    kind (RUNS: {QoS: its partitions}). An entry whose partitions differ in it is split. A QoS or
+    kind (RUNS: {QoS: the kinds it runs}). An entry whose partitions differ in it is split. A QoS or
     a cluster without partitions known has the whole lists. "jobs" is the kind of job an entry is
     of (CPU, GPU), None where partitions of one kind differ or an entry holds both."""
-    found = {}
+    found, kinds_of = {}, {}
     for entry in times:
         for p in entry["partitions"] or [None]:
-            here = sides([p], without)
+            here = set(entry.get("kinds", {}).get(p) or sides([p], without, both))
 
             def beside(names, p=p, here=here):
                 # A QoS that runs nowhere known is not left out.
-                return tuple(n for n in names if p is None or here & sides(runs.get(n) or [p], without))
+                return tuple(n for n in names if p is None or here & (runs.get(n) or here))
 
             key = (entry["seconds"], beside(preempts), beside(preempted_by))
             found.setdefault(key, []).extend([] if p is None else [p])
+            kinds_of.setdefault(key, set()).update(set() if p is None else here)
     entries = [
         {"partitions": on, "seconds": seconds, "preempts": list(down), "preempted_by": list(up)}
         for (seconds, down, up), on in found.items()
     ]
     # Where each entry is one kind of job and each kind one entry, its name says it all.
-    kinds = [sides(e["partitions"], without) for e in entries]
-    named = without and [len(k) for k in kinds] == [1] * len(set().union(*kinds))
+    kinds = list(kinds_of.values())
+    named = (without or both) and [len(k) for k in kinds] == [1] * len(set().union(*kinds))
     return [{"jobs": min(k) if named else None, **e} for e, k in zip(entries, kinds)]
 
 
@@ -376,6 +388,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     shown = pools.partitions(parts_data, nodes_data)
     assigned = {name: sorted(on, key=shown.index) for name, on in assigned.items()}
     threads, without = partition_threads(nodes_data), pools.without_gpus()
+    both = pools.of_both(site.info().get("submit_policy") or {})
     restricted = "*" not in allowed or len(allowed) > 1 or bool(cfg.get("job_rules"))
     partition_qos = {}
     rows, hidden = [], 0
@@ -383,9 +396,9 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     def runs(name):
         """of_kinds of the QoS NAME."""
         parts = sorted(set(allowed.get(name, [])) | set(allowed.get("*", [])), key=shown.index)
-        return of_kinds(parts, (cfg.get("job_rules") or {}).get(name), without)
+        return of_kinds(parts, (cfg.get("job_rules") or {}).get(name), without, both)
 
-    on = {q["name"]: runs(q["name"])[0] for q in qos_list}
+    on = {q["name"]: kinds_run(*runs(q["name"]), without, both) for q in qos_list}
 
     def ranked(names):
         return sorted((n for n in names or [] if n in mine or n not in assigned), key=order.qos)
@@ -408,11 +421,12 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         parts, walls = runs(name)
         over = "PARTITION_TIME_LIMIT" in [str(f).upper() for f in q.get("flags") or []]
         lines = by_kind(
-            times(parts, max_time, wall, over, walls),
+            times(parts, max_time, wall, over, walls, both),
             on,
             ranked((q.get("preempt") or {}).get("list")),
             ranked(preempted_by.get(name)),
             without,
+            both,
         )
         rows.append(
             {

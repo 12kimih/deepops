@@ -54,6 +54,12 @@ def without_gpus(policy=None):
     return set(vocab.names(policy.get("cpu_partitions"))) - {n for of in gpu for n in vocab.names(of)}
 
 
+def of_both(policy):
+    """The partitions the submit POLICY sends jobs of both kinds to: the one of a small site."""
+    gpu = {n for of in (policy.get("gpu_partitions") or {}).values() for n in vocab.names(of)}
+    return gpu & set(vocab.names(policy.get("cpu_partitions")))
+
+
 def ordered(on, types, order=None, host=host_key, without=()):
     """The names of ON ({name: [node, ...]}) in ORDER (by() when none is given), TYPES
     ({node: [type, ...]}) being the GPUs of each node, which the jobs of WITHOUT get none of

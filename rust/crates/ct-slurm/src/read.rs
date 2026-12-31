@@ -204,7 +204,10 @@ impl Slurm {
     pub fn run<S: AsRef<str>>(&self, command: &[S]) -> Result<String, Error> {
         let program = command.first().map_or("", AsRef::as_ref);
         let failed = |why: String| Error::Failed(format!("{program}: {why}"));
-        match Call::new(command.iter().map(AsRef::as_ref), self.timeout).run() {
+        // An array's task list comes whole: the client cuts it to 64 bytes by default, and every
+        // count of the tasks came out short (scontrol(1), SLURM_BITSTR_LEN).
+        let call = Call::new(command.iter().map(AsRef::as_ref), self.timeout);
+        match call.env("SLURM_BITSTR_LEN", "0").run() {
             Ok(done) if done.status == 0 => Ok(done.stdout),
             Ok(done) => Err(failed(match lines(strip(&done.stderr)).first() {
                 Some(line) => (*line).to_owned(),

@@ -17,6 +17,7 @@ sys.path[:0] = [str(LIB), str(ROOT / "tests/lib")]
 from cluster_tools import (  # noqa: E402
     disk_report,
     io_report,
+    order,
     person_alerts,
     rules,
     scratch_space,
@@ -648,6 +649,16 @@ class Agreement(unittest.TestCase):
         self.assertEqual(
             rules.queued("kim", jobs, assoc, {}, rules_file({})).limit, "제한 없음", "without the QoS"
         )
+
+    def test_a_waiting_job_of_several_qos_counts_on_the_highest(self):
+        """Slurm counts it there (acct_policy.c); the list as one name counted toward none."""
+        job = {"user_name": "kim", "account": "a", "qos": "low,high", "job_state": ["PENDING"], "array_task_string": "1-95"}  # fmt: skip
+        assoc = {"associations": [{"user": "kim", "account": "a", "qos": ["low", "high"], "max": {}}]}
+        cap = {"max": {"jobs": {"per": {"user": {"set": True, "number": 100}}}}}
+        qos = {"qos": [{"name": n, "limits": cap} for n in ("low", "high")]}
+        with mock.patch.object(order, "_rules", lambda path: {"qos_order": ["low", "high"]}):
+            found = rules.queued("kim", {"jobs": [job]}, assoc, qos, rules_file({}))
+        self.assertEqual([(p.name, p.mine) for p in found.parts], [("QoS low", "0개"), ("QoS high", "95개")])
 
     def test_membership_is_the_submit_holds_end(self):
         with tempfile.TemporaryDirectory() as d:

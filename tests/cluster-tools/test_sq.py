@@ -255,14 +255,15 @@ class TieredClusterTests(unittest.TestCase):
 
     CONFIG = {"slurm_conf": {"SelectTypeParameters": ["CR_CORE_MEMORY", "CR_ONE_TASK_PER_CORE"]}}
 
-    def build(self, jobs):
+    def build(self, jobs, qos=None):
         # g1: 2 sockets x 8 cores x 2 threads, 4 GPUs keeping 3 cores each: 12 of its 16
         # cores, so 4 cores (8 CPUs) are open to jobs without GPUs.
         nodes = {"nodes": [_node("c1", ["cpu"], 32, alloc=4),
                            _node("g1", ["gpu"], 32, gpus=4, res_cores=3, alloc=4 + 12, gpu_used=2)]}  # fmt: skip
         parts = {"partitions": [{"name": p, "partition": {"state": ["UP"]}} for p in ("cpu", "gpu")]}
-        sel = sq_tool.Filters()
-        return sq_tool.build(nodes, parts, {"jobs": jobs}, sel, "user1", config=self.CONFIG)
+        sel = sq_tool.Filters(qos=qos) if qos else sq_tool.Filters()
+        built = sq_tool.build(nodes, parts, {"jobs": jobs}, sel, "user1", config=self.CONFIG)
+        return [j["id"] for j in built["jobs"]] if qos else built
 
     def jobs(self):
         return [
@@ -276,6 +277,11 @@ class TieredClusterTests(unittest.TestCase):
             _job(5, "gpu", "PENDING", 1, "cpu=1,gres/gpu=2,gres/gpu:b200=2", per_tres="gpu:3"),
             _job(6, "cpu", "PENDING", 2, "cpu=2", tasks=2),
         ]  # fmt: skip
+
+    def test_a_waiting_job_of_several_qos_is_found_by_each(self):
+        job = {**_job(7, "cpu", "PENDING", 1, "cpu=1"), "qos": "high,low"}
+        for wanted, found in (("high", [7]), ("lo*", [7]), ("high,low", [7]), ("urgent", [])):
+            self.assertEqual(self.build([job], qos=wanted), found, wanted)
 
     def test_free_cpus_leave_out_the_cores_kept_for_gpu_jobs(self):
         m = self.build(self.jobs())

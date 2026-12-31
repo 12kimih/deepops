@@ -366,6 +366,11 @@ def made_up(seed):
                 "job_resources": r.choice((None, {"nodes": {"allocation": [{"name": n["name"], "cpus": {"count": cpu}} for n in on]}})),
                 "gres_detail": [], "end_time": value(0), "suspend_time": value(0), "admin_comment": "",
             })  # fmt: skip
+            # One that names several QoS, and an array whose list is longer than a label.
+            if pending and i % 5 == 0:
+                jobs[-1]["qos"] = ",".join(qos[:2]) or jobs[-1]["qos"]
+            if spec and i % 3 == 0:
+                jobs[-1]["array_task_string"] = ",".join(str(n) for n in range(1, 90 + i, 2)) + "%2"
         parts = [{
             "name": g, "partition": {"state": r.choice((["UP"], ["UP"], ["UP"], ["INACTIVE"], ["DRAIN"], ["DOWN"]))}, "nodes": {"configured": ""},
             "qos": {"allowed": "", "assigned": ""}, "maximums": {"time": value(60)}, "flags": r.choice(([], [], ["DEFAULT"], ["HIDDEN"])),
@@ -817,6 +822,10 @@ def terminal_cases(add):
 # Where the proof breaks the Python: (module, what stands there once, what is put instead).
 FEWER = (53, 49, "jobs have one order: by no priority, no GPU of theirs and no choice of a site")
 BREAKS = [
+    ("sq", '(self.qos, j["qos"].split(","))', '(self.qos, [j["qos"]])'),
+    ("slurm", 'tasks[:LABEL_TASKS].rpartition(",")[0] + ",..."', 'tasks[:LABEL_TASKS] + "..."'),
+    ("slurm", "if len(tasks) > LABEL_TASKS:", "if len(pending) > LABEL_TASKS + 2:"),
+    ("quota", 'teams = [r for r in rows if r["team"] in names]', "teams = rows"),
     ("sq", "with_nodes and (again or own != set()", "with_nodes and (True or own != set()"),
     ("sq", "plain, again=True)", "plain)"),
     ("sq", 'return max(0, n["gres_total"] - n["gres_used"]) if n["open"] else 0', 'return max(0, n["gres_total"] - n["gres_used"])'),

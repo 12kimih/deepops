@@ -165,11 +165,12 @@ pub fn elsewhere(job: &Json, partitions: &[Json], policy: &Json) -> Vec<String> 
         sent.clear();
     }
     sent.retain(|name| !aside.contains(name));
-    let qos = job.get("qos").text();
+    // Any of several: Slurm tries each.
+    let qos: Vec<&str> = job.get("qos").text().split(',').collect();
     let takes = |name: &&str| {
         by_name.get(name).is_some_and(|partition| {
             let takes = names(partition.dig(&["qos", "allowed"]));
-            takes.is_empty() || takes.contains(&"ALL") || takes.contains(&qos)
+            takes.is_empty() || takes.contains(&"ALL") || qos.iter().any(|qos| takes.contains(qos))
         })
     };
     let to: IndexSet<&str> = own.iter().chain(&sent).copied().filter(takes).collect();

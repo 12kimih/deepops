@@ -166,15 +166,17 @@ def team_cell(t, names, *own):
 
 def show(t, names, rows, columns, mine=()):
     """Per team, its quota of each GPU type and how much of it its jobs hold now, then the
-    totals; MINE marks the reader's own. A QoS that all the quotas are of is named once, over
+    totals, of the teams alone: an account below one has its part of the team's quota, not
+    more. MINE marks the reader's own. A QoS that all the quotas are of is named once, over
     the table. "" where no team has one."""
     if not rows:
         return ""
     s = t.c["sub"] + t.bold
     totals = {}
+    teams = [r for r in rows if r["team"] in names]
     for k in columns:
-        limits = [r["gpu"][k]["limit"] for r in rows if r["gpu"][k]["limit"] is not None]
-        held = [r["gpu"][k]["used"] for r in rows]
+        limits = [r["gpu"][k]["limit"] for r in teams if r["gpu"][k]["limit"] is not None]
+        held = [r["gpu"][k]["used"] for r in teams]
         totals[k] = (None if None in held else sum(held), sum(limits) if limits else None)
     figures = {k: max(width(quota_figure(t, *totals[k])),
                       *(width(quota_figure(t, r["gpu"][k]["used"], r["gpu"][k]["limit"])) for r in rows))

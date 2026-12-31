@@ -218,7 +218,7 @@ class TieredTests(unittest.TestCase):
 
     def test_a_job_takes_the_place_of_its_own_kind_alone(self):
         """One list per QoS told a CPU job that a QoS of GPU jobs alone preempts it."""
-        runs = {"low": ["cpu", "a", "b"], "medium": ["cpu"], "high": ["cpu", "a", "b"], "gone": []}
+        runs = {"low": {"cpu", "gpu"}, "medium": {"cpu"}, "high": {"cpu", "gpu"}, "gone": set()}
         times = [{"partitions": ["cpu", "a"], "seconds": 60}, {"partitions": ["b"], "seconds": 90}]
         said = qos.by_kind(times, runs, ["low", "medium"], ["gone"], {"cpu"})
         self.assertEqual(
@@ -230,16 +230,16 @@ class TieredTests(unittest.TestCase):
             ],
         )
         # Where both kinds share the partitions, and where none is known, the lists are whole.
-        for without, entry in ((set(), times[0]), ({"cpu"}, {"partitions": [], "seconds": None})):
+        for both, entry in (({"cpu", "a"}, times[0]), ((), {"partitions": [], "seconds": None})):
             self.assertEqual(
-                qos.by_kind([entry], runs, ["low", "medium"], [], without),
+                qos.by_kind([entry], runs, ["low", "medium"], [], set() if both else {"cpu"}, both),
                 [{"jobs": None, **entry, "preempts": ["low", "medium"], "preempted_by": []}],
             )
 
     def test_a_line_is_a_kind_of_job_where_its_partitions_are_of_one_kind(self):
         """Where one kind of job has two figures, and where partitions run both, the partitions tell
         the lines apart."""
-        runs = {"low": ["cpu", "a", "b"]}
+        runs = {"low": {"cpu", "gpu"}}
 
         def kinds(times, without):
             return [t["jobs"] for t in qos.by_kind(times, runs, [], [], without)]
@@ -251,6 +251,25 @@ class TieredTests(unittest.TestCase):
         self.assertEqual(kinds(times(["a", "b"]), {"cpu"}), ["gpu"])
         self.assertEqual(kinds(times(["cpu"], ["a"], ["b"]), {"cpu"}), [None, None, None])
         self.assertEqual(kinds(times(["cpu", "a"]), set()), [None])
+
+    def test_one_partition_for_every_job_has_a_line_for_each_kind(self):
+        """Read as a partition of GPU jobs alone, it said one of the two times, and none of a QoS
+        for jobs without GPUs."""
+        rules = {"cpu": {"max_wall": 1440}, "gpu": {"max_wall": 10080}}
+        limit, week, day = {"main": 14 * 86400}, 7 * 86400, 86400
+
+        def lines(rules, limit=limit):
+            parts, walls = qos.of_kinds(["main"], rules, set(), {"main"})
+            found = qos.times(parts, limit, None, False, walls, {"main"})
+            runs = {"low": {"gpu"}}
+            return [(t["jobs"], t["partitions"], t["seconds"], t["preempts"])
+                    for t in qos.by_kind(found, runs, ["low"], [], set(), {"main"})]  # fmt: skip
+
+        self.assertEqual(lines(rules), [("cpu", ["main"], day, []), ("gpu", ["main"], week, ["low"])])
+        self.assertEqual(lines({"cpu": {"max_wall": 60}}), [("cpu", ["main"], 3600, [])])
+        same = {"cpu": {"max_wall": 1440}, "gpu": {"max_wall": 1440}}
+        self.assertEqual(lines(same), [(None, ["main"], day, ["low"])])
+        self.assertEqual(lines(rules, {"main": day}), [(None, ["main"], day, ["low"])], "the partition's")
 
     def test_each_kind_of_job_has_its_line(self):
         """Its longest time, the CPUs a person may hold and what may preempt it are its own; what

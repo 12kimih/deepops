@@ -58,6 +58,17 @@ pub fn without_gpus(policy: &Json) -> BTreeSet<String> {
     cpu
 }
 
+/// The partitions the submit policy sends jobs of both kinds to: the one of a small site.
+pub fn of_both(policy: &Json) -> BTreeSet<String> {
+    let cpu = names(policy.get("cpu_partitions"));
+    let Json::Map(gpu) = policy.get("gpu_partitions") else {
+        return BTreeSet::new();
+    };
+    let gpu = gpu.iter().flat_map(|(_, named)| names(named));
+    let both = gpu.filter(|name| cpu.contains(name));
+    both.map(str::to_owned).collect()
+}
+
 /// The places of these pools in their order, those alike as they are given. `types` are the GPU
 /// types of a node, `host` its place among the site's hosts, `without` whether a pool's jobs get
 /// none of its GPUs.

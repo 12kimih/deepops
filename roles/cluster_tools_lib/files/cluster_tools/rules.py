@@ -976,7 +976,8 @@ def queued(user, jobs_data, assoc_data, qos_data, cfg):
         state = job.get("job_state") or []
         if any(s in state for s in ("PENDING", "RUNNING", "SUSPENDED", "CONFIGURING")):
             counts[job.get("account", "")] = counts.get(job.get("account", ""), 0) + slurm.job_tasks(job)
-            by_qos[job.get("qos", "")] = by_qos.get(job.get("qos", ""), 0) + slurm.job_tasks(job)
+            level = order.qos_counted(job.get("qos", ""))
+            by_qos[level] = by_qos.get(level, 0) + slurm.job_tasks(job)
     limits, mine = {}, set()
     for a in assoc_data.get("associations", []):
         if a.get("user") != user:

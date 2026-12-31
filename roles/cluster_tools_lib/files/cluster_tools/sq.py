@@ -233,7 +233,7 @@ class Filters:
             return False
         checks = (
             (self.users, [j["user"]]), (self.parts, j["partitions"]), (self.nodes, j["hosts"]),
-            (self.accounts, [j["account"]]), (self.qos, [j["qos"]]), (self.names, [j["name"]]),
+            (self.accounts, [j["account"]]), (self.qos, j["qos"].split(",")), (self.names, [j["name"]]),
         )  # fmt: skip
         if any(pats and not _any(vals, pats) for pats, vals in checks):
             return False

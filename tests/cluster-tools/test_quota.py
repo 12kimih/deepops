@@ -78,6 +78,14 @@ class TeamTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  red +top +5/8 ")
         self.assertRegex(text, r"(?m)^  total +1[01]/")
 
+    def test_the_total_is_the_teams_alone(self):
+        """An account below a team has a part of its quota: added to it, eight GPUs were twelve."""
+        assoc = {"associations": [*ASSOC["associations"], account("red3", "red", high_a10=4)]}
+        teams = quota.Teams(assoc, QOS, JOBS)
+        self.assertIn("red3", [r["team"] for r in teams.rows])
+        text = quota.show(render.Theme(color=False, cols=100), teams.names, teams.rows, teams.columns)
+        self.assertRegex(text, r"(?m)^  total +6/11 ")
+
     def test_the_license_is_the_one_the_accounting_file_writes(self):
         self.assertEqual(
             quota._license(accounting.gpu_license("high", "a10"), ["low", "high"]), ("high", "a10")

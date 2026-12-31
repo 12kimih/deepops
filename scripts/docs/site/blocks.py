@@ -371,11 +371,16 @@ def _qos_how(q, longest):
 
 def _longest(times):
     """A QoS's longest --time (site.json qos times): one figure, or a line for each group of
-    partitions that has its own."""
+    partitions that has its own, for the one kind of job it is of where a partition has two."""
+    names = {"cpu": "CPU", "gpu": "GPU"}
     said = [_span(t["seconds"]) if t["seconds"] else "제한 없음" for t in times]
     if len(times) == 1:
         return said[0]
-    return "<br>".join(f"{', '.join(f'`{p}`' for p in t['partitions'])}: {s}" for t, s in zip(times, said))
+
+    def on(t, p):
+        return f"`{p}`" + "".join(f" {names[k]} 잡" for k in t.get("kinds", {}).get(p, []))
+
+    return "<br>".join(f"{', '.join(on(t, p) for p in t['partitions'])}: {s}" for t, s in zip(times, said))
 
 
 def qos_table(data):

@@ -64,7 +64,11 @@ pub fn running(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
 
 /// The person's queued and running jobs by the name of what they count toward, a task of an
 /// array counting one, as Slurm counts them.
-fn counts<'a>(asked: &Asked<'_>, jobs: &'a Reply, key: &str) -> BTreeMap<&'a str, i64> {
+fn counts<'a>(
+    asked: &Asked<'_>,
+    jobs: &'a Reply,
+    toward: impl Fn(&'a Json) -> &'a str,
+) -> BTreeMap<&'a str, i64> {
     let counted = |job: &&Json| {
         let states = job.get("job_state").items();
         job.get("user_name").text() == asked.user
@@ -72,7 +76,7 @@ fn counts<'a>(asked: &Asked<'_>, jobs: &'a Reply, key: &str) -> BTreeMap<&'a str
     };
     let mut found = BTreeMap::new();
     for job in jobs.records().iter().filter(counted) {
-        *found.entry(job.get(key).text()).or_insert(0) += ct_slurm::jobs::tasks(job);
+        *found.entry(toward(job)).or_insert(0) += ct_slurm::jobs::tasks(job);
     }
     found
 }
@@ -85,7 +89,8 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
     let qos = asked.slurm.load(Kind::Qos)?;
     let language = asked.language;
     let (rules, order) = (JobAccounts::of(asked.rules), SiteOrder::of(asked.site));
-    let (of_account, of_qos) = (counts(asked, jobs, "account"), counts(asked, jobs, "qos"));
+    let of_account = counts(asked, jobs, |job| job.get("account").text());
+    let of_qos = counts(asked, jobs, |job| order.qos_counted(job.get("qos").text()));
     let has = |counts: &BTreeMap<&str, i64>, name: &str| counts.get(name).copied().unwrap_or(0);
     let own = associations.records().iter();
     let own = own.filter(|record| record.get("user").text() == asked.user);

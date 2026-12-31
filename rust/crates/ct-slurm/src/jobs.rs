@@ -1,5 +1,6 @@
 //! Jobs: their names, the tasks a record stands for, and the CPUs they hold or will hold.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use ct_text::number::parse_int;
@@ -80,10 +81,24 @@ pub fn tasks(job: &Json) -> i64 {
     }
 }
 
+/// The longest task list a label shows, about what squeue does.
+const LABEL_TASKS: usize = 60;
+
+fn short(pending: &str) -> Cow<'_, str> {
+    let (tasks, most) = pending.split_at(pending.find('%').unwrap_or(pending.len()));
+    match tasks.get(..LABEL_TASKS) {
+        Some(start) if tasks.len() > LABEL_TASKS => {
+            let whole = start.rfind(',').and_then(|end| start.get(..end));
+            Cow::Owned(format!("{},...{most}", whole.unwrap_or_default()))
+        }
+        _ => Cow::Borrowed(pending),
+    }
+}
+
 fn named(job_id: &Json, array: Option<i64>, task: Option<i64>, pending: &str) -> String {
     match (array.filter(|&array| array != 0), task) {
         (Some(array), Some(task)) => format!("{array}_{task}"),
-        (Some(array), None) if !pending.is_empty() => format!("{array}_[{pending}]"),
+        (Some(array), None) if !pending.is_empty() => format!("{array}_[{}]", short(pending)),
         _ => job_id.repr(),
     }
 }
