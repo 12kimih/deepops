@@ -19,7 +19,7 @@
       ansible.builtin.find:
         paths: "{{ item }}"
         file_type: file
-      loop: ["{{ spool }}", /var/backups/deepops-crontabs, /var/lib/systemd/linger, /etc/polkit-1/rules.d]
+      loop: ["{{ spool }}", /var/backups/deepops-set-aside/crontabs, /var/lib/systemd/linger, /etc/polkit-1/rules.d]
       register: found
 
     - name: Read the IDs
@@ -50,7 +50,7 @@
           - _text[1] | split('\n') | reject('match', '#') | select | list == ['root', 'op1']
           - (_text[2] | from_json).exempt == ['op1']
           - "'user2' not in _names[0]"
-          - _names[1] | select('match', '^user2[.]') | list | length == 1
+          - _names[1] | select('match', '.*_user2$') | list | length == 1
           - "'user2' not in _names[2]"
           - "'50-linger.rules' in _names[3]"
           - check.results | map(attribute='rc') | list == [0, 0, 1]

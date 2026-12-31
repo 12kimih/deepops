@@ -4,11 +4,10 @@ netplan_dir: /etc/netplan
 # The previous configuration, kept while a change is applied, as a root netplan reads
 # (<dir>/etc/netplan): what the way back restores and what `netplan apply --state` takes
 # to remove a virtual device the change drops (netplan-apply(8), KNOWN ISSUES). Files no
-# deepops role wrote are set aside in netplan_set_aside_dir once netplan_config manages
+# deepops role wrote are set aside (host_baseline set_aside) once netplan_config manages
 # the host (roles/host_baseline). The change is checked first in netplan_stage_dir.
 netplan_rollback_dir: /var/backups/netplan/rollback
 netplan_stage_dir: /var/backups/netplan/stage
-netplan_set_aside_dir: /var/backups/netplan/set-aside
 netplan_rollback_unit: deepops-netplan-rollback
 # netplan's own programs that parse a whole configuration and exit non-zero on an error,
 # run on the staged root alone (`netplan generate` would also reload udev and systemd,

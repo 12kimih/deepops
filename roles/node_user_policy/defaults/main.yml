@@ -60,13 +60,12 @@ node_user_policy_at_users: "{{ node_user_policy_cron_users }}"
 # "control access to the crontab command (which installs crontabs)"), while cron(8) runs
 # every crontab it finds in its spool. So with a list, a crontab a person not on it
 # installed before keeps running: each run reports them. true also moves them out of the
-# spool, kept under node_user_policy_cron_aside_dir (cron rereads its spool when the
+# spool, kept a while (roles/host_baseline, set_aside; cron rereads its spool when the
 # directory changes, cron(8)). A service account's crontab (system_account_uids, or a UID
 # out of the people's range) is not this rule's: it stays, unreported. Removing someone's
 # scheduled work is the site's call: on where the host is jobs-only, off elsewhere until
 # it decides.
 node_user_policy_cron_remove_unlisted: "{{ node_user_policy_jobs_only | bool }}"
-node_user_policy_cron_aside_dir: /var/backups/deepops-crontabs
 
 # Who may have a user manager on this host (user@UID.service): null (the default),
 # everyone; a list, only these users, root and the system accounts (UID below

@@ -101,7 +101,12 @@ sshd_package_dropins: >-
 # registered it: the site's drop-in, then each of the package's files put back. The
 # rollback (tasks/restore.yml) and the copies' removal read them.
 sshd_written: "{{ [sshd_dropin | default({})] + (sshd_main | default({})).results | default([]) }}"
-_sshd_wrote: "{{ sshd_dropin is changed or sshd_main is changed or sshd_aside is changed }}"
+# The drop-ins this run set aside (roles/host_baseline, set_aside), told from what another
+# role's call left in the same variable by their paths.
+sshd_set_aside: >-
+  {{ (host_baseline_set_aside | default({})).results | default([])
+     | selectattr('item.item', 'in', (sshd_foreign | default({})).files | default([]) | map(attribute='path') | list) | list }}
+_sshd_wrote: "{{ sshd_dropin is changed or sshd_main is changed or sshd_set_aside | select('changed') | list | length > 0 }}"
 # Why the running sshd is behind its files (tasks/main.yml asks the host), none where it is not.
 _sshd_unread: "{{ (sshd_unread | default({})).reloaded_for | default([]) + (sshd_unread | default({})).restarted_for | default([]) }}"
 # Host-based authentication (sshd_hostbased_group): the client side, and the host key

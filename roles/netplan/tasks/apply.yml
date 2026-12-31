@@ -180,7 +180,7 @@
         tasks_from: set_aside
       vars:
         host_baseline_set_aside_paths: "{{ netplan_apply_set_aside | default([]) }}"
-        host_baseline_set_aside_dir: "{{ netplan_set_aside_dir }}"
+        host_baseline_set_aside_kind: netplan
       when: netplan_apply_set_aside | default([]) | length > 0
   rescue:
     - name: Put the previous configuration back and disarm the way back

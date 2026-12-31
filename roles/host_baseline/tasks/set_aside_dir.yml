@@ -1,0 +1,24 @@
+---
+# Where a role keeps what it takes out of service (deepops_set_aside_dir, root's alone: an
+# old shadow file may be among it), and the end of each: systemd-tmpfiles-clean removes it
+# daily, by the time it came here (its inode change, age-by cC, tmpfiles.d(5): a move keeps
+# the file's other times, and a read must not keep it longer). RetentionRuleBehind watches
+# the rule as every other of deepops'.
+- name: Make the directory of what is set aside
+  ansible.builtin.file:
+    path: "{{ deepops_set_aside_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: End what is set aside after a while
+  ansible.builtin.copy:
+    dest: "{{ deepops_set_aside_tmpfiles }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by roles/host_baseline: what a role took out of service and kept goes after
+      # {{ host_baseline_set_aside_keep_days | int }} days.
+      d {{ deepops_set_aside_dir }} 0700 root root cC:{{ host_baseline_set_aside_keep_days | int }}d

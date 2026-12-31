@@ -208,10 +208,13 @@ host_baseline_built_modules: ""
 # including role needs (tools, headers), for the kernel flavour and the kernel the host boots.
 host_baseline_kernel_packages: []
 
-# Files to take out of service and keep (tasks_from: set_aside): absolute paths, and the
-# directory under /var/backups that holds them.
+# Files to take out of service and keep a while (tasks_from: set_aside): absolute paths, and
+# what they are, the name of their directory under deepops_set_aside_dir.
 host_baseline_set_aside_paths: []
-host_baseline_set_aside_dir: ""
+host_baseline_set_aside_kind: ""
+# Days until what any role set aside on a host goes: long enough to miss it, and no copy of
+# an old account file or key stays for ever.
+host_baseline_set_aside_keep_days: 90
 
 # What a server has no use for, by what it is for, removed from every Debian-family host
 # of every kind (the RHEL family names its packages otherwise: a site lists its own): the

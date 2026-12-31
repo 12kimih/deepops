@@ -13,7 +13,7 @@ from repo_scan import module, tasks  # noqa: E402
 MAIN = {t.get("name"): t for t in tasks(ROOT / "roles/sshd/tasks/main.yml")}
 ORDER = [t.get("name") for t in tasks(ROOT / "roles/sshd/tasks/main.yml")]
 APPLY = load("roles/sshd/tasks/apply.yml")[0]
-WRITTEN = ("sshd_dropin", "sshd_main", "sshd_aside")
+WRITTEN = ("sshd_dropin", "sshd_main")
 
 
 def values(wrote=False, asked=None, socket=False, before=("0.0.0.0:22",), after=("0.0.0.0:22",)):
@@ -45,11 +45,13 @@ class Unread(unittest.TestCase):
         self.assertTrue(ask["check_mode"], "it only asks")
         self.assertTrue(ask["systemd_unit"]["reloads"])
         packaged = {"sshd_package_files": {"stdout_lines": ["/etc/ssh/sshd_config.d/50-redhat.conf"]}}
-        reads = render(ask["systemd_unit"]["reads"], {**values(), **packaged, "sshd_backup_dir": "/aside"})
+        reads = render(
+            ask["systemd_unit"]["reads"], {**values(), **packaged, "deepops_set_aside_dir": "/aside"}
+        )
         self.assertEqual(
             sorted(reads),
             [
-                "/aside",
+                "/aside/sshd",
                 "/etc/ssh/sshd_config",
                 "/etc/ssh/sshd_config.d/10-deepops.conf",
                 "/etc/ssh/sshd_config.d/50-redhat.conf",

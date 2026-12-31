@@ -74,7 +74,7 @@ wrong, and that is worth knowing before it is applied.
 
 On a host it manages, the role takes `/etc/netplan` as its own: files no deepops role
 wrote (the installer's `50-cloud-init.yaml`, a NetworkManager profile left behind) are
-moved to `/var/backups/netplan/set-aside`, since netplan merges every file and a later
+moved to `/var/backups/deepops-set-aside/netplan` for 90 days, since netplan merges every file and a later
 one overrides ours. Files other roles write (`60-bmc-mgmt.yaml`, roles/bmc) stay.
 
 Boot waits for the configured links (`netplan_wait_online`, on by default: the NFS

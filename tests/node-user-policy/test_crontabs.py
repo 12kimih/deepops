@@ -18,7 +18,6 @@ ACCOUNTS = {"root": 0, "vendor": 990, "slurm": 22078, "alice": 1001, "bob": 1002
 TASKS = [
     "Find the crontabs in cron's spool",
     "Read the accounts of who has a crontab",
-    "Make the directory the crontabs are kept in",
     "Move the crontabs of users not allowed one out of the spool",
 ]
 GETENT = """#!/bin/sh
@@ -44,9 +43,12 @@ class Crontabs(unittest.TestCase):
                 code, out = role_tasks.run(
                     "roles/node_user_policy/tasks/main.yml", TASKS,
                     {"node_user_policy_cron_users": allowed, "node_user_policy_cron_remove_unlisted": True,
-                     "node_user_policy_cron_aside_dir": f"{tmp}/aside", "_node_user_policy_cron_spool": str(spool),
+                     "deepops_set_aside_dir": f"{tmp}/aside", "deepops_set_aside_tmpfiles": f"{tmp}/aside.conf",
+                     "_node_user_policy_cron_spool": str(spool),
                      "people_uid_min": 1000, "people_uid_max": 60000, "system_account_uids": [22078]},
-                    replace={"owner: root": f"owner: {os.getuid()}", "group: root": f"group: {os.getgid()}"},
+                    # Where they go is roles/host_baseline's (tests/host-baseline/test_set_aside.py).
+                    replace={"include_role": "include_tasks", "name: host_baseline": f"file: {ROOT}/tests/lib/moved_aside.yml",
+                             "tasks_from: set_aside": "apply: {}"},
                 )  # fmt: skip
             self.assertEqual(code, 0, out)
             return sorted(p.name for p in spool.iterdir())

@@ -601,7 +601,7 @@ for each name with the same number. Each step has a way back. Run each command f
    `LDAPTLS_CACERT=/etc/ldap/deepops-ca.crt ldappasswd -x -ZZ -H ldap://<source> -D uid=<login>,ou=people,<suffix> -W -A -S`.
 
    The playbook keeps a copy of `passwd`, `group`, `shadow` and `gshadow` under
-   `/var/backups/deepops-local-accounts/<time>/`. It removes an entry only where the
+   `/var/backups/deepops-set-aside/local-accounts/<time>/` for 90 days. It removes an entry only where the
    directory answers with the same number. It keeps the way in while the directory is
    down: the last-resort accounts (`people.yml` role `break_glass`) of a site that sets
    `break_glass_password`, once their login is proven on the host

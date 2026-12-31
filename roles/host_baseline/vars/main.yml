@@ -127,7 +127,8 @@ _host_baseline_sysctl_fetch:
 # includes, which that component records), for its claim (roles/component_record tasks_from:
 # claim). /etc/fstab is the system's: an edit: item, when mount options are declared.
 host_baseline_items: >-
-  {{ (['file:' ~ _host_baseline_absent_pin] if ansible_facts.os_family == 'Debian' else [])
+  {{ ['file:' ~ deepops_set_aside_tmpfiles]
+     + (['file:' ~ _host_baseline_absent_pin] if ansible_facts.os_family == 'Debian' else [])
      + (['edit:' ~ _host_baseline_dnf_conf]
         if ansible_facts.os_family == 'RedHat' and host_baseline_absent_packages | length > 0 else [])
      + (['edit:/etc/fstab'] if host_baseline_mount_options | length > 0 or host_baseline_mount_atime | length > 0 else []) }}

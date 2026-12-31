@@ -198,7 +198,7 @@
 ################################################################################
 # The OpenSSH server (roles/sshd): with sshd_manage, sshd_config is the package's own and
 # the site's settings are one drop-in, checked by sshd before it is kept. Other files in
-# sshd_config.d (cloud-init's) are moved to sshd_backup_dir and reported.
+# sshd_config.d (cloud-init's) are set aside (kept a while) and reported.
 #sshd_manage: false
 #sshd_ports: [22]
 # A last-resort door on a host (roles/network_defaults): one more port, open to everyone

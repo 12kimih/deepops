@@ -352,6 +352,11 @@ node_exporter_prom_keep_dir: "{{ deepops_state_dir }}/textfile"
 tls_expiry_dir: /etc/deepops/tls-expiry
 # The pinned downloads roles/pin_watch compares with what their URLs serve, one file each.
 pin_watch_dir: /etc/deepops/pin-watch
+# What a role takes out of service on a host but keeps for a while, in a directory a kind
+# (roles/host_baseline, tasks_from: set_aside): the one place, whose tmpfiles entry ends
+# each host_baseline_set_aside_keep_days after it came.
+deepops_set_aside_dir: /var/backups/deepops-set-aside
+deepops_set_aside_tmpfiles: /etc/tmpfiles.d/deepops-set-aside.conf
 # The tmpfiles entry that makes node_exporter_prom_dir at every boot (roles/textfile_keep,
 # tasks_from: directory; node_exporter owns it). Named to sort before each kept file's
 # restore line.

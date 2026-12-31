@@ -11,7 +11,7 @@
 # the site before deepops, made them); one reading another directory stops the run.
 # Only an entry the directory answers with the same number goes (plugins/filter/
 # directory.py directory_local_leftovers), after a copy of passwd, group, shadow and
-# gshadow is kept under retire_local_accounts_backup. Homes and files stay: the numbers
+# gshadow is kept a while (deepops_set_aside_dir, local-accounts). Homes and files stay: the numbers
 # do not change. The way in while the directory is down stays: the last-resort accounts
 # (people.yml role break_glass) of a site that sets their recovery password
 # (break_glass_password), proven on the host first (roles/people_defaults,
@@ -36,7 +36,7 @@
     - role: network_defaults  # sshd_door_check_args
     - role: deepops_paths  # deepops_admin_group
   vars:
-    retire_local_accounts_backup: /var/backups/deepops-local-accounts
+    retire_local_accounts_backup: "{{ deepops_set_aside_dir }}/local-accounts"
     retire_local_groups_given_up: []
     # The site's last-resort logins, none of a site without them.
     retire_local_last_resort: "{{ people_break_glass if break_glass_password | length > 0 else [] }}"
@@ -143,6 +143,12 @@
         get_checksum: false
       loop: [subuid, subgid]
       register: retire_local_subid
+
+    - name: Keep what is set aside in its one place
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: set_aside_dir
+      when: retire_local.users | length + retire_local.groups | length > 0
 
     - name: Keep a copy of the account files
       ansible.builtin.copy:

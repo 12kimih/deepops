@@ -6,10 +6,10 @@
 # writing tasks registered (sshd_written).
 - name: Put the drop-ins set aside back
   change_command:
-    argv: [mv, --, "{{ sshd_aside_dir }}/{{ item.item | basename }}", "{{ item.item | dirname }}/"]
-  loop: "{{ sshd_aside.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) }}"
+    argv: [mv, --, "{{ item.stdout }}", "{{ item.item.item }}"]
+  loop: "{{ sshd_set_aside | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) }}"
   loop_control:
-    label: "{{ item.item }}"
+    label: "{{ item.item.item }}"
 
 - name: Put the previous files back
   ansible.builtin.copy:

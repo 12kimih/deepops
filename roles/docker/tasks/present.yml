@@ -97,7 +97,7 @@
       /etc/systemd/system/docker.service on {{ inventory_hostname }} is a copy of the
       Docker unit that shadows the package's, so package updates never reach it. Move
       any setting it carries into daemon.json (docker_daemon_options) and add it to
-      docker_retired_unit_files, which sets it aside under /var/backups/deepops-docker-units.
+      docker_retired_unit_files, which sets it aside (kept a while, {{ deepops_set_aside_dir }}/docker).
     quiet: true
 
 # The unit files the site retires go before daemon.json is written: their flags would
@@ -139,7 +139,7 @@
         tasks_from: set_aside
       vars:
         host_baseline_set_aside_paths: "{{ _docker_retiring }}"
-        host_baseline_set_aside_dir: /var/backups/deepops-docker-units
+        host_baseline_set_aside_kind: docker
 
     - name: Reload systemd without them
       systemd_unit:

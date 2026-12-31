@@ -2,10 +2,6 @@
 - name: Manage the OpenSSH server's settings
   when: sshd_manage | bool
   block:
-    - name: Name the directory this run keeps set-aside files in
-      ansible.builtin.set_fact:
-        sshd_aside_dir: "{{ sshd_backup_dir }}/{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"
-
     - name: Check the settings
       ansible.builtin.assert:
         that:
@@ -245,7 +241,7 @@
       ansible.builtin.debug:
         msg: >-
           {{ 'Would move' if ansible_check_mode else 'Moving' }}
-          {{ sshd_foreign.files | map(attribute='path') | sort | join(', ') }} to {{ sshd_aside_dir }}:
+          {{ sshd_foreign.files | map(attribute='path') | sort | join(', ') }} to {{ deepops_set_aside_dir }}/sshd:
           sshd_config.d holds only the site's drop-in; set what they set in sshd_settings.
           {% for file in sshd_foreign_text.results %} {{ file.item }}: {{ file.content | b64decode | trim }}.{% endfor %}
       when: sshd_foreign.matched > 0
@@ -306,21 +302,14 @@
                 - not ansible_check_mode
                 - sshd_foreign.matched > 0
 
-            - name: Make the directory for the drop-ins set aside
-              ansible.builtin.file:
-                path: "{{ sshd_aside_dir }}"
-                state: directory
-                owner: root
-                group: root
-                mode: "0700"
-              when: sshd_foreign.matched > 0
-
-            # mv keeps each file as it was (owner, mode, a symlink as a symlink).
+            # Asked with none too, so what this run moved is told from another role's.
             - name: Set aside the drop-ins this role did not write
-              change_command:
-                argv: [mv, --, "{{ item }}", "{{ sshd_aside_dir }}/"]
-              loop: "{{ sshd_foreign.files | map(attribute='path') | sort }}"
-              register: sshd_aside
+              ansible.builtin.include_role:
+                name: host_baseline
+                tasks_from: set_aside
+              vars:
+                host_baseline_set_aside_paths: "{{ sshd_foreign.files | map(attribute='path') | sort }}"
+                host_baseline_set_aside_kind: sshd
 
             # An earlier run that stopped here, or a person, may have left files the running
             # sshd never read: this run finds them right and changes nothing. The host says
@@ -334,7 +323,7 @@
                 state: current
                 start: false
                 reloads: true
-                reads: "{{ ['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d/10-deepops.conf', sshd_backup_dir] + sshd_package_dropins }}"
+                reads: "{{ ['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d/10-deepops.conf', deepops_set_aside_dir ~ '/sshd'] + sshd_package_dropins }}"
                 written: "{{ _sshd_wrote }}"
               check_mode: true  # it only asks; a preview shows the reload to come
               register: sshd_unread

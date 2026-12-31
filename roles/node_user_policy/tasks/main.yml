@@ -163,25 +163,18 @@
         msg: >-
           {{ _unlisted | length }} crontab(s) on {{ inventory_hostname }} belong to users
           not in node_user_policy_cron_users and still run: {{ _unlisted | map('basename') | join(', ') }}.
-          {{ 'Moving them to ' ~ node_user_policy_cron_aside_dir ~ '.' if node_user_policy_cron_remove_unlisted | bool
+          {{ 'Setting them aside (' ~ deepops_set_aside_dir ~ '/crontabs).' if node_user_policy_cron_remove_unlisted | bool
              else 'node_user_policy_cron_remove_unlisted: true moves them out of the spool (kept).' }}
       when: _unlisted | length > 0
 
-    - name: Make the directory the crontabs are kept in
-      ansible.builtin.file:
-        path: "{{ node_user_policy_cron_aside_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-      when: node_user_policy_cron_remove_unlisted | bool and _unlisted | length > 0
-
-    # mv keeps owner, mode and content; a later one of the same name gets a dated name.
     - name: Move the crontabs of users not allowed one out of the spool
-      change_command:
-        argv: [mv, --, "{{ item }}", "{{ node_user_policy_cron_aside_dir }}/{{ item | basename }}.{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}"]
-      loop: "{{ _unlisted }}"
-      when: node_user_policy_cron_remove_unlisted | bool
+      ansible.builtin.include_role:
+        name: host_baseline
+        tasks_from: set_aside
+      vars:
+        host_baseline_set_aside_paths: "{{ _unlisted }}"
+        host_baseline_set_aside_kind: crontabs
+      when: node_user_policy_cron_remove_unlisted | bool and _unlisted | length > 0
 
 # Only the list this role wrote goes: a hand-made allow list keeps closing cron.
 - name: Leave cron open when no allow list is set

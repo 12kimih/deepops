@@ -1,0 +1,6 @@
+---
+# In place of roles/host_baseline's set_aside in a test that asks which files a role names.
+- name: Move what the role named
+  ansible.builtin.command:
+    argv: [mv, --, "{{ item }}", "{{ deepops_set_aside_dir }}.{{ item | basename }}"]
+  loop: "{{ host_baseline_set_aside_paths }}"

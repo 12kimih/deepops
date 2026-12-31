@@ -47,9 +47,9 @@
 
     - name: Find the drop-in set aside
       ansible.builtin.find:
-        paths: /var/backups/sshd
+        paths: /var/backups/deepops-set-aside/sshd
         recurse: true
-        patterns: [50-cloud-init.conf]
+        patterns: [etc_ssh_sshd_config.d_50-cloud-init.conf]
       register: sshd_aside
 
     - name: Check sshd_config.d holds the site's drop-in and the package's alone, and the other was kept
