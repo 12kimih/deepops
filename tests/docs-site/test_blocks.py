@@ -510,13 +510,16 @@ class Blocks(unittest.TestCase):
     def test_the_running_limits_are_said_only_where_something_limits(self):
         """2026-12-22: a cluster without one told its people each QoS had its limits."""
 
-        def said(**policy):
+        def said(tiers=None, **policy):
             commands = {**DATA["commands"], "qos": DATA["commands"]["tool"]}
-            return blocks.running_rule(dict(DATA, commands=commands, policy=dict(DATA["policy"], **policy)))
+            policy = dict(DATA["policy"], **policy)
+            return blocks.running_rule(dict(DATA, commands=commands, policy=policy, tiers=tiers or {}))
 
         self.assertIn("한도가 없습니다", said(running_limits=False))
         for known in ({}, {"running_limits": True}, {"running_limits": None}):
             self.assertIn("QoS마다 한도가 있습니다", said(**known), known)
+            self.assertIn("한 사람이 동시에", said(**known), known)
+        self.assertIn("한 사람이나 한 팀이 동시에", said({"cpu": [], "gpu": [{"team_gpus": True}]}))
 
     def test_the_limits_appear_when_the_cluster_sets_them(self):
         none = dict(DATA, quota={})

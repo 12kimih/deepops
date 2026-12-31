@@ -205,7 +205,7 @@ pub const RULES: &[Rule] = &[
         title: "실행 자원 한도",
         action: "limit",
         enforcer: "slurm",
-        settings: &["max_tres_per_user, max_jobs_per_user, grp_tres (accounting.yml)", "MaxTRESPerUser, MaxJobsPerUser, GrpTRES (a QoS)"],
+        settings: &["jobs, max_tres_per_user, max_jobs_per_user, grp_tres, qos_gpus (accounting.yml)", "MaxTRESPerUser, MaxJobsPerUser, GrpTRES (a QoS), GrpTRES (an account)"],
         check: "usage submit",
         anchor: "policy/rules/#running",
         group: "Jobs",
