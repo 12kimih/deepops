@@ -193,7 +193,11 @@ pub(super) struct Slurm {
 }
 
 pub(super) fn slurm(api: &Prometheus) -> Result<Slurm, Error> {
-    let states = by(api, "count by (state) (slurm_node_state == 1)", "state")?;
+    let states = by(
+        api,
+        "count by (state) (max by (node, state) (slurm_node_state) == 1)",
+        "state",
+    )?;
     let mut jobs = Vec::new();
     for (title, metric) in [
         ("실행 중", "slurm_jobs_running"),

@@ -22,7 +22,7 @@ def at(device, mount, value):
 
 
 OWN = {
-    "vector(1)": [({}, 1)], "idle": [({"job": "7"}, 1)], "count(max by (node, gpu) (slurm_gpu_allocated))": [({}, 12)], used(): [({}, 0.51234)], "sum(slurm_gpu_configured)": [({}, 16)],
+    "vector(1)": [({}, 1)], "idle": [({"job": "7"}, 1)], "count(max by (node, gpu) (slurm_gpu_allocated))": [({}, 12)], used(): [({}, 0.51234)], "sum(max by (node, gpu_type) (slurm_gpu_configured))": [({}, 16)],
     f"count({OUTSIDE})": [({}, 2)], "max(slurm_waiting_jobs)": [({}, 3)], "max(slurm_waiting_gpus)": [({}, 24.9)], "count(max by (node) (slurm_node_out_since_seconds))": [],
     f"max by (device, mountpoint) (node_filesystem_size_bytes{SELECT})": [at("/dev/sda1", "/media/hdd", 1000.0), at("/dev/nvme0n1p2", "/", 500), at("/dev/nvme0n1p2", "/media/again", 500), at("/dev/sdb", "/media/raid", 2000), at("/dev/mapper/vg", "/media/lvm", 0), at("/dev/sdc1", "/media/ssd", 100), at("/dev/sdx1", "/media/mixed", 10), at("/dev/sdy1", "/media/tape", 10)],
     f"max by (device, mountpoint) (node_filesystem_avail_bytes{SELECT})": [at("/dev/sda1", "/media/hdd", 100.5), at("/dev/nvme0n1p2", "/", 450), at("/dev/sdb", "/media/raid", 1900), at("/dev/sdc1", "/media/ssd", 9)],

@@ -61,7 +61,7 @@ WELL = {
     "node_filesystem_size_bytes" + PICK: [({"host": "login", "mountpoint": "/var"}, 5e11), ({"host": "login", "mountpoint": "/"}, 1e11), ({"host": "ctl", "mountpoint": "/"}, 1e11), ({"host": "gone", "mountpoint": "/"}, 1)],
     "node_filesystem_avail_bytes" + PICK: [({"host": "login", "mountpoint": "/var"}, 1e11), ({"host": "login", "mountpoint": "/"}, 9.9e10), ({"host": "ctl", "mountpoint": "/"}, 0)],
     f"1 - node_filesystem_files_free{PICK} / node_filesystem_files{PICK}": [({"host": "ctl", "mountpoint": "/"}, 1)],
-    "count by (state) (slurm_node_state == 1)": on(state={"mixed": 3, "idle": 12, "allocated": 1}), "max by (job) (slurm_jobs_running)": [({"job": "slurm"}, 26)], "max by (job) (slurm_jobs_pending)": [],
+    "count by (state) (max by (node, state) (slurm_node_state) == 1)": on(state={"mixed": 3, "idle": 12, "allocated": 1}), "max by (job) (slurm_jobs_running)": [({"job": "slurm"}, 26)], "max by (job) (slurm_jobs_pending)": [],
     'max by (host) (up{module="node-exporter"})': on(host={"n1": 1, "login": 1, "ctl": 0, "bare": 1}), "node_load1": on(host={"login": 3.25, "ctl": 1}), 'count by (host) (node_cpu_seconds_total{mode="idle"})': on(host={"login": 32}),
     "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes": on(host={"login": 0.4555}), "node_boot_time_seconds": on(host={"login": 1797240000, "ctl": 1798240000}),
     "host:gpus_expected:max": on(host={"g1": 8, "g2": 8}), "count by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)": on(host={"g1": 7, "g3": 4}), "min by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)": on(host={"g1": 31}), "max by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)": on(host={"g1": 74, "g3": 50}),

@@ -52,7 +52,7 @@ def slurm(name):
 
 
 def nodes(name):
-    return f"sum(max by (host, node) (slurm_node_{name}))"
+    return f"sum(max by (node) (slurm_node_{name}))"
 
 
 def build():

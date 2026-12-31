@@ -47,7 +47,7 @@ PARTITION = re.compile(
 OUTSIDE_GPUS = "max by (host, device) (user_device:outside_gpu_util_ratio:max)"
 # What gpus_now asks of a site's own cluster alone.
 OWN = {
-    "configured": "sum(slurm_gpu_configured)",
+    "configured": "sum(max by (node, gpu_type) (slurm_gpu_configured))",
     "outside": f"count({OUTSIDE_GPUS})",
     "jobs": "max(slurm_waiting_jobs)",
     "gpus": "max(slurm_waiting_gpus)",

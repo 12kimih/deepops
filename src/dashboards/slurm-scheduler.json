@@ -406,7 +406,7 @@
       },
       "targets": [
         {
-          "expr": "sum(slurm_node_gpus_alloc) / sum(slurm_node_gpus)",
+          "expr": "sum(max by (node) (slurm_node_gpus_alloc)) / sum(max by (node) (slurm_node_gpus))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -1078,7 +1078,7 @@
       },
       "targets": [
         {
-          "expr": "sum(slurm_node_cpus_alloc)",
+          "expr": "sum(max by (node) (slurm_node_cpus_alloc))",
           "legendFormat": "Allocated",
           "datasource": {
             "type": "prometheus",
@@ -1087,7 +1087,7 @@
           "refId": "A"
         },
         {
-          "expr": "sum(slurm_node_cpus_idle)",
+          "expr": "sum(max by (node) (slurm_node_cpus_idle))",
           "legendFormat": "Idle",
           "datasource": {
             "type": "prometheus",
@@ -1184,7 +1184,7 @@
       },
       "targets": [
         {
-          "expr": "sum(slurm_node_gpus_alloc)",
+          "expr": "sum(max by (node) (slurm_node_gpus_alloc))",
           "legendFormat": "Allocated",
           "datasource": {
             "type": "prometheus",
@@ -1193,7 +1193,7 @@
           "refId": "A"
         },
         {
-          "expr": "sum(slurm_node_gpus) - sum(slurm_node_gpus_alloc)",
+          "expr": "sum(max by (node) (slurm_node_gpus)) - sum(max by (node) (slurm_node_gpus_alloc))",
           "legendFormat": "Not allocated",
           "datasource": {
             "type": "prometheus",

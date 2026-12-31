@@ -135,7 +135,7 @@ def storage(api, mounts):
 
 def slurm(api):
     """(nodes by state, jobs by state)."""
-    nodes = by(api, "count by (state) (slurm_node_state == 1)", "state")
+    nodes = by(api, "count by (state) (max by (node, state) (slurm_node_state) == 1)", "state")
     jobs = [(title, by(api, f"max by (job) ({name})", "job")) for title, name in
             (("실행 중", "slurm_jobs_running"), ("대기 중", "slurm_jobs_pending"))]  # fmt: skip
     return (

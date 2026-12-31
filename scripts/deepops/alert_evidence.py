@@ -297,7 +297,7 @@ def slurm_node(host="host"):
 
 def node_jobs(host="host"):
     """The jobs holding the node's GPUs, by their QoS as every list has a node's jobs."""
-    return rows("Jobs holding its GPUs", "count by (user, job_id, qos) (slurm_gpu_allocated{node=%q})",
+    return rows("Jobs holding its GPUs", "count by (user, job_id, qos) (max by (gpu, user, job_id, qos) (slurm_gpu_allocated{node=%q}))",
                 "{user} job {job_id} ({value} GPUs)", by=host, none="none", first=("qos",))  # fmt: skip
 
 

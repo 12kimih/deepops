@@ -44,7 +44,7 @@ def m(name):
 
 def per_node(name):
     """A per-node series (label node) summed over the nodes."""
-    return f"sum(slurm_node_{name})"
+    return f"sum(max by (node) (slurm_node_{name}))"
 
 
 def nodes(*states):

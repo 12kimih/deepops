@@ -405,7 +405,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max by (host, node) (slurm_node_gpus))",
+          "expr": "sum(max by (node) (slurm_node_gpus))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -465,7 +465,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max by (host, node) (slurm_node_gpus_alloc)) / sum(max by (host, node) (slurm_node_gpus))",
+          "expr": "sum(max by (node) (slurm_node_gpus_alloc)) / sum(max by (node) (slurm_node_gpus))",
           "legendFormat": "",
           "datasource": {
             "type": "prometheus",
@@ -846,7 +846,7 @@
       },
       "targets": [
         {
-          "expr": "sum(max by (host, node) (slurm_node_gpus_alloc))",
+          "expr": "sum(max by (node) (slurm_node_gpus_alloc))",
           "legendFormat": "Allocated",
           "datasource": {
             "type": "prometheus",
@@ -864,7 +864,7 @@
           "refId": "B"
         },
         {
-          "expr": "sum(max by (host, node) (slurm_node_gpus))",
+          "expr": "sum(max by (node) (slurm_node_gpus))",
           "legendFormat": "All",
           "datasource": {
             "type": "prometheus",

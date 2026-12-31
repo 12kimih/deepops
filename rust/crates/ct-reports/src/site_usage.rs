@@ -110,7 +110,8 @@ fn gpus_of(
         return Ok(gpus);
     }
     let own = |expression: &str| figure(&prometheus, expression);
-    gpus.configured = Some(own("sum(slurm_gpu_configured)")?).filter(|gpus| *gpus != 0);
+    gpus.configured =
+        Some(own("sum(max by (node, gpu_type) (slurm_gpu_configured))")?).filter(|gpus| *gpus != 0);
     gpus.outside = own(&format!("count({OUTSIDE_GPUS})"))?;
     gpus.waiting = (
         own("max(slurm_waiting_jobs)")?,
