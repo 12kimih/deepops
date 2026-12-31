@@ -198,7 +198,8 @@ what a GPU job was planned on; the role refuses it elsewhere, and a QoS without 
 `qos_licenses` puts one license of a name on every job of the QoS it lists, for a limit
 Slurm has no other way to say: a partition QoS the GPU partitions share
 (`QOS=` on each, `MaxTRESPerUser=license/<name>=1`) then lets each person run one job of
-those QoS at a time, across the partitions; declare the license in `slurm_conf.Licenses`
+those QoS at a time, across the partitions; `qos` and `usage submit` show each person
+how many of theirs run against it; declare the license in `slurm_conf.Licenses`
 (the role tracks every declared license in `AccountingStorageTRES`). Slurm counts a job's
 usage in its own QoS and in its partition's (`acct_policy.c`), so other QoS on those
 partitions are not limited by it. Only a GPU job carries it, so CPU-only jobs may run on

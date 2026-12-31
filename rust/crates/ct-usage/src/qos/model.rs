@@ -17,6 +17,7 @@ use ct_text::json::{Map, object};
 use indexmap::{IndexMap, IndexSet};
 
 use super::caps::{Account, caps};
+use super::limits::{Counted, LICENSE, counted_together, held};
 
 /// What Slurm says; None for a read that was not made or gave nothing.
 pub(super) struct Replies<'a> {
@@ -110,12 +111,35 @@ pub(super) struct Row {
     pub(super) submitted_jobs: Option<i64>,
 }
 
-/// What a limit on a `QoS` counts for a person now, and the limit: CPUs and GPUs are their own, but
-/// where a quota is shared what all it counts hold: their team's, or the whole `QoS`'s where that
-/// has one.
+/// What a limit on a `QoS` counts for a person now, and the limit: jobs, CPUs and GPUs are their
+/// own, but where a limit is shared what all it counts hold: the jobs on every `QoS` of it, their
+/// team's GPUs, or the whole `QoS`'s where that has a quota.
 pub(super) struct Use {
+    pub(super) jobs: Running,
     pub(super) cpu: Quota,
     pub(super) gpu: Vec<(String, Quota)>,
+}
+
+/// The running jobs of each kind, and of either.
+pub(super) struct Running {
+    any: Quota,
+    cpu: Quota,
+    gpu: Quota,
+}
+
+impl Running {
+    pub(super) fn of(&self, kind: Option<Jobs>) -> &Quota {
+        match kind {
+            None => &self.any,
+            Some(Jobs::Cpu) => &self.cpu,
+            Some(Jobs::Gpu) => &self.gpu,
+        }
+    }
+
+    pub(super) fn limited(&self) -> bool {
+        let mut each = [&self.any, &self.cpu, &self.gpu].into_iter();
+        each.any(|jobs| jobs.limit.is_some())
+    }
 }
 
 /// A partition's own `QoS`: every job there is held to it, and none is submitted against it.
@@ -145,6 +169,10 @@ pub(super) struct Model {
     /// The TRES that counts the CPUs of the jobs without GPUs, where the submit policy puts a
     /// license on each: a `QoS` that GPU jobs run on too caps those so.
     pub(super) cpu_key: Option<String>,
+    /// The limits that count the jobs of several `QoS` together.
+    pub(super) counted: Vec<Counted>,
+    /// The licenses a column or a line of its own tells of.
+    pub(super) licenses_told: Vec<String>,
     /// Why the use is unknown where it was asked for.
     pub(super) usage_error: Option<String>,
 }
@@ -314,7 +342,7 @@ impl Granted {
 
 fn cpu_key(rules: &Map) -> Option<String> {
     let license = rules.get("cpu_job_license")?.text();
-    (!license.is_empty()).then(|| format!("license/{license}"))
+    (!license.is_empty()).then(|| format!("{LICENSE}{license}"))
 }
 
 /// What a person's jobs hold now on each `QoS`, and their teams' quotas.
@@ -323,21 +351,36 @@ struct OwnUse {
     cpu_key: Option<String>,
     cpus: HashMap<String, i64>,
     gpus: GpusUsed,
+    running: HashMap<(String, Jobs), i64>,
+    /// The limits that count jobs of several `QoS`, each with what the person's hold of it.
+    counted: Vec<(Counted, i64)>,
     /// Their teams' quotas.
     teams: Vec<TeamRow>,
 }
 
 impl OwnUse {
-    fn of(jobs: Option<&Reply>, asks: &Asks<'_>, teams: &Teams, mine: &[String]) -> Self {
+    fn of(
+        jobs: Option<&Reply>,
+        asks: &Asks<'_>,
+        (teams, mine): (&Teams, &[String]),
+        counted: &[Counted],
+    ) -> Self {
         let key = cpu_key(asks.rules);
         let holds = |job: &&Json| JobState::of(job.get("job_state")).holds();
         let known = jobs.is_some();
         let jobs = jobs.map(Reply::records).unwrap_or_default();
         let own = jobs.iter().filter(holds);
         let own = own.filter(|job| job.get("user_name").text() == asks.who);
-        let mut cpus = HashMap::new();
+        let (mut cpus, mut running) = (HashMap::new(), HashMap::new());
         for job in own.clone() {
             let tres = JobTres::parse(job.get("tres_alloc_str").text());
+            let kind = if tres.count("gres/gpu") == 0 {
+                Jobs::Cpu
+            } else {
+                Jobs::Gpu
+            };
+            let of_kind = (job.get("qos").text().to_owned(), kind);
+            *running.entry(of_kind).or_insert(0) += 1;
             let counted = key.as_deref().map_or(0, |key| tres.count(key));
             let apart = key.is_some() && tres.count("gres/gpu") != 0;
             let n = match counted {
@@ -352,12 +395,55 @@ impl OwnUse {
             known,
             cpu_key: key,
             cpus,
+            running,
+            counted: counted
+                .iter()
+                .map(|one| {
+                    (
+                        one.clone(),
+                        own.clone().map(|job| held(job, &one.key)).sum(),
+                    )
+                })
+                .collect(),
             gpus: gpu_used(own),
             teams: quotas.cloned().collect(),
         }
     }
 
-    fn on(&self, name: &str, whole: &[(String, Quota)], per_user: &Tres) -> Use {
+    /// The running jobs on a `QoS`, against its own limit on all of them or, for those with GPUs,
+    /// one that counts several `QoS` together.
+    fn running(
+        &self,
+        name: &str,
+        cell: impl Fn(i64, Option<i64>) -> Quota,
+        most: Option<i64>,
+    ) -> Running {
+        let own = |kind| {
+            self.running
+                .get(&(name.to_owned(), kind))
+                .copied()
+                .unwrap_or(0)
+        };
+        let any = cell(own(Jobs::Cpu) + own(Jobs::Gpu), most);
+        let each = |kind| most.map_or_else(|| cell(own(kind), None), |_| any);
+        let shared = self
+            .counted
+            .iter()
+            .rfind(|(one, _)| one.qos.iter().any(|qos| qos == name));
+        let shared = shared.map(|(one, used)| cell(*used, Some(one.limit)));
+        Running {
+            any: shared.filter(|_| most.is_none()).unwrap_or(any),
+            cpu: each(Jobs::Cpu),
+            gpu: shared.unwrap_or_else(|| each(Jobs::Gpu)),
+        }
+    }
+
+    fn on(
+        &self,
+        name: &str,
+        whole: &[(String, Quota)],
+        (per_user, most): (&Tres, Option<i64>),
+    ) -> Use {
         let cell = |used: i64, limit: Option<i64>| Quota {
             used: self.known.then_some(used),
             limit,
@@ -385,6 +471,7 @@ impl OwnUse {
         let limit = self.cpu_key.as_ref().and_then(|key| per_user.get(key));
         let limit = limit.or_else(|| per_user.get("cpu"));
         Use {
+            jobs: self.running(name, cell, most),
             cpu: cell(
                 self.cpus.get(name).copied().unwrap_or(0),
                 limit.and_then(Json::as_int),
@@ -564,8 +651,9 @@ impl Beside<'_> {
         };
         let gpu: Vec<(String, Quota)> = types.iter().map(quota).collect();
         let per_user = listed(limits.dig(&["max", "tres", "per", "user"]));
+        let running_jobs = num(limits.dig(&["max", "jobs", "active_jobs", "per", "user"]));
         Row {
-            held: own.on(name, &gpu, &per_user),
+            held: own.on(name, &gpu, (&per_user, running_jobs)),
             name: name.to_owned(),
             description: if description == name { "" } else { description }.to_owned(),
             threads: threads.copied().max().unwrap_or(1),
@@ -580,8 +668,8 @@ impl Beside<'_> {
             times,
             exempt_seconds: set(qos.dig(&["preempt", "exempt_time"])),
             grace_seconds: set(limits.get("grace_time")),
-            per_user: listed(limits.dig(&["max", "tres", "per", "user"])),
-            running_jobs: num(limits.dig(&["max", "jobs", "active_jobs", "per", "user"])),
+            per_user,
+            running_jobs,
             submitted_jobs: num(limits.dig(&["max", "jobs", "per", "user"])),
         }
     }
@@ -655,7 +743,15 @@ impl Model {
             .collect();
         let mut types: Vec<String> = types.into_iter().collect();
         types.sort_by_cached_key(|kind| order.gpu_type(kind));
-        let own = OwnUse::of(replies.jobs, asks, &teams, &teams_mine);
+        let names = shown.iter().map(|(qos, _)| qos.get("name").text());
+        let together = counted_together(asks.rules, &names.collect::<Vec<_>>());
+        let of_rows = shown
+            .iter()
+            .map(|(qos, _)| listed(qos.dig(&["limits", "max", "tres", "per", "user"])));
+        let of_partitions = partition_qos.values().map(|own: &Own| own.per_user.clone());
+        let counted = Counted::least(&together, of_partitions.chain(of_rows), &order);
+        let own = OwnUse::of(replies.jobs, asks, (&teams, &teams_mine), &counted);
+        let told: BTreeSet<String> = together.into_keys().chain(own.cpu_key.clone()).collect();
         let row = |(qos, mine): (&&Json, bool)| {
             let row = beside.row(qos, mine, &types, &own);
             Row {
@@ -686,6 +782,8 @@ impl Model {
                 && (beside.partitions.restrict() || beside.rules.truthy()),
             partition_qos,
             cpu_key: own.cpu_key,
+            counted,
+            licenses_told: told.into_iter().collect(),
             usage_error: None,
         }
     }
@@ -730,6 +828,11 @@ impl Model {
                 ),
             ),
             ("cpu_key", self.cpu_key.clone().into()),
+            (
+                "counted",
+                Json::List(self.counted.iter().map(Counted::to_json).collect()),
+            ),
+            ("licenses_told", self.licenses_told.clone().into()),
             (
                 "usage_error",
                 self.usage_error.as_deref().unwrap_or_default().into(),
@@ -803,6 +906,14 @@ impl Row {
             (
                 "use",
                 object([
+                    (
+                        "jobs",
+                        object([
+                            ("any", json(&self.held.jobs.any)),
+                            ("cpu", json(&self.held.jobs.cpu)),
+                            ("gpu", json(&self.held.jobs.gpu)),
+                        ]),
+                    ),
                     ("cpu", json(&self.held.cpu)),
                     ("gpu", Json::Map(self.held.gpu.iter().map(quota).collect())),
                 ]),

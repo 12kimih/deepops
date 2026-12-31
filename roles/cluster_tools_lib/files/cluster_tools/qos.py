@@ -22,10 +22,13 @@ NOTES = [
     "jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpGRES\n"
     "while the cluster looks idle.",
     "JOBS appears where a QoS holds CPU jobs (without GPUs) and GPU jobs each to its own\n"
-    "limits, PARTITIONS where a partition takes only some QoS (AllowQos), and EXEMPT and\n"
-    "GRACE only once a QoS sets them. A narrow terminal goes without some: --json has every\n"
+    "limits, PARTITIONS where a partition takes only some QoS (AllowQos), RUNNING where the\n"
+    "jobs of one person on a QoS are limited, and EXEMPT and GRACE only once a QoS sets them. A narrow terminal goes without some: --json has every\n"
     "figure.",
     "Reading the table:\n"
+    "  RUNNING is how many of your jobs run on the QoS now, of how many of one person's may\n"
+    "  at once. A limit that several QoS share, as said under the table, counts the jobs on\n"
+    "  them all; the next job waits on QOSMaxLicensePerUser or QOSMaxJobsPerUserLimit.\n"
     "  CPU is what your jobs hold on the QoS now, of what one person's may: the CPUs of the\n"
     "  jobs without GPUs where the two kinds are told apart, a CPU being a hardware thread.\n"
     "  A GPU type is what your jobs hold of it, but where your team has a quota on the QoS\n"
@@ -134,7 +137,22 @@ def _tres_count(key, value):
 # What a limit a person meets counts, by its TRES (i18n): a GPU type and any other TRES go
 # by their own name.
 WHAT = {"cpu": "CPU", "mem": "메모리", "node": "노드", "gres/gpu": "GPU"}
-JOBS = "실행 잡"
+JOBS, GPU_JOBS = "실행 잡", "실행 GPU 잡"
+LICENSE = "license/"
+
+
+def counted_together(cfg, names):
+    """{TRES key: [QoS]}: the licenses the submit policy puts one of on each GPU job of a QoS (CFG's
+    qos_licenses), a limit on which counts the jobs of all its QoS together, those of NAMES."""
+    out = {}
+    for name, license_ in (cfg.get("qos_licenses") or {}).items():
+        out.setdefault(LICENSE + license_, []).extend([name] if name in names else [])
+    return out
+
+
+def _held(jobs, key):
+    """What JOBS hold of the TRES KEY now, in the unit a limit counts it in."""
+    return sum(_tres_count(key, slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
 
 
 def person_limits(who, jobs_data, load, cfg):
@@ -150,10 +168,7 @@ def person_limits(who, jobs_data, load, cfg):
     held = [j for j in (jobs_data or {}).get("jobs", [])
             if j.get("user_name") == who and vocab.job_holds(j.get("job_state"))]  # fmt: skip
     my_part = quota.Teams(assoc_data, qos_data, None).held(held)
-    licensed = {}
-    for name, license_ in (cfg.get("qos_licenses") or {}).items():
-        licensed.setdefault(f"license/{license_}", []).append(name)
-    names = {r["name"] for r in model["qos"]}
+    licensed = counted_together(cfg, {r["name"] for r in model["qos"]})
     out = []
 
     def add(where, what, used, limit, everyone=None, team=""):
@@ -170,13 +185,12 @@ def person_limits(who, jobs_data, load, cfg):
 
     def tres(where, limits, jobs):
         for key, limit in _in_order(limits):
-            used = sum(_tres_count(key, slurm.tres_str(j.get("tres_alloc_str")).get(key, 0)) for j in jobs)
+            used = _held(jobs, key)
             if key == _cpu_key(cfg):  # the CPUs of the jobs without GPUs alone
                 add(where, WHAT["cpu"], used, limit)
-            elif key.startswith("license/"):
-                group = [n for n in licensed.get(key, []) if n in names]
-                if group:
-                    add(f"QoS {', '.join(group)}", JOBS, used, limit)
+            elif key.startswith(LICENSE):
+                if group := licensed.get(key):
+                    add(f"QoS {', '.join(group)}", GPU_JOBS, used, limit)
             else:
                 kind = gpu_label(key[len("gres/gpu:") :]) if key.startswith("gres/gpu:") else key
                 add(where, WHAT.get(key, kind), used, limit)
@@ -218,7 +232,7 @@ def person_limits(who, jobs_data, load, cfg):
 def _cpu_key(cfg):
     """The TRES that counts the CPUs of the jobs without GPUs, where the submit policy puts a
     license on each (CFG's cpu_job_license): a QoS that GPU jobs run on too caps those so."""
-    return f"license/{cfg['cpu_job_license']}" if cfg.get("cpu_job_license") else None
+    return f"{LICENSE}{cfg['cpu_job_license']}" if cfg.get("cpu_job_license") else None
 
 
 def _partition_qos(parts_data, show_all=False):
@@ -354,18 +368,22 @@ def _either(items, word="or"):
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
 
 
-def own_use(who, jobs_data, teams, cfg):
-    """f(row, types): {"cpu": {"used", "limit"}, "gpu": {type: {"used", "limit"}}}, what a limit on
-    a QoS counts for WHO now and the limit, None for none; used None where jobs were not read. CPUs
-    and GPUs are the person's own, but where a quota is shared what all it counts hold: their team's
-    (TEAMS, quota.Teams), or the whole QoS's where that has one (GrpTRES)."""
+def own_use(who, jobs_data, teams, cfg, counted=()):
+    """f(row, types): {"jobs": {kind of job: {"used", "limit"}}, "cpu": {"used", "limit"}, "gpu":
+    {type: {"used", "limit"}}}, what a limit on a QoS counts for WHO now and the limit, None for none;
+    used None where jobs were not read. The jobs are those running of each kind ("any": of either),
+    the CPUs and GPUs the person's own, but where a limit is shared what all it counts hold: the
+    jobs of every QoS a limit of COUNTED (build's "counted") names, their team's GPUs (TEAMS,
+    quota.Teams), or the whole QoS's where that has a quota (GrpTRES)."""
     mine, key = teams.of(who), _cpu_key(cfg)
     held = [j for j in (jobs_data or {}).get("jobs", []) if vocab.job_holds(j.get("job_state"))]
     own = [j for j in held if j.get("user_name") == who]
     gpus = gpu_used({"jobs": own})
-    cpus = {}
+    cpus, running = {}, {}
     for j in own:
         tres = slurm.tres_str(j.get("tres_alloc_str"))
+        of_kind = (j.get("qos", ""), GPU if tres.get("gres/gpu") else CPU)
+        running[of_kind] = running.get(of_kind, 0) + 1
         n = tres.get(key) or (0 if key and tres.get("gres/gpu") else tres.get("cpu") or 0)
         cpus[j.get("qos", "")] = cpus.get(j.get("qos", ""), 0) + int(n)
     known = jobs_data is not None
@@ -384,8 +402,16 @@ def own_use(who, jobs_data, teams, cfg):
                 out[t] = dict(row["gpu"][t])
             else:
                 out[t] = cell(gpus.get((name, t), 0), None)
+        own_jobs = {kind: running.get((name, kind), 0) for kind in (CPU, GPU)}
+        both = cell(sum(own_jobs.values()), row["per_user"]["running_jobs"])
+        limited = both["limit"] is not None
+        jobs = {"any": both, **{k: both if limited else cell(n, None) for k, n in own_jobs.items()}}
+        for limit in counted:
+            if name in limit["qos"]:
+                jobs[GPU] = cell(_held(own, limit["key"]), limit["limit"])
+                jobs["any"] = both if limited else jobs[GPU]
         limits = row["per_user"]["tres"]
-        return {"cpu": cell(cpus.get(name, 0), limits.get(key, limits.get("cpu"))), "gpu": out}
+        return {"jobs": jobs, "cpu": cell(cpus.get(name, 0), limits.get(key, limits.get("cpu"))), "gpu": out}
 
     return of
 
@@ -493,7 +519,13 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     of_teams = quota.Teams(assoc_data, qos_data, jobs_data if usage else None)
     types = {t for r in rows for t in r["gpu"]} | set(of_teams.columns)
     types = sorted(types | {t or ANY for t in pools.of_cluster(nodes_data)}, key=order.gpu_type)
-    held = own_use(who, jobs_data if usage else None, of_teams, cfg)
+    together, least = counted_together(cfg, [r["name"] for r in rows]), {}
+    for limits in [e["per_user"] for e in partition_qos.values()] + [r["per_user"]["tres"] for r in rows]:
+        for key in together.keys() & limits.keys():
+            least[key] = min(limits[key], least.get(key, limits[key]))
+    counted = [{"key": k, "qos": sorted(together[k], key=order.qos), "limit": n}
+               for k, n in sorted(least.items()) if together[k]]  # fmt: skip
+    held = own_use(who, jobs_data if usage else None, of_teams, cfg, counted)
     for r in rows:
         limits = r["gpu"]
         used_by = {t: used.get((r["name"], t), 0) if usage else None for t in types}
@@ -514,6 +546,8 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
         "partitions_shown": bool(parts_data) and restricted,
         "partition_qos": partition_qos,
         "cpu_key": _cpu_key(cfg),
+        "counted": counted,
+        "licenses_told": sorted({*together, _cpu_key(cfg)} - {None}),
     }
 
 
@@ -536,8 +570,10 @@ def _table(t, model):
     ]
     exempt = any(r["exempt_seconds"] for r in rows)
     grace = any(r["grace_seconds"] for r in rows)
+    running = any(cell["limit"] is not None for r in rows for cell in r["use"]["jobs"].values())
     # (header, align) of the columns there are.
     columns = [("NAME", "l")] + [("JOBS", "l")] * kinds + [("PARTITIONS", "l")] * parts + [("MAX WALL", "r")]
+    columns += [("RUNNING", "r")] * running
     gpus = {gpu_label("" if ty == ANY else ty): ty for ty in types}
     columns += [("CPU", "r")] * cpus + [(head, "r") for head in gpus]
     columns += [("PREEMPTS", "l"), ("PREEMPTED BY", "l"), ("PRIORITY", "r")]
@@ -573,6 +609,8 @@ def _table(t, model):
                 }
             if time["jobs"] or i == 0:  # what a kind of job holds stands in its own line
                 use = r["use"]
+                jobs = use["jobs"][time["jobs"] or "any"]
+                cells["RUNNING"] = quota_cell(t, jobs["used"], jobs["limit"], 0)
                 if time["jobs"] != GPU:
                     cells["CPU"] = quota_cell(t, use["cpu"]["used"], use["cpu"]["limit"], 0)
                 if time["jobs"] != CPU:
@@ -616,23 +654,28 @@ def show(t, model):
     return "\n".join(out).rstrip() + "\n\n"
 
 
-def _per_person(tres):
-    """TRES limits a person reads: a license is how the site holds a QoS to some jobs at a
-    time, not something a job asks for (the CPUs it counts have their column)."""
-    return {k: v for k, v in tres.items() if not k.startswith("license/")}
+def _per_person(tres, told):
+    """The limits of TRES that no column and no line of its own says: of the licenses those not in
+    TOLD (build's "licenses_told") stand as Slurm names them, so no limit goes unsaid."""
+    return {k: v for k, v in tres.items() if k not in told}
 
 
 def facts(model):
     """The lines under the table, each [(text, style)]: the limits per person, of the
-    partitions' own QoS, of each QoS, and each account's caps on jobs."""
-    lines = []
+    partitions' own QoS, of the jobs several QoS count together, of each QoS, and each
+    account's caps on jobs."""
+    lines, told = [], model["licenses_told"]
     for name, entry in (model.get("partition_qos") or {}).items():
-        if limits := _per_person(entry["per_user"]):
+        if limits := _per_person(entry["per_user"], told):
             lines.append([(f"On {_either(entry['partitions'], 'and')} (their QoS {name}): ", "part"),
                           (f"at most {tres_words(limits)} per person.", "sub")])  # fmt: skip
+    for one in model["counted"]:
+        shared = ", counted together" if len(one["qos"]) > 1 else ""
+        lines.append([(f"{_either(one['qos'], 'and')}: ", "part"),
+                      (f"{_jobs(one['limit'], 'running GPU')}{shared}.", "sub")])  # fmt: skip
     for r in model["qos"]:
         pu, parts = r["per_user"], []
-        if tres := _per_person(pu["tres"]):
+        if tres := _per_person(pu["tres"], told):
             parts.append(f"at most {tres_words(tres, r.get('threads', 1))} per person")
         if pu["running_jobs"] is not None:  # 0 is a limit too: none may run
             parts.append(_jobs(pu["running_jobs"], "running"))

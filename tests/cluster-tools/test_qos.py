@@ -6,8 +6,7 @@ import unittest
 from unittest import mock
 
 from common import load, run_tool, running
-from cluster_tools import order, qos, rules
-from cluster_tools import render
+from cluster_tools import order, qos, quota, render, rules
 
 ANSI = re.compile(r"\033\[[0-9;]*m")
 
@@ -172,7 +171,8 @@ class TieredTests(unittest.TestCase):
                                 part("small", "high,low,lab", "gpuq", 1440)]}  # fmt: skip
         nodes = {"nodes": [{"name": "c1", "partitions": ["cpu"], "threads": _cap(2)},
                            {"name": "g1", "partitions": ["big"], "threads": _cap(2)}]}  # fmt: skip
-        return qos.build(qos_data, assoc, {"jobs": []}, "u1", parts_data=parts, nodes_data=nodes, **kw)
+        jobs = kw.pop("jobs", {"jobs": []})
+        return qos.build(qos_data, assoc, jobs, "u1", parts_data=parts, nodes_data=nodes, **kw)
 
     def test_each_qos_names_the_partitions_that_take_it(self):
         rows = {r["name"]: r for r in self.model()["qos"]}
@@ -329,21 +329,61 @@ class TieredTests(unittest.TestCase):
         self.assertNotIn("", record)
 
     def test_under_the_table_only_the_limits_per_person(self):
-        """What a job gets when it names none, the license and the GPUs a node gives are told
-        by the user pages instead."""
-        text = ANSI.sub(
-            "", qos.show(render.Theme(color=True, cols=200), self.model(cfg={"job_accounts": ["cpu", "gpu"]}))
+        """What a job gets when it names none and the GPUs a node gives are told by the user pages
+        instead. A license nothing explains stands as it is: until 2026-12-31 every one was left out
+        without a word, the one that holds a person to a single GPU job on high with them."""
+        cfg = {"job_accounts": ["cpu", "gpu"]}
+        license_said = {
+            "On big and small (their QoS gpuq): at most license/high=1 per person.": {},
+            "high and lab: at most 1 running GPU job per person, counted together.": {"high": "high", "lab": "high"},
+            "high: at most 1 running GPU job per person.": {"high": "high"},
+        }  # fmt: skip
+        for said, licenses in license_said.items():
+            with self.subTest(said):
+                m = self.model(cfg={**cfg, "qos_licenses": licenses})
+                text = ANSI.sub("", qos.show(render.Theme(color=True, cols=200), m))
+                self.assertEqual([x.strip() for x in text.split("\n\n")[1].splitlines()], [
+                    said,
+                    "short: at most 256 CPUs (128 cores) per person.",
+                    "Accounts cpu and gpu: at most 200 queued jobs per person, each.",
+                ])  # fmt: skip
+
+    def test_the_jobs_of_one_person_against_their_limit(self):
+        """The use of the limit people meet first, beside the QoS it is of."""
+
+        def job(user, name, tres, state="RUNNING"):
+            return {"user_name": user, "qos": name, "job_state": [state], "tres_alloc_str": tres}
+
+        gpus = "cpu=8,gres/gpu=4,gres/gpu:h100=4"
+        jobs = {"jobs": [job("u1", "lab", gpus + ",license/high=1"), job("u1", "low", gpus), job("u1", "low", "cpu=2"),
+                         job("u2", "high", gpus + ",license/high=1"), job("u1", "high", gpus, "PENDING")]}  # fmt: skip
+        m = self.model(cfg={"qos_licenses": {"high": "high", "lab": "high"}}, jobs=jobs)
+        use = {r["name"]: r["use"]["jobs"] for r in m["qos"]}
+        one = {"used": 1, "limit": 1}
+        self.assertEqual((use["high"]["gpu"], use["lab"]["gpu"], use["lab"]["any"]), (one, one, one))
+        self.assertEqual(use["low"], {"any": {"used": 2, "limit": None}, "cpu": {"used": 1, "limit": None},
+                                      "gpu": {"used": 1, "limit": None}})  # fmt: skip
+        lines = ANSI.sub("", qos.show(render.Theme(color=False, cols=200), m)).splitlines()
+        self.assertIn("RUNNING", lines[1])
+        self.assertIn("1/1", next(x for x in lines if x.split()[1:2] == ["high"]))
+        unread = self.model(cfg={"qos_licenses": {"high": "high"}}, usage=False)
+        self.assertEqual(unread["qos"][1]["use"]["jobs"]["gpu"], {"used": None, "limit": 1})
+        self.assertNotIn(
+            "RUNNING", qos.show(render.Theme(color=False, cols=200), self.model()), "no such limit"
         )
-        self.assertEqual([x.strip() for x in text.split("\n\n")[1].splitlines()], [
-            "short: at most 256 CPUs (128 cores) per person.",
-            "Accounts cpu and gpu: at most 200 queued jobs per person, each.",
-        ])  # fmt: skip
+
+    def test_a_qos_that_limits_every_job_counts_both_kinds(self):
+        held = [{"user_name": "u1", "qos": "low", "job_state": ["RUNNING"], "tres_alloc_str": t}
+                for t in ("cpu=2", "cpu=8,gres/gpu=4")]  # fmt: skip
+        use = qos.own_use("u1", {"jobs": held}, quota.Teams({}, {}, None), {})
+        row = {"name": "low", "gpu": {}, "per_user": {"tres": {}, "running_jobs": 3}}
+        self.assertEqual(use(row, [])["jobs"], dict.fromkeys(("any", "cpu", "gpu"), {"used": 2, "limit": 3}))
 
     def test_every_account_where_the_site_names_none_for_jobs(self):
         self.assertEqual([a["account"] for a in self.model()["accounts"]], ["cpu", "gpu", "staff"])
 
     def test_the_partitions_own_limits_with_its_partitions(self):
-        m = self.model()
+        m = self.model(cfg={"qos_licenses": {"high": "high"}})
         m["partition_qos"]["gpuq"]["per_user"]["gres/gpu"] = 8
         text = ANSI.sub("", qos.show(render.Theme(color=True, cols=200), m))
         self.assertIn("On big and small (their QoS gpuq): at most 8 GPUs per person.", text)
@@ -446,7 +486,8 @@ class ShowTests(unittest.TestCase):
         self.assertIn("in use by user14, GPUs on hotfix by teams t1 and t2 ", self.lines(120, m)[0])
 
     def test_without_the_use_only_what_has_a_limit(self):
-        rows = [{"use": {"cpu": {"used": None, "limit": None},
+        rows = [{"use": {"jobs": dict.fromkeys(("any", "cpu", "gpu"), {"used": None, "limit": None}),
+                         "cpu": {"used": None, "limit": None},
                          "gpu": {"a10": {"used": None, "limit": 4}, "a30": {"used": None, "limit": None}}}}]  # fmt: skip
         m = model(usage=False)
         for r in m["qos"]:

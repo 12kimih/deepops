@@ -57,6 +57,7 @@ def indirect():
         vocab.IO_SHARE,
         *(w for w in qos.WHAT.values() if not w.isascii()),
         qos.JOBS,
+        qos.GPU_JOBS,
     }
 
 

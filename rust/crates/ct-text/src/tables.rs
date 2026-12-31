@@ -95,6 +95,7 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("스토리지 한도", "Storage limit"),
     ("시간당", "an hour"),
     ("시행 전 (기록만)", "not yet enforced (recorded only)"),
+    ("실행 GPU 잡", "running GPU jobs"),
     ("실행 불가", "cannot run"),
     ("실행 불가 잡", "Jobs that can never run"),
     ("실행 자원 한도", "Running job limits"),

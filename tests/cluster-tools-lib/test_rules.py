@@ -586,7 +586,7 @@ class Agreement(unittest.TestCase):
         self.assertEqual(
             {p.name: (p.mine, p.limit, p.when) for p in row.parts},
             {"QoS cpu CPU": ("256개", "256개", full), "QoS cpu 메모리": ("1G", "2G", ""),
-             "QoS high 실행 잡": ("0개", "3개", ""), "QoS high, lab 실행 잡": ("1개", "1개", full),
+             "QoS high 실행 잡": ("0개", "3개", ""), "QoS high, lab 실행 GPU 잡": ("1개", "1개", full),
              "a 실행 잡": ("2개", "5개", "")},
         )  # fmt: skip
         self.assertEqual(row.state, "ok", "a full limit makes the next job wait, no risk")

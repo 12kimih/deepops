@@ -616,7 +616,7 @@ BREAKS = [
     ("rules", "return AT_RISK\n", "return UNKNOWN\n"),
     ("rules", "if isinstance(error, PermissionError):", "if isinstance(error, OSError):"),
     ("submit_holds", 'today > str(e["ends"])', 'today >= str(e["ends"])'),
-    ("qos", "group = [n for n in licensed.get(key, []) if n in names]", "group = licensed.get(key, [])"),
+    ("qos", "extend([name] if name in names else [])", "extend([name])"),
     ("qos", "if key == _cpu_key(cfg):", "if False:"),
     ("qos", 'shared["used"],\n                )', "mine,\n                )"),
     ("qos", 'if team["limit"]:', "if True:"),

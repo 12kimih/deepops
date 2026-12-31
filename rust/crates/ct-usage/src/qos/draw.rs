@@ -1,7 +1,6 @@
 //! The table of the `QoS`, and the lines under it on what a person may hold and run.
 
 use ct_queue::quota::{self, ANY, Quota, type_label};
-use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid, Spare};
 use ct_term::measure::{Clock, duration};
 use ct_term::palette::Role;
@@ -31,12 +30,14 @@ fn table<'t>(theme: &'t Theme, model: &Model) -> Grid<'t> {
         model.usage || quotas.any(|(_, quota)| quota.limit.is_some())
     };
     let gpus: Vec<usize> = (0..model.gpu_types.len()).filter(limited).collect();
+    let running = rows.iter().any(|row| row.held.jobs.limited());
     // Each column there is, and what a line says in it: the row, its time, and whether it is the
     // row's first line.
     let mut columns = vec![Column::left("NAME").capped(NAME_MOST)];
     columns.extend(kinds.then(|| Column::left("JOBS")));
     columns.extend(partitions.then(|| Column::left("PARTITIONS").wrapping()));
     columns.push(Column::right("MAX WALL"));
+    columns.extend(running.then(|| Column::right("RUNNING")));
     columns.extend(cpus.then(|| Column::right("CPU")));
     let heads = gpus.iter().filter_map(|&at| model.gpu_types.get(at));
     columns
@@ -88,6 +89,8 @@ fn table<'t>(theme: &'t Theme, model: &Model) -> Grid<'t> {
                     Cell::new()
                 }
             };
+            let own = time.jobs.is_some() || i == 0;
+            cells.extend(running.then(|| held(row.held.jobs.of(time.jobs), own)));
             cells.extend(cpus.then(|| held(&row.held.cpu, here(Jobs::Gpu))));
             let quotas = gpus.iter().filter_map(|&at| row.held.gpu.get(at));
             cells.extend(quotas.map(|(_, quota)| held(quota, here(Jobs::Cpu))));
@@ -216,21 +219,21 @@ fn together(names: &[impl AsRef<str>]) -> String {
     }
 }
 
-/// The limits a person reads. A license is how the site holds a `QoS` to some jobs at a time, not
-/// something a job asks for (the CPUs it counts have their column).
-fn per_person<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &'t Json)> {
-    let mut items = in_order(tres, order);
-    items.retain(|(key, _)| !key.starts_with("license/"));
+/// The limits that no column and no line of its own says: of the licenses those not told of stand as
+/// Slurm names them, so no limit goes unsaid.
+fn per_person<'t>(tres: &'t Tres, model: &Model) -> Vec<(&'t str, &'t Json)> {
+    let mut items = in_order(tres, &model.order);
+    items.retain(|(key, _)| !model.licenses_told.iter().any(|told| told == key));
     items
 }
 
 /// The lines under the table: the limits a person has on the partitions with a `QoS` of their
-/// own, in each `QoS`, and the caps on their jobs in each account.
+/// own, on the jobs several `QoS` count together, in each `QoS`, and the caps on their jobs in each account.
 fn facts(model: &Model) -> Vec<[Piece; 2]> {
     let line = |head: String, text: String| [piece(head, Role::Part), piece(text, Role::Sub)];
     let mut lines = Vec::new();
     for (name, own) in &model.partition_qos {
-        let limits = per_person(&own.per_user, &model.order);
+        let limits = per_person(&own.per_user, model);
         if !limits.is_empty() {
             lines.push(line(
                 format!("On {} (their QoS {name}): ", together(&own.partitions)),
@@ -238,8 +241,19 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
             ));
         }
     }
+    for one in &model.counted {
+        let shared = if one.qos.len() > 1 {
+            ", counted together"
+        } else {
+            ""
+        };
+        lines.push(line(
+            format!("{}: ", together(&one.qos)),
+            format!("{}{shared}.", jobs(one.limit, "running GPU")),
+        ));
+    }
     for row in &model.rows {
-        let limits = per_person(&row.per_user, &model.order);
+        let limits = per_person(&row.per_user, model);
         let mut parts = Vec::new();
         if !limits.is_empty() {
             let words = tres_words(&limits, row.threads);

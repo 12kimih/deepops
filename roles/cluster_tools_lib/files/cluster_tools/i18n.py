@@ -86,6 +86,7 @@ EN = {
     "프로세스": "processes",
     "노드": "nodes",
     "실행 잡": "running jobs",
+    "실행 GPU 잡": "running GPU jobs",
     "{n:,}개": "{n:,}",
     "QoS 전체 {limit}, 사용 중 {all}": "{limit} for the whole QoS, {all} in use",
     "팀 전체 {limit}, 사용 중 {all}": "{limit} for the whole team, {all} in use",

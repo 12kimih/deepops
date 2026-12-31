@@ -31,11 +31,14 @@ jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpG
 while the cluster looks idle.",
     "\
 JOBS appears where a QoS holds CPU jobs (without GPUs) and GPU jobs each to its own
-limits, PARTITIONS where a partition takes only some QoS (AllowQos), and EXEMPT and
-GRACE only once a QoS sets them. A narrow terminal goes without some: --json has every
+limits, PARTITIONS where a partition takes only some QoS (AllowQos), RUNNING where the
+jobs of one person on a QoS are limited, and EXEMPT and GRACE only once a QoS sets them. A narrow terminal goes without some: --json has every
 figure.",
     "\
 Reading the table:
+  RUNNING is how many of your jobs run on the QoS now, of how many of one person's may
+  at once. A limit that several QoS share, as said under the table, counts the jobs on
+  them all; the next job waits on QOSMaxLicensePerUser or QOSMaxJobsPerUserLimit.
   CPU is what your jobs hold on the QoS now, of what one person's may: the CPUs of the
   jobs without GPUs where the two kinds are told apart, a CPU being a hardware thread.
   A GPU type is what your jobs hold of it, but where your team has a quota on the QoS

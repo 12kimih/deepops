@@ -151,6 +151,28 @@ def counted_cpus(data):
         job["user_name"] = "user2" if n % 3 else job["user_name"]
 
 
+def held_to_jobs(data):
+    """The partitions' own QoS, and one more, hold a person to some GPU jobs by a license."""
+    data["qos"].append({"name": "gpuq", "description": "", "priority": sq.value(0), "preempt": {}, "flags": [], "limits": {
+        "max": {"tres": {"total": [], "per": {"user": [{"type": "license", "name": "one", "count": 2}]}}}}})  # fmt: skip
+    limits = {"active_jobs": {"per": {"user": sq.value(3)}}}
+    for q in data["qos"]:
+        if q["name"] == "low":
+            q["limits"].setdefault("max", {})["jobs"] = limits
+
+
+def of_that_qos(data):
+    data["partitions"][-1]["qos"] = {"allowed": "", "assigned": "gpuq"}
+
+
+def counted_jobs(data):
+    """Every GPU job on a QoS so counted holds one, as the submit policy gives them."""
+    for n, job in enumerate(data["jobs"]):
+        job["user_name"] = "user2" if n % 3 else job["user_name"]
+        if job["qos"] in ("high", "high_t1") and "gres/gpu" in (job.get("tres_alloc_str") or ""):
+            job["tres_alloc_str"] += ",license/one=1"
+
+
 def in_two_teams(data):
     """user2 is in two teams, and the second has its quota on a QoS nobody may submit against."""
     of = {a["account"]: a for a in data["associations"] if not a["user"]}
@@ -183,6 +205,8 @@ def ordered(seed):
         "qos_order": some(names),
         "account_order": some(accounts),
         "job_accounts": r.choice(([], [], some(accounts))),
+        "qos_licenses": random.Random(f"licenses {seed}").choice(
+            ({}, {"high": "high"}, {"high": "high", "low": "high", "lab1": "high"}, {"gone": "high", "medium": "other"})),
         **r.choice(({}, {"cpu_job_license": ""}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "cpu"}, {"cpu_job_license": "high"})),
     }  # fmt: skip
 
@@ -240,6 +264,12 @@ def cases():
         held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus, jobs=counted_cpus))
         rules = {**RULES, "job_rules": kinds, "cpu_job_license": "cpu"}
         add(f"a limit on the CPUs of jobs without GPUs {' '.join(args)}", (*args, *who), held, rules, **where)
+    counts = {"qos": held_to_jobs, "partitions": of_that_qos, "jobs": counted_jobs}
+    counts = sq.scene("jobs-limit", sq.edited(sq.team_cluster(), **counts))
+    for licenses in ({"high": "one", "high_t1": "one"}, {"high": "one"}, {"low": "one", "high": "one"}, {"gone": "one"}, {}):  # fmt: skip
+        for args in ((), ("--json",), ("-m",), ("-a", "--color", "always"), ("--no-usage",)):
+            who = f"by {' and '.join(licenses) or 'nothing'} {' '.join(args)}"
+            add(f"a limit on GPU jobs counted {who}", (*args, "-u", "user2"), counts, {**RULES, "qos_licenses": licenses})  # fmt: skip
     two = sq.scene("in-two-teams", sq.edited(sq.team_cluster(), assoc=in_two_teams))
     for args in ((), ("-a",), ("--json",)):
         add(
@@ -320,6 +350,17 @@ FEWER = (
     "a QoS renamed is known by its own name alone, and a limit of 0 is none before it is compared",
 )
 BREAKS = [
+    ("qos", "least[key] = min(limits[key],", "least[key] = max(limits[key],"),
+    ("qos", "if together[k]]  # fmt: skip", "]  # fmt: skip"),
+    ("qos", 'GPU if tres.get("gres/gpu") else CPU)', "CPU)"),
+    ("qos", "k: both if limited else cell(n, None)", "k: cell(n, None)"),
+    ("qos", 'cell(_held(own, limit["key"]), limit["limit"])', 'cell(own_jobs[GPU], limit["limit"])'),
+    ("qos", 'jobs["any"] = both if limited else jobs[GPU]', "pass"),
+    ("qos", '[time["jobs"] or "any"]', '["any"]'),
+    ("qos", '[("RUNNING", "r")] * running', '[("RUNNING", "r")]'),
+    ("qos", "if k not in told}", 'if not k.startswith(LICENSE)}'),
+    ("qos", '", counted together" if len(one["qos"]) > 1 else ""', '", counted together"'),
+    ("qos", 'sorted(together[k], key=order.qos)', "together[k]"),
     ("qos", 'if time["jobs"] != GPU:', "if True:"),
     ("qos", 'if time["jobs"] != CPU:', "if True:"),
     ("qos", 'if time["jobs"] or i == 0:', "if i == 0:"),
@@ -390,7 +431,6 @@ BREAKS = [
     ("qos", 'sorted(qos_data.get("qos", []), key=lambda q: order.qos(q["name"]))', 'list(qos_data.get("qos", []))'),
     ("qos", 'usage = args.usage and not usage_error', 'usage = args.usage'),
     ("qos", "bool(parts_data) and restricted", "bool(parts_data)"),
-    ("qos", 'if not k.startswith("license/")', ""),
     ("qos", "{'s' * (n != 1)}\")\n        else:", "s\")\n        else:"),
     ("qos", 'if threads > 1 and n % threads == 0 else ""', 'if threads > 1 else ""'),
     ("qos", 'if pu["submitted_jobs"] is not None:', 'if pu["submitted_jobs"]:'),

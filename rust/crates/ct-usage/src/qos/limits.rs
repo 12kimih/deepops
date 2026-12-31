@@ -1,5 +1,7 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
+use std::collections::BTreeMap;
+
 use ct_queue::quota::{ANY, Teams, type_label};
 use ct_site::Site;
 use ct_slurm::order::SiteOrder;
@@ -9,7 +11,7 @@ use ct_slurm::states::JobState;
 use ct_slurm::tres::Tres as Held;
 use ct_slurm::{Error, Kind, Reply};
 use ct_text::Json;
-use ct_text::json::Map;
+use ct_text::json::{Map, object};
 use indexmap::IndexMap;
 
 use super::model::{Asks, Model, Replies, Tres};
@@ -17,9 +19,10 @@ use super::model::{Asks, Model, Replies, Tres};
 /// What a limit counts, as a message says it; a GPU type and any other TRES go by their own
 /// names.
 pub const JOBS: &str = "실행 잡";
+const GPU_JOBS: &str = "실행 GPU 잡";
 pub const MEMORY: &str = "메모리";
 const GPUS: &str = "GPU";
-const LICENSE: &str = "license/";
+pub(super) const LICENSE: &str = "license/";
 
 /// One limit on what a person's jobs hold at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,12 +73,73 @@ pub(super) fn in_order<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &
 }
 
 /// What a job holds of a TRES, in the unit a limit counts it in.
-fn held(job: &Json, tres: &str) -> i64 {
+pub(super) fn held(job: &Json, tres: &str) -> i64 {
     let own = Held::parse(job.get("tres_alloc_str").text());
     if tres == "mem" {
         memory_mib(own.get(tres))
     } else {
         own.count(tres)
+    }
+}
+
+/// The licenses the submit policy puts one of on each GPU job of a `QoS` (the rules' `qos_licenses`),
+/// a limit on which counts the jobs of all its `QoS` together, those of NAMES.
+pub(super) fn counted_together(rules: &Map, names: &[&str]) -> IndexMap<String, Vec<String>> {
+    let mut found: IndexMap<String, Vec<String>> = IndexMap::new();
+    let listed = rules.get("qos_licenses").and_then(Json::as_map);
+    for (qos, license) in listed.into_iter().flatten() {
+        let together = found
+            .entry(format!("{LICENSE}{}", license.text()))
+            .or_default();
+        if names.contains(&qos) {
+            together.push(qos.to_owned());
+        }
+    }
+    found
+}
+
+/// One limit on how many jobs of several `QoS` a person may run at once.
+#[derive(Debug, Clone)]
+pub(super) struct Counted {
+    pub(super) key: String,
+    pub(super) qos: Vec<String>,
+    pub(super) limit: i64,
+}
+
+impl Counted {
+    /// The least of LIMITS, each place's per person, on every license that counts jobs TOGETHER.
+    pub(super) fn least(
+        together: &IndexMap<String, Vec<String>>,
+        limits: impl Iterator<Item = Tres>,
+        order: &SiteOrder,
+    ) -> Vec<Self> {
+        let mut least: BTreeMap<&str, i64> = BTreeMap::new();
+        for own in limits {
+            for key in together.keys() {
+                if let Some(limit) = own.get(key).and_then(Json::as_int) {
+                    let known = least.entry(key).or_insert(limit);
+                    *known = limit.min(*known);
+                }
+            }
+        }
+        let counts = |(key, limit): (&str, i64)| {
+            let mut qos = together.get(key)?.clone();
+            qos.sort_by_cached_key(|name| order.qos(name));
+            (!qos.is_empty()).then(|| Counted {
+                key: key.to_owned(),
+                qos,
+                limit,
+            })
+        };
+        least.into_iter().filter_map(counts).collect()
+    }
+
+    pub(super) fn to_json(&self) -> Json {
+        object([
+            ("key", self.key.as_str().into()),
+            ("qos", self.qos.clone().into()),
+            ("limit", self.limit.into()),
+        ])
     }
 }
 
@@ -110,8 +174,8 @@ impl Found {
                 self.add(place, &what("cpu"), used, limit);
             } else if !key.starts_with(LICENSE) {
                 self.add(place, &what(key), used, limit);
-            } else if let Some(group) = self.licensed.get(key) {
-                self.add(&format!("QoS {}", group.join(", ")), JOBS, used, limit);
+            } else if let Some(group) = self.licensed.get(key).filter(|group| !group.is_empty()) {
+                self.add(&format!("QoS {}", group.join(", ")), GPU_JOBS, used, limit);
             }
         }
     }
@@ -152,17 +216,10 @@ fn limits(model: &Model, teams: &Teams, who: &str, jobs: &Reply, rules: &Map) ->
         job.get("user_name").text() == who && JobState::of(job.get("job_state")).holds()
     };
     let mine: Vec<&Json> = jobs.records().iter().filter(holds).collect();
-    let mut licensed: IndexMap<String, Vec<String>> = IndexMap::new();
-    let listed = rules.get("qos_licenses").and_then(Json::as_map);
-    for (qos, license) in listed.into_iter().flatten() {
-        if model.rows.iter().any(|row| row.name == qos) {
-            let key = format!("{LICENSE}{}", license.text());
-            licensed.entry(key).or_default().push(qos.to_owned());
-        }
-    }
+    let names: Vec<&str> = model.rows.iter().map(|row| row.name.as_str()).collect();
     let mut found = Found {
         limits: Vec::new(),
-        licensed,
+        licensed: counted_together(rules, &names),
         order: model.order.clone(),
         cpu_key: model.cpu_key.clone(),
     };
