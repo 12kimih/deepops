@@ -239,6 +239,7 @@ class VersionCheck(unittest.TestCase):
             slurm_version=wanted,
             slurm_upgrade=upgrade,
             slurm_foreign_packages=list(foreign),
+            slurm_image_follows=False,
         )
         return condition(self.PLAYBOOK["assert"]["that"], values)
 
@@ -258,6 +259,29 @@ class VersionCheck(unittest.TestCase):
         return tuple(
             render(facts_set[k], values) for k in ("slurm_installed_version", "slurm_foreign_packages")
         )
+
+    def followed(self, running, wanted, image=True):
+        """slurm_image_follows where the controller's scontrol says RUNNING ("" none answers)."""
+        note = find(VERSION, "Note whether this is an image that follows its cluster")
+        said = (
+            f"Configuration data\nSLURM_CONF  = /etc/slurm/slurm.conf\nSLURM_VERSION           = {running}\n"
+        )
+        values = variables(slurm_version=wanted, deepops_image_build=image,
+                           **({"peer_read_output": {"ctl": said} if running else {}} if image else {}))  # fmt: skip
+        values.update({k: render(v, values) for k, v in note["vars"].items()})
+        return condition(note["set_fact"]["slurm_image_follows"].strip("{} "), values)
+
+    def test_a_node_image_takes_the_version_its_cluster_runs_and_no_other(self):
+        """After the upgrade to 26.11.1 no image could be built: the guard for running
+        daemons held for the image's files too."""
+        self.assertTrue(self.followed("26.11.1", "26.11.1"))
+        self.assertFalse(self.followed("26.05.6", "26.11.1"), "the cluster goes first")
+        self.assertFalse(self.followed("", "26.11.1"), "no slurmctld answers")
+        self.assertFalse(self.followed("26.11.1", "26.11.1", image=False), "a host with daemons")
+        for follows, passes in ((True, True), (False, False)):
+            values = variables(slurm_installed_version="26.05.6", slurm_version="26.11.1", slurm_upgrade=False,
+                               slurm_foreign_packages=[], slurm_image_follows=follows)  # fmt: skip
+            self.assertIs(condition(self.PLAYBOOK["assert"]["that"], values), passes)
 
     def test_one_or_two_majors_up(self):
         self.assertTrue(self.supported("25.11.6", "26.05.6"))

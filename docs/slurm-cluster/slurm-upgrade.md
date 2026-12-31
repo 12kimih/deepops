@@ -195,6 +195,10 @@ The rest of `slurm.yml` waits for the hold to be lifted: the packages, `slurm.co
 files beside it, the units and their drop-ins, the MUNGE key, the accounting database's
 settings, `RemoveIPC` for logind and the rotation of Slurm's logs.
 
+A node image takes the Slurm its cluster's `slurmctld` runs and no other, so after an
+upgrade build the images again (`deploy.py --images`) at once: a node that reboots before
+comes up with the old `slurmd`, which stops at a `slurm.conf` key it does not know.
+
 A node image and its nodes are two deploys: a diskless node that reboots goes back to its
 image's job scripts, so build the image (`deploy.py --images`) before the controllers get a
 policy that counts on a new part of them.

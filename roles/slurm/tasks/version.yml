@@ -7,6 +7,11 @@
 # releases), any change of version or of build outside the upgrade playbook, which
 # orders it (slurmdbd, slurmctld, slurmd), and a release older than the one the role's
 # configuration is written for anywhere but an upgrade through it (convert.yml).
+#
+# A node image is no such host: no daemon runs in it and no state is Slurm's there, it is what
+# its nodes boot next. It takes the version the cluster's slurmctld runs, and no other: after
+# an upgrade the image follows, before one it stays (an image refused after the upgrade left
+# every node that rebooted with a slurmd the new slurm.conf stops).
 - name: Read the installed Slurm packages
   ansible.builtin.command:
     argv: "{{ _slurm_pkg.installed + ([_slurm_pkg.main] + slurm_distro_packages[ansible_facts.os_family]) | unique }}"
@@ -65,10 +70,36 @@
       installed: remove the ones of the version its daemons do not run, then run again.
     quiet: true
 
+# Resolved here: peer_read evaluates its arguments in its own scope.
+- name: Note whom to ask which Slurm the cluster runs
+  ansible.builtin.set_fact:
+    slurm_version_asked: "{{ _slurm_controllers[:1] }}"
+    slurm_version_read: ["{{ slurm_install_prefix }}/bin/scontrol", show, config]
+  when: deepops_image_build | bool
+
+- name: Ask the controller which Slurm the cluster runs, for a node image
+  ansible.builtin.include_role:
+    name: peer_read
+    public: true
+  vars:
+    peer_read_hosts: "{{ slurm_version_asked }}"
+    peer_read_argv: "{{ slurm_version_read }}"
+    peer_read_what: the version slurmctld runs  # none answers: the image keeps the Slurm it has
+  when: deepops_image_build | bool
+
+- name: Note whether this is an image that follows its cluster
+  ansible.builtin.set_fact:
+    slurm_cluster_version: "{{ _running }}"
+    slurm_image_follows: "{{ deepops_image_build | bool and _running == slurm_version }}"
+  vars:
+    _running: >-
+      {{ (peer_read_output if deepops_image_build | bool else {}).values() | first | default('') | regex_search('(?m)^SLURM_VERSION\s*=\s*(\S+)', '\1')
+         | default([''], true) | first }}
+
 # Two major releases a year since 24.05 (May and November); an older, irregular release
 # counts as further away than it is, which only refuses sooner.
 - name: Refuse a Slurm version change Slurm does not support
-  when: slurm_installed_version | length > 0
+  when: slurm_installed_version | length > 0 and not slurm_image_follows | bool
   vars:
     _majors_from: "{{ (slurm_installed_version.split('.')[0] | int) * 2 + ((slurm_installed_version.split('.')[1] | int) > 6) | int }}"
     _majors_to: "{{ (slurm_version.split('.')[0] | int) * 2 + ((slurm_version.split('.')[1] | int) > 6) | int }}"
@@ -90,12 +121,15 @@
   ansible.builtin.assert:
     that: >-
       slurm_upgrade | bool
+      or slurm_image_follows | bool
       or slurm_installed_version | length == 0
       or (slurm_installed_version == slurm_version and slurm_foreign_packages | length == 0)
     fail_msg: >-
       {{ inventory_hostname }} runs Slurm {{ slurm_installed_version }}{{ (" (" ~ slurm_foreign_packages | join(", ")
       ~ ", another build than this role's)") if slurm_foreign_packages | length > 0 else "" }}, not the
-      {{ _slurm_pkg.main }} {{ slurm_version }} packages. Changing it needs the daemons upgraded in
+      {{ _slurm_pkg.main }} {{ slurm_version }} packages. {{ ('A node image takes the Slurm its cluster runs, ' ~
+      (slurm_cluster_version | default('unknown (no slurmctld answers)', true)) ~ ' now, so the cluster goes first. ')
+      if deepops_image_build | bool else '' }}Changing it needs the daemons upgraded in
       order with a backup first: {{ ('the site holds it back (' ~ deepops_deploy_holds.slurm ~ ')')
       if 'slurm' in deepops_deploy_holds | default({}) else 'playbooks/slurm-cluster/slurm-upgrade.yml
       (docs/slurm-cluster/slurm-upgrade.md)' }}. The job scripts and the submit policy need none of
