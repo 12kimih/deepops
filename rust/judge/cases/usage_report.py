@@ -467,8 +467,8 @@ def of(user, minutes, idle_=0, gpu="h100", qos="high", job="7", account="lab", *
 # The GPU-hours of made-up people: several types and QoS, a GPU outside Slurm, one with no type, one
 # of a type since renamed, and a tie.
 HOURS = [of("ann", 90000, 6000), of("ann", 60 * 30, 60 * 30, "a100", "low", "8"), of("bob", 90000, 0), of("bob", 5), of("eve", 60 * 9.5, 100, None), of("root", 3000, 10, "h100", "unmanaged", ""),
-         of("a<b", 600, 599, "old", "odd"), of("dan", 2, 1), of("", 77), of("kim", 1440, 720, "h100", "(no job)")]  # fmt: skip
-NAMED = {"max by (gpu_type, to) (deepops_gpu_type_renamed)": [stub.sample("1", gpu_type="old", to="a100"), stub.sample("1", gpu_type="", to="x")],
+         of("a<b", 600, 599, "old", "odd"), of("bob", 700, 30, qos="high_a", job="77"), of("bob", 300, 0, qos="gone", job="78"), of("dan", 2, 1), of("", 77), of("kim", 1440, 720, "h100", "(no job)")]  # fmt: skip
+NAMED = {usage_report.RENAMED: [stub.sample("1", gpu_type="old", to="a100"), stub.sample("1", gpu_type="", to="x"), stub.sample("1", qos="high_a", to="high"), stub.sample("1", qos="gone", to="")],
          usage_report.CARD_TYPES: [stub.sample("1", host="n1", device="nvidia0", gpu_type="v100")]}  # fmt: skip
 MONTH = (1796050800 - 30 * DAY, 1796050800)  # November in Seoul
 TODAY = 1798210800  # 2026-12-26 00:00 there
@@ -1957,6 +1957,8 @@ BREAKS = [
     (U, '                if labelled:\n                    continue\n', ''),
     (U, 's, e = max(run_start, start), min(run_end or end, end)', 's, e = run_start, min(run_end or end, end)'),
     (U, 'labels["gpu_type"] = labels.get("gpu_type") or card_type(labels)', 'labels["gpu_type"] = labels.get("gpu_type") or ""'),
+    (U, 'if labels.get(label) and labels.get("to"):', 'if label != "qos" and labels.get(label) and labels.get("to"):'),
+    (U, 'retired["qos"].get(q, q)) for s, e, q in r]', 'q) for s, e, q in r]'),
     (U, 'RETIRED_OUTSIDE_SLURM = ("(no job)", "outside_slurm")', 'RETIRED_OUTSIDE_SLURM = ("outside_slurm",)'),
     (U, 'if round(held, 1) <= 0:\n        return []', 'if held <= 0:\n        return []'),
     (U, 'f"{hours:,.0f}h" if hours >= 10', 'f"{hours:,.0f}h" if hours > 10'),

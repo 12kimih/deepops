@@ -15,8 +15,9 @@ use super::Hours;
 
 /// What a GPU used outside Slurm was called before: still in the series of windows before.
 const RETIRED_OUTSIDE: [&str; 2] = ["(no job)", "outside_slurm"];
-/// The types the cluster renamed, as its Prometheus publishes them.
-const TYPES_RENAMED: &str = "max by (gpu_type, to) (deepops_gpu_type_renamed)";
+/// The types and the `QoS` the cluster renamed, as its Prometheus publishes them.
+const RENAMED: &str =
+    "max by (gpu_type, qos, to) ({__name__=~\"deepops_gpu_type_renamed|deepops_qos_renamed\"})";
 /// The `QoS` of the jobs whose allocation series carry none, written into Prometheus afterwards:
 /// its value is when that run of the job started, so the latest is the one running. Read only
 /// while the allocation is there, or the lookback after its last sample would count as held.
@@ -83,20 +84,47 @@ impl Minutes {
 /// A person, a type and a `QoS`, and the job and its account.
 type OfJob = (String, String, String, String, String);
 
+/// What the series hold under a name since retired: each old name and today's.
+struct Renamed {
+    types: HashMap<String, String>,
+    qos: HashMap<String, String>,
+}
+
+impl Renamed {
+    fn of(prometheus: &Prometheus) -> Result<Self, Error> {
+        let said = prometheus.query(RENAMED, At::Now)?;
+        let of = |kind: &str| {
+            let pairs = said.iter().filter_map(|sample| {
+                let label = |name: &str| sample.dig(&["metric", name]).text().to_owned();
+                let (old, new) = (label(kind), label("to"));
+                (!old.is_empty() && !new.is_empty()).then_some((old, new))
+            });
+            pairs.collect::<HashMap<_, _>>()
+        };
+        let outside = RETIRED_OUTSIDE.map(|old| (old.to_owned(), OUTSIDE_SLURM.to_owned()));
+        let mut qos = HashMap::from(outside);
+        qos.extend(of("qos"));
+        Ok(Self {
+            types: of("gpu_type"),
+            qos,
+        })
+    }
+}
+
+/// Today's name of what may stand under an old one.
+fn today(names: &HashMap<String, String>, name: &str) -> String {
+    names.get(name).map_or(name, String::as_str).to_owned()
+}
+
 struct Asked<'a> {
     prometheus: &'a Prometheus,
     threshold: f64,
-    types: HashMap<String, String>,
+    renamed: Renamed,
     /// Each card's type now, once it was asked for.
     cards: Option<HashMap<(String, String), String>>,
 }
 
 impl Asked<'_> {
-    fn renamed(&self, gpu_type: &str) -> String {
-        let now = self.types.get(gpu_type).map(String::as_str);
-        now.unwrap_or(gpu_type).to_owned()
-    }
-
     /// The type of a card whose series has none.
     fn card_type(&mut self, labels: &Json) -> Result<String, Error> {
         if self.cards.is_none() {
@@ -113,7 +141,7 @@ impl Asked<'_> {
         let card = (label("host"), label("device"));
         let found = self.cards.as_ref().and_then(|cards| cards.get(&card));
         Ok(found
-            .map(|gpu_type| self.renamed(gpu_type))
+            .map(|gpu_type| today(&self.renamed.types, gpu_type))
             .unwrap_or_default())
     }
 
@@ -139,15 +167,14 @@ impl Asked<'_> {
             for sample in self.prometheus.query(&expression, At::Time(end))? {
                 let labels = sample.get("metric");
                 let label = |name: &str| labels.get(name).text().to_owned();
-                let qos = Some(label("qos")).filter(|qos| !RETIRED_OUTSIDE.contains(&qos.as_str()));
                 let gpu_type = match labels.get("gpu_type").text() {
                     "" => self.card_type(labels)?,
-                    gpu_type => self.renamed(gpu_type),
+                    gpu_type => today(&self.renamed.types, gpu_type),
                 };
                 let key = (
                     label("user"),
                     gpu_type,
-                    qos.unwrap_or_else(|| OUTSIDE_SLURM.to_owned()),
+                    today(&self.renamed.qos, labels.get("qos").text()),
                     label("job_id"),
                     label("account"),
                 );
@@ -173,16 +200,10 @@ pub(super) fn collect(
     (start, end): (f64, f64),
     share: &Share<'_>,
 ) -> Result<Vec<Hours>, Error> {
-    let renamed = prometheus.query(TYPES_RENAMED, At::Now)?;
-    let renamed = renamed.iter().filter_map(|sample| {
-        let label = |name: &str| sample.dig(&["metric", name]).text().to_owned();
-        let (old, new) = (label("gpu_type"), label("to"));
-        (!old.is_empty() && !new.is_empty()).then_some((old, new))
-    });
     let mut asked = Asked {
         prometheus,
         threshold,
-        types: renamed.collect(),
+        renamed: Renamed::of(prometheus)?,
         cards: None,
     };
     let mut jobs = asked.measure(share.matching, start, end)?;
@@ -191,7 +212,7 @@ pub(super) fn collect(
         .filter(|(_, _, qos, job, _)| qos.is_empty() && !job.is_empty())
         .map(|(user, _, _, job, account)| (job.clone(), user.clone(), account.clone()))
         .collect();
-    let runs = match share.accounting {
+    let mut runs = match share.accounting {
         Some(slurm) if !unknown.is_empty() => {
             let (from, to) = (
                 ct_text::number::truncate(start),
@@ -201,6 +222,9 @@ pub(super) fn collect(
         }
         _ => BTreeMap::new(),
     };
+    for run in runs.values_mut().flatten() {
+        run.qos = today(&asked.renamed.qos, &run.qos);
+    }
     let mut found: HashMap<JobKey, String> = HashMap::new();
     for (key, runs) in &runs {
         let each: BTreeSet<&str> = runs.iter().map(|run| run.qos.as_str()).collect();

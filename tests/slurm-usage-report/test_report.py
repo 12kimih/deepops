@@ -439,7 +439,7 @@ class RenderTests(unittest.TestCase):
                 ]
 
         rows = report.collect_hours(Prom(), 5, 1000, 1000 + 90 * 60)
-        asked = [(e, at) for e, at in asked if e != report.GPU_TYPES_RENAMED]
+        asked = [(e, at) for e, at in asked if e != report.RENAMED]
         # count_over_time answers in minutes: the rows are hours.
         self.assertEqual(rows, [{"user": "a", "gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25},
                                 {"user": "a", "gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25}])  # fmt: skip
@@ -466,7 +466,7 @@ class RenderTests(unittest.TestCase):
         def prom(order):
             class Prom:
                 def query(self, expr, at=None):
-                    if expr in (report.GPU_TYPES_RENAMED, report.CARD_TYPES):
+                    if expr in (report.RENAMED, report.CARD_TYPES):
                         return []
                     return [{"metric": {"user": "a", "gpu_type": "t", "qos": "low", "job_id": str(i), "account": "x"},
                              "value": [0, str(minutes[i])]} for i in order]  # fmt: skip
@@ -485,7 +485,7 @@ class RenderTests(unittest.TestCase):
 
         class Prom:
             def query(self, expr, at=None):
-                if expr == report.GPU_TYPES_RENAMED:
+                if expr == report.RENAMED:
                     return [{"metric": {"gpu_type": "old_t", "to": "t"}, "value": [0, "1"]}]
                 return [
                     {"metric": {"user": "a", "gpu_type": t, "qos": q}, "value": [0, "60" if "<=" not in expr else "0"]}
@@ -496,6 +496,26 @@ class RenderTests(unittest.TestCase):
         self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows],
                          [("t", "high", 2.0), ("t", report.OUTSIDE_SLURM, 2.0)])  # fmt: skip
 
+    def test_the_hours_of_a_renamed_qos_are_the_new_ones(self):
+        """2026-12-31: with one `high` for every team, the messages of the day, the week and the
+        month kept a column for the old name and one more for those the site had dropped. The
+        runs the accounting knows by the old name count under the new one too."""
+
+        class Prom:
+            def query(self, expr, at=None):
+                if expr == report.RENAMED:
+                    return [{"metric": {"qos": "high_a", "to": "high"}, "value": [0, "1"]}]
+                if expr == report.CARD_TYPES:
+                    return []
+                return [
+                    {"metric": {"user": "a", "gpu_type": "t", "qos": q, "job_id": j, "account": "x"},
+                     "value": [0, "60"]} for q, j in (("high_a", "1"), ("high", "2"), ("", "3"))
+                ]  # fmt: skip
+
+        runs = {("3", "a", "x"): [(0, 1800, "high_a"), (1800, 3600, "high")]}
+        rows = report.collect_hours(Prom(), 5, 0, 3600, qos_of=lambda *_: runs)
+        self.assertEqual([(r["gpu_type"], r["qos"], r["held"]) for r in rows], [("t", "high", 3.0)])
+
     def test_a_card_recorded_without_its_type_has_the_one_it_has_now(self):
         """2026-12-20: hosts whose gres.conf AutoDetect gave host_evidence no type recorded
         the GPUs used outside Slurm with gpu_type="": each has its card's type now, renamed
@@ -503,7 +523,7 @@ class RenderTests(unittest.TestCase):
 
         class Prom:
             def query(self, expr, at=None):
-                if expr == report.GPU_TYPES_RENAMED:
+                if expr == report.RENAMED:
                     return [{"metric": {"gpu_type": "old_t", "to": "t"}, "value": [0, "1"]}]
                 if expr == report.CARD_TYPES:
                     return [

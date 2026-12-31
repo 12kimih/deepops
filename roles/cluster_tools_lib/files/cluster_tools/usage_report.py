@@ -396,22 +396,22 @@ OUTSIDE_GPUS = f"{OUTSIDE_TITLE} GPUs"
 # What the rules labelled it until 2026-12-21 and until 2026-12-24, still in the series of
 # the windows before (Prometheus' retention): each read as OUTSIDE_SLURM.
 RETIRED_OUTSIDE_SLURM = ("(no job)", "outside_slurm")
-# The GPU types the cluster renamed, as its Prometheus publishes them from its config
-# (slurm_gpu_types_renamed, roles/prometheus): {old: new}.
-GPU_TYPES_RENAMED = "max by (gpu_type, to) (deepops_gpu_type_renamed)"
+# The GPU types and the QoS the cluster renamed, as its Prometheus publishes them from its
+# config (slurm_gpu_types_renamed, the submit policy's renamed_qos; roles/prometheus).
+RENAMED = 'max by (gpu_type, qos, to) ({__name__=~"deepops_gpu_type_renamed|deepops_qos_renamed"})'
 
 
 def renames(prom):
     """{label: {old: new}}: the label values the series of PROM hold under a name since
     retired, each read as today's: the QoS of a GPU used outside Slurm (this code's), and
-    the GPU types the cluster renamed (its own config, so another site reading its share
-    reads them as it does)."""
-    types = {
-        r["metric"]["gpu_type"]: r["metric"]["to"]
-        for r in prom.query(GPU_TYPES_RENAMED)
-        if r["metric"].get("gpu_type") and r["metric"].get("to")
-    }
-    return {"qos": dict.fromkeys(RETIRED_OUTSIDE_SLURM, OUTSIDE_SLURM), "gpu_type": types}
+    the GPU types and QoS the cluster renamed (its own config, so another site reading its
+    share reads them as it does)."""
+    found = {"qos": dict.fromkeys(RETIRED_OUTSIDE_SLURM, OUTSIDE_SLURM), "gpu_type": {}}
+    for labels in (r["metric"] for r in prom.query(RENAMED)):
+        for label, names in found.items():
+            if labels.get(label) and labels.get("to"):
+                names[labels[label]] = labels["to"]
+    return found
 
 
 # The QoS of the jobs whose allocation series carry none, written into Prometheus from
@@ -511,6 +511,7 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
     jobs = measure(match, start, end)
     unknown = {(job, user, account) for user, _, qos, job, account in jobs if not qos and job}
     runs = qos_of(unknown, start, end) if qos_of is not None and unknown else {}
+    runs = {key: [(s, e, retired["qos"].get(q, q)) for s, e, q in r] for key, r in runs.items()}
     found = {key: r[0][2] for key, r in runs.items() if len({q for _, _, q in r}) == 1}
     for (job, user, account), job_runs in runs.items():
         if (job, user, account) in found:

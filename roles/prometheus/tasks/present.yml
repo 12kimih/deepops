@@ -126,6 +126,19 @@
       deepops_gpu_type_renamed{gpu_type={{ old | string | to_json }},to={{ new | string | to_json }}} 1
       {% endfor %}
 
+# The QoS the site renamed (slurm_job_submit_policy renamed_qos), read the same way.
+- name: Publish the QoS renamed
+  ansible.builtin.include_role:
+    name: textfile_keep
+  vars:
+    textfile_keep_name: qos-renamed
+    textfile_keep_content: |
+      # HELP deepops_qos_renamed 1 for a QoS the site renamed: qos the old name, to the new (slurm_job_submit_policy renamed_qos).
+      # TYPE deepops_qos_renamed gauge
+      {% for old, new in slurm_submit_policy.renamed_qos | dictsort %}
+      deepops_qos_renamed{qos={{ old | string | to_json }},to={{ new.qos | string | to_json }}} 1
+      {% endfor %}
+
 # The order every list of hosts has (cluster_tools.site host_key), for the dashboards
 # (scripts/dashboards/grafana.py by_place): Prometheus and Grafana sort by name alone.
 - name: Publish the hosts' order

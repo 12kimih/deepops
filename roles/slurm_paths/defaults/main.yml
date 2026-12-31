@@ -254,7 +254,9 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # follows from it),
 # gpus_per_node_by_qos (a QoS's own counts per node, over its
 # partition's), and renamed_qos (old name -> {qos: new name, account: where it is one}: a job
-# that names the old one runs on the new one and is told so). The site's keys go over the defaults, which route nothing and refuse
+# that names the old one runs on the new one and is told so, and the usage reports count what
+# ran on the old one as the new one's; an entry may go once no window of theirs reaches back
+# to the rename, prometheus_retention_time). The site's keys go over the defaults, which route nothing and refuse
 # nothing, so it names only what differs; every reader takes slurm_submit_policy, the two
 # together.
 slurm_job_submit_policy: {}
