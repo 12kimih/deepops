@@ -257,5 +257,49 @@ class CoresNamedForTheGpus(unittest.TestCase):
         self.assertNotIn("restrictedcorespergpu", nodes["n1"])
 
 
+def gres(**types):
+    return [{"Name": "gpu", "Type": t, "Count": n} for t, n in types.items()]
+
+
+class APartitionForEachGpuType(unittest.TestCase):
+    """slurm_partition_per_gpu_type: the partitions and the policy off the nodes' own settings."""
+
+    NODES = {
+        "n1": {**node(56), "slurm_cluster_name": "one", "slurm_gres": gres(a=4, b=4)},
+        "m1": {**node(56), "slurm_cluster_name": "two", "slurm_gres": gres(c=8)},
+    }
+
+    def settings(self, host, text, **site):
+        return render(text, {
+            **DEFAULTS, "groups": {"slurm-master": list(self.NODES), "slurm-node": list(self.NODES)},
+            "hostvars": self.NODES, "inventory_hostname": host, "slurm_partition_per_gpu_type": True, **site,
+        })  # fmt: skip
+
+    def test_each_cluster_has_its_own_and_every_list_all(self):
+        names = "{{ slurm_partitions_in_order | slurm_partition_names }}"
+        self.assertEqual(self.settings("n1", names), ["cpu", "a", "b"])
+        self.assertEqual(self.settings("m1", names), ["cpu", "c"])
+        for host in self.NODES:
+            self.assertEqual(self.settings(host, "{{ slurm_partition_names_shown }}"), ["cpu", "a", "b", "c"])
+
+    def test_the_sites_policy_goes_over_what_follows(self):
+        policy = self.settings(
+            "n1", "{{ slurm_submit_policy }}", slurm_job_submit_policy={"default_gpu_type": "b"}
+        )
+        self.assertEqual(policy["gpu_partitions"], {"a": "a", "b": "b"})
+        self.assertEqual((policy["default_gpu_type"], policy["force_gpu_partition"]), ("b", True))
+        self.assertEqual(self.settings("m1", "{{ slurm_submit_policy.default_gpu_type }}"), "c")
+
+    def test_both_types_of_a_node_get_the_same_share(self):
+        """A GPU brings its job the node's share, whichever of the node's partitions it is in."""
+        own = {**self.NODES["n1"], "slurm_cluster_name": ""}
+        nodes, parts = written({"n1": own}, slurm_partition_per_gpu_type=True)
+        self.assertEqual(sorted(parts), ["a", "b", "cpu"])
+        self.assertEqual({parts[p]["nodes"] for p in ("a", "b")}, {"n1"})
+        self.assertEqual(parts["cpu"]["prioritytier"], "0")
+        shares = {parts[p].get("defcpupergpu") or nodes["n1"].get("defcpupergpu") for p in ("a", "b")}
+        self.assertEqual(shares, {"12"}, "6 cores of 2 threads")
+
+
 if __name__ == "__main__":
     unittest.main()

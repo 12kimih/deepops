@@ -103,7 +103,7 @@ _accounting_spec = _module_util("slurm_accounting_spec")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools import pools  # noqa: E402
-from cluster_tools.slurm import TWIN, expand_ranges, hostnames, twin_name, twin_of  # noqa: E402
+from cluster_tools.slurm import TWIN, expand_ranges, hostlist, hostnames, node_gpus, twin_name, twin_of  # noqa: E402
 
 try:
     from ansible.errors import AnsibleFilterError as Error
@@ -118,6 +118,8 @@ RECORDS = {
 }
 # Fields whose value is a host list: compared as the set of names it expands to.
 HOSTLISTS = {"nodes", "nodename"}
+# The partition of the jobs without GPUs, where each GPU type has its own (slurm_partitions_by_gpu_type).
+CPU_PARTITION = "cpu"
 _TRUE, _FALSE = {"yes", "true", "1", "on"}, {"no", "false", "0", "off"}
 
 
@@ -1305,6 +1307,40 @@ def slurm_gpu_types(hostvars, nodes, order):
     return pools.gpu_types(types, order, list(nodes).index)
 
 
+def slurm_partitions_by_gpu_type(hostvars, nodes):
+    """The partitions of NODES (a cluster's, names, in the order every list has the hosts) by
+    what each has, as HOSTVARS' settings name it: CPU_PARTITION of every node, for the jobs
+    without GPUs, whose PriorityTier 0 has Slurm look at them after the GPU jobs, then one for
+    each GPU type, named as the type, of the nodes that have it: a node of two types stands in
+    both. GPUs without a type name no partition and are refused."""
+    of = {}
+    for node in slurm_cluster(hostvars, nodes, [])["nodes"]:
+        for gpu in node_gpus(node["gres"]):
+            if gpu in ("", CPU_PARTITION):
+                raise Error(
+                    f"slurm_partitions_by_gpu_type: {node['name']} has GPUs "
+                    + ("without a Type" if not gpu else f"of the type {gpu}, the CPU jobs' partition")
+                    + " (slurm_gres), so no partition can be named after them"
+                )
+            of.setdefault(gpu, []).append(node["name"])
+    return [
+        {"PartitionName": CPU_PARTITION, "Nodes": "ALL", "PriorityTier": 0},
+        *({"PartitionName": gpu, "Nodes": hostlist(names, names.index)} for gpu, names in of.items()),
+    ]
+
+
+def slurm_policy_by_gpu_type(partitions):
+    """The submit policy (slurm_job_submit_policy) of PARTITIONS, slurm_partitions_by_gpu_type's:
+    each job goes by what it asks for, whatever partition it names, and where all GPUs are of
+    one type a job need not name it."""
+    types = [p["PartitionName"] for p in partitions if p["PartitionName"] != CPU_PARTITION]
+    return {
+        "cpu_partitions": CPU_PARTITION, "force_cpu_partition": True,
+        "gpu_partitions": {gpu: gpu for gpu in types}, "force_gpu_partition": True,
+        "default_gpu_type": types[0] if len(types) == 1 else "",
+    }  # fmt: skip
+
+
 def slurm_partitions_shown(hostvars, nodes, partitions, order, policy):
     """PARTITIONS (slurm_partitions) in ORDER (slurm_pool_order, cluster_tools.pools), NODES
     (names, in the order every list has the hosts) and HOSTVARS giving each one's GPUs, and
@@ -2333,6 +2369,8 @@ class FilterModule:
             "slurm_clusters": slurm_clusters,
             "slurm_gpu_types": slurm_gpu_types,
             "slurm_partitions_shown": slurm_partitions_shown,
+            "slurm_partitions_by_gpu_type": slurm_partitions_by_gpu_type,
+            "slurm_policy_by_gpu_type": slurm_policy_by_gpu_type,
             "slurm_hosts_shown": slurm_hosts_shown,
             "slurm_partition_names": slurm_partition_names,
             "slurm_conf_diff": slurm_conf_diff,

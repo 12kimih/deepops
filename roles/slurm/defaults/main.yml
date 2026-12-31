@@ -272,10 +272,6 @@ slurm_return_to_service: 2
 slurm_reboot_program: "{{ os_updates_reboot_program if slurm_enable_rolling_updates else '/bin/systemctl reboot' }}"
 slurm_resume_timeout: "{{ os_updates_reboot_seconds if slurm_enable_rolling_updates else 900 }}"
 
-# Sets: GresTypes=gpu
-# Sets: Gres=gpu:<the NVIDIA GPUs on the node's PCI buses>, and AutoDetect=nvml in gres.conf
-slurm_manage_gpus: true
-
 # Slurm's config files, rendered by the role (docs/slurm-cluster/slurm-conf.md): for each,
 # deepops' recommended settings (*_defaults) under the site's own (slurm_conf and the
 # like), both mappings of Slurm's own keys; a key set to null is left out, so Slurm's
@@ -384,13 +380,12 @@ slurm_node_policy_defaults:
   Weight: auto
   DefCpuPerGPU: auto
   DefMemPerCPU: auto
-# The partitions, each a mapping of partition keys with its PartitionName, every one over
-# what every partition shares: slurm_partition_conf_defaults (deepops') under the site's
-# slurm_partition_conf, in Slurm's own keys (MaxTime, OverSubscribe; null leaves a key
-# out), whether the partitions are the site's or this default, one partition of every
-# node. A job without --time runs at most DefaultTime: twelve hours, so the backfill
-# plans with a real limit and nobody holds nodes for days unasked; a partition whose
-# MaxTime is shorter gives its MaxTime (plugins/filter/slurm_conf.py slurm_partition_settings).
+# What every partition (slurm_partitions, roles/slurm_paths) shares: deepops'
+# slurm_partition_conf_defaults under the site's slurm_partition_conf, in Slurm's own keys
+# (MaxTime, OverSubscribe; null leaves a key out), the partition's own over both. A job without
+# --time runs at most DefaultTime: twelve hours, so the backfill plans with a real limit and
+# nobody holds nodes for days unasked; a partition whose MaxTime is shorter gives its MaxTime
+# (plugins/filter/slurm_conf.py slurm_partition_settings).
 # No job runs longer than MaxTime, seven days, which the backfill plans as far ahead as
 # (slurm_backfill_parameters: bf_window "at least as long as the highest allowed time
 # limit", slurm.conf(5)), so a large job is not passed over for ever by short ones.
@@ -419,13 +414,6 @@ slurm_partition_conf_defaults:
 # lose a core, and one of 28 cores gives its 8 GPUs 2 each and not 3.
 slurm_cpu_jobs_cores_percent: 7
 slurm_partition_conf: {}
-slurm_partitions:
-  - PartitionName: batch
-    Nodes: ALL
-    Default: true
-    # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
-    # has in place of OverSubscribe=EXCLUSIVE).
-    Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
 # The order of the queue on nodes GPU and CPU jobs share. Slurm plans by whole nodes: a job
 # that waits for one holds back every later job that would still run on it when the first is
 # planned to start, whatever the two need of it, so a GPU job may stand beside free GPUs

@@ -154,7 +154,6 @@ import copy
 import functools
 import importlib
 import importlib.util
-import itertools
 import json
 import re
 import os
@@ -464,6 +463,32 @@ DERIVED = ("cluster_person_notices",)
 VAULTED = "(vaulted)"
 
 
+def _render_all(pending, known):
+    """PENDING ({name: template}) rendered over KNOWN into it, as often as one more does; what
+    does not render. Each round renders again only what reads a name the last round resolved:
+    the rest would render as it did, over the same values of the names it reads."""
+    tried = pending
+    while tried:
+        done = {k: r for k, r in ((k, _render(v, known)) for k, v in tried.items()) if r is not None}
+        known.update(done)
+        pending = {k: v for k, v in pending.items() if k not in done}
+        tried = {k: v for k, v in pending.items() if not _reads(v).isdisjoint(done)}
+    return pending
+
+
+def _slurm_nodes(config):
+    return _inventory(config).group_hosts.get("slurm-node", []) if config else []
+
+
+def _partitions_by_gpu_type(config, group, nodes):
+    """slurm_gpu_type_partitions (roles/slurm_paths) of NODES, each one's own settings over
+    GROUP's; [] where the site has other partitions."""
+    if not to_bool(group.get("slurm_partition_per_gpu_type") or False):
+        return []
+    hosts = {n: {**group, **host_settings(config, n)} for n in nodes}
+    return _slurm_conf.slurm_partitions_by_gpu_type(hosts, list(nodes))
+
+
 def settings(config, group=None):
     """Every setting the role defaults and the site's group_vars of all and
     slurm-cluster give (and GROUP's, a narrower group's, last), the
@@ -483,14 +508,10 @@ def settings(config, group=None):
     # whether a person is told of anything, which the switches' defaults follow.
     derived = _yaml(ROOT / "roles/deploy_defaults/vars/main.yml")
     pending.update({k: derived[k] for k in DERIVED})
-    # Each round renders again only what reads a name the last round resolved: the rest
-    # would render as it did, over the same values of the names it reads.
-    tried = pending
-    while tried:
-        done = {k: r for k, r in ((k, _render(v, known)) for k, v in tried.items()) if r is not None}
-        known.update(done)
-        pending = {k: v for k, v in pending.items() if k not in done}
-        tried = {k: v for k, v in pending.items() if not _reads(v).isdisjoint(done)}
+    pending = _render_all(pending, known)
+    # What Ansible reads off the nodes' own settings (roles/slurm_paths), of every cluster of the site.
+    known["slurm_gpu_type_partitions"] = _partitions_by_gpu_type(config, known, _slurm_nodes(config))
+    _render_all(pending, known)
     return known
 
 
@@ -505,7 +526,7 @@ _JINJA = jinja2.nativetypes.NativeEnvironment(undefined=jinja2.StrictUndefined, 
 _JINJA.filters["bool"] = to_bool  # Ansible's (plugins/module_utils/deepops_bool.py)
 # Ansible's own, for the mappings a site completes.
 _JINJA.filters["combine"] = ansible_combine
-_JINJA.filters["product"] = itertools.product
+_JINJA.filters["slurm_policy_by_gpu_type"] = _slurm_conf.slurm_policy_by_gpu_type
 # The system accounts with the site's numbers (roles/system_accounts), the plugin's.
 _JINJA.filters["with_site_numbers"] = _accounts.with_site_numbers
 # The web gateway's URL formula (roles/web_gateway_defaults web_gateway_url), the plugin's.
@@ -920,24 +941,8 @@ def cluster(config):
         )  # fmt: skip
     closed = _closed_partitions(config)
     found["partitions"] = [p for p in found["partitions"] if p["name"] not in closed]
-    policy = policy_values(config, group)
-    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order, policy)
-
-
-def policy_values(config, group):
-    """The submit policy (slurm_submit_policy) of GROUP, the settings. A site may take the
-    partitions of each GPU type from what each node says of itself (slurm_gres): then those of
-    every node."""
     policy = group.get("slurm_submit_policy") or {}
-    if not isinstance(policy.get("gpu_partitions"), str):
-        return policy
-    found = {}
-    for name in _inventory(config).group_hosts.get("slurm-node", []):
-        here = _resolve(policy["gpu_partitions"], {**group, **host_settings(config, name)})
-        if not isinstance(here, dict):
-            raise SystemExit(f"slurm_job_submit_policy gpu_partitions: a template stays ({name})")
-        found.update(here)
-    return {**policy, "gpu_partitions": found}
+    return in_pool_order(found, group.get("slurm_pool_order"), _inventory(config).in_order, policy)
 
 
 def in_pool_order(found, order, listed_hosts, policy):
@@ -1538,12 +1543,17 @@ def cpu_jobs_on_gpu_nodes(config):
         if not here:
             continue
         s = next(iter(here.values()))
-        raw = site_vars(config, "group_vars", *GROUPS)
-        own = _resolve(raw.get("slurm_job_submit_policy") or {}, s)
-        parts = [_resolve(p, s) for p in raw.get("slurm_partitions") or []]
-        if own is None or None in parts:
+        # As settings() has them for the whole site, of this cluster's nodes alone.
+        s["slurm_gpu_type_partitions"] = _partitions_by_gpu_type(config, s, list(here))
+        raw = {
+            **_yaml(ROOT / "roles/slurm_paths/defaults/main.yml"),
+            **site_vars(config, "group_vars", *GROUPS),
+        }
+        s["slurm_job_submit_policy"] = _resolve(raw["slurm_job_submit_policy"], s)
+        policy, parts = _resolve(raw["slurm_submit_policy"], s), raw["slurm_partitions"]
+        parts = _resolve(parts, s) if isinstance(parts, str) else [_resolve(p, s) for p in parts]
+        if policy is None or parts is None or None in parts:
             raise SystemExit(f"slurm_job_submit_policy, slurm_partitions: a template stays ({hosts[0]})")
-        policy = {**s["slurm_job_submit_policy_defaults"], **own}
         if policy["gpu_nodes_gpu_only"] or not policy["gpu_nodes_shared"]:
             continue
         kept = {**s["cluster_tools_system_reserve_defaults"], **s["cluster_tools_server_reserve_defaults"]}
@@ -1791,7 +1801,7 @@ def facts(config):
         tools_cli.features(None)
     slack = svc["slack"]
     kept = [] if slack else channels_kept(s, on)
-    policy = policy_values(config, s)
+    policy = s.get("slurm_submit_policy") or {}
     tiers = qos_table(config, parts, policy)
     every = {
         "commands": said,

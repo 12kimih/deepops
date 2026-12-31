@@ -635,7 +635,7 @@ upstreams:
       - id: autodetect-claim
         text: 'With AutoDetect=nvml a node without NVIDIA''s library logs at info that "that lib wasn''t found on the system" and takes the generic plugin, on purpose: "we want the slurmds to still run there with only 1 gres.conf file" (src/interfaces/gpu.c). A node with the library and no GPU logs that NVML did not initialize, and goes on too (gpu_nvml.c).'
         source: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#src/interfaces/gpu.c
-        code: [roles/slurm/defaults/main.yml#slurm_gres_conf_defaults, roles/slurm/defaults/main.yml#slurm_manage_gpus]
+        code: [roles/slurm/defaults/main.yml#slurm_gres_conf_defaults, roles/slurm_paths/defaults/main.yml#slurm_manage_gpus]
         verdict: conforms
         expect: {slurm_manage_gpus: true}
       - id: sacctmgr-limits
@@ -854,6 +854,7 @@ upstreams:
       - {command: "ssh NODE (with a job of the user's on it)", needs: [adopt-config, adopt-last, pam-systemd-off, adopt-deny]}
     own_settings:
       slurm_new_nodes_drained: Whether deepops drains a node it adds to a running cluster until an admin resumes it; the order of its own deploy, no Slurm capability.
+      slurm_partition_per_gpu_type: Partitions and routing worked out from the nodes' own gres lines, a naming of deepops'; Slurm sees plain partitions.
       slurm_gpu_jobs_first: The PriorityTier of the CPU jobs' partition deepops derives (cpu-jobs-on-gpu-nodes), below its GPU partition's; the site's order of the queue, no Slurm capability.
       slurm_force_rebuild: Rebuilds deepops' own package build when the repository already holds the version; no Slurm capability.
       slurm_upgrade: Set only by deepops' upgrade playbook to let the role change the installed version in its order; no Slurm capability.

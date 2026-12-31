@@ -175,7 +175,7 @@
     textfile_keep_content: |
       # HELP deepops_partition_order A partition's place in the site's order (cluster_tools.order); place says it with zeros in front, to sort by.
       # TYPE deepops_partition_order gauge
-      {% for name in slurm_partitions_in_order | slurm_partition_names %}
+      {% for name in slurm_partition_names_shown %}
       deepops_partition_order{partition={{ name | string | to_json }},place="{{ '%03d' | format(loop.index) }}"} {{ loop.index }}
       {% endfor %}
       # HELP deepops_qos_order A QoS' place in the site's order (cluster_tools.order); place says it with zeros in front, to sort by.

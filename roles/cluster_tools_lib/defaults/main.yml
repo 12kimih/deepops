@@ -84,7 +84,7 @@ cluster_tools_lib_derived_info:
   # this.
   hosts: "{{ slurm_hosts_shown }}"
   pool_order: "{{ slurm_pool_order }}"
-  pools: "{{ slurm_partitions_in_order | slurm_partition_names }}"
+  pools: "{{ slurm_partition_names_shown }}"
   gpu_order: "{{ slurm_gpu_types_shown }}"
   # The names partitions had before, each with the one it has now (cluster_tools.slurm).
   partitions_renamed: "{{ slurm_partitions_renamed | slurm_partitions_renamed(slurm_partitions_in_order) }}"

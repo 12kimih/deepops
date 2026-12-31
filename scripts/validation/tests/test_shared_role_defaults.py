@@ -94,9 +94,6 @@ DEFINED_TEST = re.compile(r"\b([a-z_][a-z0-9_]*)\s+is\s+(?:not\s+)?(?:defined|un
 ROLE_READS_OK = {
     # runai finds a GPU Operator release some other play installed (FALLBACK_OK).
     ("runai", "gpu_operator_release_name"),
-    # The order every list has the partitions in is of those the site names; the role's own
-    # one partition has none.
-    ("slurm_paths", "slurm_partitions"),
     # Settings alone, whose readers each name people_defaults: one more role brought by this
     # one is one more pass over every host for all of them (tests/role-dependencies).
     ("node_access_defaults", "people_admins"),

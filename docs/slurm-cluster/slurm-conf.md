@@ -169,6 +169,22 @@ slurm_partitions:
   - {PartitionName: gpu, Nodes: "gpu[01-04]", Default: true}
 ```
 
+### Partitions worked out from the nodes
+
+`slurm_partition_per_gpu_type: true` works the partitions out from the nodes: one for each GPU
+type, named as the type, of the nodes whose `slurm_gres` has it, and `cpu` of every node for the
+jobs without GPUs, at `PriorityTier=0`, so Slurm looks at them after the GPU jobs. The submit
+policy (`slurm_job_submit_plugins: lua`) then sends each job where its request belongs, whatever
+partition it names, and a cluster of one GPU type needs no type in the request.
+
+- A new node, or one whose GPUs were swapped, stands in the right partition with nothing else
+  to write; a node of two types stands in both.
+- A user reads the GPU type in the queue, in `sinfo` and in the accounting, and the name stays
+  true when a cluster gets a second type, which a partition called `gpu` would not.
+- Partitions of the site's own go beside them:
+  `slurm_partitions: "{{ slurm_gpu_type_partitions + [...] }}"`. To come from other partitions,
+  see the steps of [One partition a GPU type](#one-partition-a-gpu-type).
+
 ### Sizes
 
 What a GPU brings its job follows from what the nodes have, by one rule for every node, so no

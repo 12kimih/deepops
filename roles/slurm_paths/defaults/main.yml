@@ -199,6 +199,29 @@ slurm_submit_holds_file: "{{ slurm_config_dir }}/submit-holds"
 # database to it with the slurm_accounting module (roles/slurm); the cluster bot's
 # account requests read its teams. Empty = accounting is not managed.
 slurm_accounting_file: ""
+# Sets: GresTypes=gpu
+# Sets: Gres=gpu:<the NVIDIA GPUs on the node's PCI buses>, and AutoDetect=nvml in gres.conf
+slurm_manage_gpus: true
+# One partition for each GPU type of the cluster's nodes (slurm_gres), named as the type, and
+# `cpu` of every node for the jobs without GPUs, which Slurm looks at after the GPU jobs; the
+# submit policy (slurm_job_submit_plugins: lua) sends each job to its own. Worked out from the
+# nodes, so a new one stands in its partition with nothing else to write. false: one partition
+# of every node, which needs no submit policy.
+slurm_partition_per_gpu_type: false
+# Those partitions, for a site that adds to them ("{{ slurm_gpu_type_partitions + [...] }}").
+slurm_gpu_type_partitions: >-
+  {{ hostvars | slurm_partitions_by_gpu_type(groups | machines('slurm-node') | failover_order(groups)
+                                             | select('in', slurm_cluster_hosts) | list) }}
+# The partitions, each a mapping of Slurm's partition keys with its PartitionName, over what
+# every one shares (slurm_partition_conf, roles/slurm).
+slurm_partitions: "{{ slurm_gpu_type_partitions if slurm_partition_per_gpu_type | bool else [slurm_one_partition] }}"
+slurm_one_partition:
+  PartitionName: batch
+  Nodes: ALL
+  Default: true
+  # Without GPUs to share, each job takes whole nodes (Exclusive=NODE, which Slurm 26.05
+  # has in place of OverSubscribe=EXCLUSIVE).
+  Exclusive: "{{ '' if slurm_manage_gpus | bool else 'NODE' }}"
 # The order every list has things in, everything ascending: `sq`, `qos`, `usage`, the
 # messages, the alerts, the dashboards, the docs' tables (cluster_tools.order has the keys).
 # slurm.conf has the partitions so too. This is the pools' and the GPU types', the pools
@@ -220,7 +243,15 @@ slurm_hosts_shown: >-
   {{ groups | machines | failover_order(groups) | slurm_hosts_shown(hostvars, slurm_clusters, slurm_pool_order) }}
 slurm_partitions_in_order: >-
   {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
-                                       slurm_partitions | default([]), slurm_pool_order, slurm_submit_policy) }}
+                                       slurm_partitions, slurm_pool_order, slurm_submit_policy) }}
+# The names of those and, where each GPU type has its partition, of the site's other Slurm
+# clusters', in the same order: what a list or a table over all of them goes by.
+slurm_partition_names_shown: >-
+  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
+                                       (hostvars | slurm_partitions_by_gpu_type(groups | machines('slurm-node') | failover_order(groups))
+                                        if slurm_partition_per_gpu_type | bool else []) + slurm_partitions,
+                                       slurm_pool_order, slurm_submit_policy)
+     | slurm_partition_names | unique | list }}
 slurm_accounting_declared: >-
   {{ lookup('ansible.builtin.file', slurm_accounting_file) | from_yaml if slurm_accounting_file | length > 0 else {} }}
 slurm_qos_shown: "{{ slurm_accounting_declared.qos | default({}, true) | qos_by_priority }}"
@@ -256,7 +287,8 @@ slurm_accounts_shown: "{{ slurm_accounting_declared.accounts | default({}, true)
 # that names the old one runs on the new one and is told so, and the usage reports count what
 # ran on the old one as the new one's; an entry may go once no window of theirs reaches back
 # to the rename, prometheus_retention_time). The site's keys go over the defaults, which route nothing and refuse
-# nothing, so it names only what differs; every reader takes slurm_submit_policy, the two
+# nothing, or with slurm_partition_per_gpu_type send each job to the partition of what it
+# asks for, so it names only what differs; every reader takes slurm_submit_policy, the two
 # together.
 slurm_job_submit_policy: {}
 slurm_job_submit_policy_defaults:
@@ -284,7 +316,10 @@ slurm_job_submit_policy_defaults:
   cpu_job_license: "{{ slurm_accounting_declared | slurm_cpu_license }}"
   gpus_per_node_by_qos: {}
   renamed_qos: {}
-slurm_submit_policy: "{{ slurm_job_submit_policy_defaults | combine(slurm_job_submit_policy, recursive=True) }}"
+slurm_submit_policy: >-
+  {{ slurm_job_submit_policy_defaults
+     | combine(slurm_gpu_type_partitions | slurm_policy_by_gpu_type if slurm_partition_per_gpu_type | bool else {},
+               slurm_job_submit_policy, recursive=True) }}
 
 # How long the accounting database keeps its records, in months, every kind alike (jobs,
 # their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges
