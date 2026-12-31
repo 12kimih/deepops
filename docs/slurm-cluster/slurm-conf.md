@@ -262,8 +262,8 @@ two ways past it:
 - **The same numbers for all.** The nodes of more cores give a GPU what the others give, and
   the cores left over go to jobs without GPUs, as far as the node's memory reaches. Slurm as it
   is released does this.
-- **Each node its own numbers**, with Slurm built with the patch `nodedefaults`
-  ([slurm-patches.md](slurm-patches.md)): every node gives its GPUs all it has for them, and
+- **Each node its own numbers**, with the patch `nodedefaults`, which `roles/slurm` builds in by
+  default ([slurm-patches.md](slurm-patches.md)): every node gives its GPUs all it has for them, and
   no core or memory is left that nothing can use.
 
 Where jobs preempt, a deploy says of each GPU type whether it is divided. To join partitions
@@ -364,8 +364,8 @@ would still run when it is planned to start, in another partition too and whatev
 need, so a GPU job may stand beside free GPUs behind a CPU job that waits for cores, and a CPU
 job beside free cores behind a GPU job. The CPU jobs' `MaxCPUsPerNode` keeps apart what runs,
 not what is planned: a CPU job whose cores are all taken still gets a node kept for its start.
-Slurm built with the patch `nodedefaults` ([slurm-patches.md](slurm-patches.md)) has none of this
-on nodes with a `DefCpuPerGPU`: there the two kinds of job are planned apart. Without it
+With the patch `nodedefaults` ([slurm-patches.md](slurm-patches.md)), built in by default, there is
+none of this on nodes with a `DefCpuPerGPU`: there the two kinds of job are planned apart. Without it
 two settings change that, each with a price; the first is on. A third way has none, where
 CPU-only jobs may have a QoS of their own on GPU nodes: `gpu_partition_cpu_qos` of the submit
 policy ([README](README.md)), whose flag `NoReserve` frees both directions; the two below are

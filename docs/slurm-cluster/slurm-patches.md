@@ -1,9 +1,10 @@
 # Slurm built with a patch
 
-`roles/slurm` builds Slurm's packages from SchedMD's release, unchanged. `slurm_patches`
-names changes to that source to build in, each a file of `roles/slurm/files/patches` whose
-head says what it does. None is on by default. A patch adds what Slurm has no setting for;
-what a setting can do stays a setting.
+`roles/slurm` builds Slurm's packages from SchedMD's release with the changes `slurm_patches`
+names, each a file of `roles/slurm/files/patches` whose head says what it does. Both are on by
+default; `slurm_patches: []` builds the release unchanged, as a site that holds another
+`slurm_version` needs. A patch adds what Slurm has no setting for; what a setting can do stays a
+setting.
 
 | Patch | What it adds |
 |---|---|
@@ -54,7 +55,6 @@ GPUs found for it in one stayed counted in the next (`gres_list_req_accum`).
 
 ```yaml
 # config/group_vars/slurm-cluster.yml
-slurm_patches: [nodedefaults]
 slurm_partitions:
   - {PartitionName: a, Nodes: "gpu[01-02]", Default: true}
   - {PartitionName: cpu, Nodes: "gpu[01-02]", PriorityTier: 0}
@@ -84,17 +84,12 @@ of its own has it, [accounting.md](accounting.md)), the waiting job is tried aga
 free, finds none and preempts another job, whose place it then does not take.
 
 With the patch the time starts once the jobs it preempted are out of their grace time. It has no
-setting and no key in `slurm.conf`; slurmctld alone uses it. Turn it on wherever QoS or partitions
-preempt with a grace time:
-
-```yaml
-slurm_patches: [nodedefaults, preemptgrace]
-```
+setting and no key in `slurm.conf`; slurmctld alone uses it. Without preemption it does nothing.
 
 On a full cluster with a grace time of 40 seconds and `KillWait` 10 (26.11.1), four jobs of
 one GPU preempted six without it.
 
-## Turning nodedefaults on
+## Turning them on under running jobs
 
 Every daemon and command of a Slurm without the patch stops at a key it does not know. The
 role therefore writes a patch's keys only once the packages of every host carry it; until then `slurm.conf`
@@ -102,12 +97,11 @@ is what an unpatched Slurm needs, with the CPU jobs' partitions beside each GPU 
 The packages' version names the patch (`+nodedefaults3`: its name and revision), and `slurm.yml` installs them like any
 other build of the same release: slurmctld and each slurmd restart, running jobs go on.
 
-On a cluster that runs, in two deploys:
+On a cluster that runs a Slurm without them, in two deploys:
 
 1. The packages, `slurm.conf` as it was:
 
    ```yaml
-   slurm_patches: [nodedefaults]
    slurm_node_policy: {DefCpuPerGPU: null, DefMemPerCPU: null}   # beside the site's own keys
    ```
 
@@ -132,9 +126,9 @@ waiting for every node, nine of nine CPU jobs that would outlast the wait starte
 of the jobs preempted for three GPUs all three held a GPU. The RPMs, built on Rocky Linux 9, did the
 same on 2027-01-01.
 
-## Without them again
+## Without them
 
-`preemptgrace` just leaves `slurm_patches`. For `nodedefaults` the keys go first. Deploy with both numbers `null` as above and every partition of unlike nodes
+A new cluster sets `slurm_patches: []`. On one that runs with them, `preemptgrace` just leaves `slurm_patches`. For `nodedefaults` the keys go first. Deploy with both numbers `null` as above and every partition of unlike nodes
 divided again, then take the patch out of `slurm_patches` and deploy. The role refuses the
 second while the running `slurm.conf` still has a key of the patch.
 

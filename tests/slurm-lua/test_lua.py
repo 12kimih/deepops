@@ -22,6 +22,10 @@ from repo_scan import tracked  # noqa: E402
 DEFAULTS = role_variables("slurm")
 # The release the role pins: what the packages are named by, whichever it is.
 PINNED = DEFAULTS["slurm_version"]
+# What names the role's build in its packages' versions: its packaging and each patch it builds in.
+PATCHES = [f"{name}{of}" for name, of in sorted(DEFAULTS["slurm_patch_revisions"].items())]
+DEB = "".join(f"+{part}" for part in ["deepops2", *PATCHES])
+RPM_BUILD = "".join(f".{part}" for part in ["deepops3", *PATCHES])
 SHARED = load("roles/slurm/tasks/packages-build.yml")
 # The Debian build's tasks after the shared ones: find() takes the first of a name.
 BUILD = SHARED + load("roles/slurm/tasks/packages-build-deb.yml")
@@ -151,9 +155,9 @@ class PackageBuild(unittest.TestCase):
         self.assertEqual(block, "override_dh_shlibdeps:\n\tdh_shlibdeps -Xgpu_nvml.so")
 
     def test_the_version_carries_the_packaging_revision(self):
-        self.assertEqual(render(DEFAULTS["slurm_deb_version"], variables()), f"{PINNED}-1+deepops2")
+        self.assertEqual(render(DEFAULTS["slurm_deb_version"], variables()), f"{PINNED}-1{DEB}")
         out = replace(CHANGELOG, "Version the packages {{ slurm_deb_version }}")
-        self.assertTrue(out.startswith(f"slurm-smd ({PINNED}-1+deepops2) UNRELEASED;"), out)
+        self.assertTrue(out.startswith(f"slurm-smd ({PINNED}-1{DEB}) UNRELEASED;"), out)
 
     def test_the_contribs_are_installed_and_packaged(self):
         """SchedMD's debian/ packages no contribs; seff is in the user guide."""
@@ -349,7 +353,7 @@ class PyxisPackage(unittest.TestCase):
         return render(render(DEFAULTS["slurm_pyxis_deb_version"], variables()), variables())
 
     def test_the_version_names_this_slurm(self):
-        self.assertEqual(self.deb_version(), f"0.24.0-1+slurm{PINNED}.1+deepops2")
+        self.assertEqual(self.deb_version(), f"0.24.0-1+slurm{PINNED}.1{DEB}")
 
     def test_only_the_first_changelog_entry_is_renamed(self):
         values = variables()
@@ -358,15 +362,13 @@ class PyxisPackage(unittest.TestCase):
         out = re.sub(
             render(task["regexp"], values), render(task["replace"], values), PYXIS_CHANGELOG, flags=re.M
         )
-        self.assertTrue(
-            out.startswith(f"nvslurm-plugin-pyxis (0.24.0-1+slurm{PINNED}.1+deepops2) UNRELEASED;")
-        )
+        self.assertTrue(out.startswith(f"nvslurm-plugin-pyxis (0.24.0-1+slurm{PINNED}.1{DEB}) UNRELEASED;"))
         self.assertIn("nvslurm-plugin-pyxis (0.23.0-1) UNRELEASED;", out)
 
     def test_it_depends_on_exactly_this_slurm_not_on_enroot(self):
         out = replace(PYXIS_CONTROL, "Make pyxis depend on this Slurm")
         self.assertIn(
-            f"Depends: ${{shlibs:Depends}}, ${{misc:Depends}}, slurm-smd (= {PINNED}-1+deepops2)\n", out
+            f"Depends: ${{shlibs:Depends}}, ${{misc:Depends}}, slurm-smd (= {PINNED}-1{DEB})\n", out
         )
         self.assertNotIn("enroot", out)
         self.assertIn("Build-Depends: debhelper (>= 10), slurm-smd-dev | libslurm-dev", out)
@@ -477,16 +479,16 @@ class RpmBuild(unittest.TestCase):
             self.assertIn(f"--with={name}", options)
         self.assertIn(f"--define=_with_nvml --with-nvml=/usr/local/cuda-{CUDA}/targets/x86_64-linux", options)
         # slurm.spec: Release: %{rel}%{?extraver}%{?dist}, rel 1.
-        self.assertIn("--define=extraver .deepops3", options)
+        self.assertIn(f"--define=extraver {RPM_BUILD}", options)
 
     def test_the_packages_are_named_as_the_hosts_ask(self):
         pkg = render(DEFAULTS["_slurm_pkg"], self.values())
-        self.assertEqual(pkg["version"], f"-{PINNED}-1.deepops3.el9")
-        self.assertEqual(pkg["main_file"], f"slurm-{PINNED}-1.deepops3.el9.x86_64.rpm")
+        self.assertEqual(pkg["version"], f"-{PINNED}-1{RPM_BUILD}.el9")
+        self.assertEqual(pkg["main_file"], f"slurm-{PINNED}-1{RPM_BUILD}.el9.x86_64.rpm")
         self.assertEqual(
-            pkg["pyxis_file"], f"nvslurm-plugin-pyxis-0.24.0-1.slurm{PINNED}.1.deepops3.el9.x86_64.rpm"
+            pkg["pyxis_file"], f"nvslurm-plugin-pyxis-0.24.0-1.slurm{PINNED}.1{RPM_BUILD}.el9.x86_64.rpm"
         )
-        self.assertRegex(f"slurm(x86-64) = {PINNED}-1.deepops3.el9", pkg["pyxis_requires"])
+        self.assertRegex(f"slurm(x86-64) = {PINNED}-1{RPM_BUILD}.el9", pkg["pyxis_requires"])
         self.assertNotRegex(f"slurm(x86-64) = {PINNED}-1.deepops1.el9", pkg["pyxis_requires"])
 
     def test_dnf_sees_only_this_build_in_the_repository(self):
@@ -498,7 +500,7 @@ class RpmBuild(unittest.TestCase):
         self.assertEqual(repo["signed"], ["packages", "metadata"])
         self.assertEqual(
             repo["includepkgs"],
-            [f"*-{PINNED}-1.deepops3.el9", f"nvslurm-plugin-pyxis-0.24.0-1.slurm{PINNED}.1.deepops3.el9"],
+            [f"*-{PINNED}-1{RPM_BUILD}.el9", f"nvslurm-plugin-pyxis-0.24.0-1.slurm{PINNED}.1{RPM_BUILD}.el9"],
         )
         apt = render(
             DEFAULTS["_slurm_repo"],
@@ -512,8 +514,8 @@ class RpmBuild(unittest.TestCase):
         for name in ("Version pyxis for this Slurm", "Make pyxis depend on this Slurm"):
             task = find(RPM, name)["replace"]
             out = re.sub(render(task["regexp"], values), render(task["replace"], values), out, flags=re.M)
-        self.assertIn(f"Release:        1.slurm{PINNED}.1.deepops3%{{?dist}}\n", out)
-        self.assertEqual(out.count(f"Requires:       slurm%{{?_isa}} = {PINNED}-1.deepops3%{{?dist}}\n"), 2)
+        self.assertIn(f"Release:        1.slurm{PINNED}.1{RPM_BUILD}%{{?dist}}\n", out)
+        self.assertEqual(out.count(f"Requires:       slurm%{{?_isa}} = {PINNED}-1{RPM_BUILD}%{{?dist}}\n"), 2)
         self.assertNotIn("enroot", out)
         self.assertIn("BuildRequires:  make gcc slurm-devel\n", out)
 
