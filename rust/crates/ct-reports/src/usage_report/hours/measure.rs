@@ -14,6 +14,7 @@ use indexmap::IndexMap;
 use super::Hours;
 
 /// What a GPU used outside Slurm was called before: still in the series of windows before.
+const DAY: f64 = 86400.0;
 const RETIRED_OUTSIDE: [&str; 2] = ["(no job)", "outside_slurm"];
 /// The types and the `QoS` the cluster renamed, as its Prometheus publishes them.
 const RENAMED: &str =
@@ -116,6 +117,20 @@ fn today(names: &HashMap<String, String>, name: &str) -> String {
     names.get(name).map_or(name, String::as_str).to_owned()
 }
 
+/// From one Unix time to another in windows of a day, the last what is left: what one query of a
+/// period's minutes covers. The join of each GPU with its job's `QoS` costs Prometheus more than in
+/// proportion to the jobs of the window: a month in one query ran into its bound on a query. A
+/// window begins after its first minute (Prometheus 3), so no minute counts twice.
+fn day_windows(mut start: f64, end: f64) -> Vec<(f64, f64)> {
+    let mut windows = Vec::new();
+    while end - start > DAY {
+        windows.push((start, start + DAY));
+        start += DAY;
+    }
+    windows.push((start, end));
+    windows
+}
+
 struct Asked<'a> {
     prometheus: &'a Prometheus,
     threshold: f64,
@@ -145,21 +160,26 @@ impl Asked<'_> {
             .unwrap_or_default())
     }
 
-    /// The minutes of what the matchers take, by job, from one Unix time to another.
+    /// The minutes of what the matchers take, by job, from one Unix time to another, day by day.
     fn measure(
         &mut self,
         matching: &str,
         start: f64,
         end: f64,
     ) -> Result<IndexMap<OfJob, Minutes>, Error> {
-        let minutes = round((end - start) / 60.0).max(1);
         let held = held_util(matching);
         let threshold = general(self.threshold / 100.0, 6);
         let mut found: IndexMap<OfJob, Minutes> = IndexMap::new();
-        for (idle, expression) in [
-            (false, format!("{held}[{minutes}m:1m]")),
-            (true, format!("({held} <= {threshold})[{minutes}m:1m]")),
-        ] {
+        let asked = day_windows(start, end)
+            .into_iter()
+            .flat_map(|(start, end)| {
+                let minutes = round((end - start) / 60.0).max(1);
+                [
+                    (end, false, format!("{held}[{minutes}m:1m]")),
+                    (end, true, format!("({held} <= {threshold})[{minutes}m:1m]")),
+                ]
+            });
+        for (end, idle, expression) in asked {
             let expression = format!(
                 "sum by (user, gpu_type, qos, job_id, account, host, device) \
                  (count_over_time({expression}))"

@@ -438,15 +438,17 @@ ACCOUNTING = json.loads((ROOT / "tests/cluster-tools/fixtures/slurm-26.05/accoun
 
 
 def held(rows, start, end, match="", threshold="0"):
-    """What Prometheus says of the GPU-hours from START to END: [(labels, minutes held, idle)]."""
-    minutes = max(round((end - start) / 60), 1)
+    """What Prometheus says of the GPU-hours from START to END: [(labels, minutes held, idle)], the
+    minutes of each spread over the days, an odd number left to the first."""
     by = "user, gpu_type, qos, job_id, account, host, device"
-    util, at = usage_report.held_util(match), float(end)
-    series = {}
-    for query, n in ((f"{util}[{minutes}m:1m]", 1), (f"({util} <= {threshold})[{minutes}m:1m]", 2)):
-        series[f"sum by ({by}) (count_over_time({query}))", at] = [
-            stub.sample(str(r[n]), **r[0]) for r in rows
-        ]
+    util, days, series = usage_report.held_util(match), list(usage_report.day_windows(start, end)), {}
+    for day, (first, last) in enumerate(days):
+        minutes = max(round((last - first) / 60), 1)
+        for query, n in ((f"{util}[{minutes}m:1m]", 1), (f"({util} <= {threshold})[{minutes}m:1m]", 2)):
+            shares = [r[n] // len(days) + (r[n] % len(days) if day == 0 else 0) for r in rows]
+            series[f"sum by ({by}) (count_over_time({query}))", float(last)] = [
+                stub.sample(str(n), **r[0]) for r, n in zip(rows, shares) if n or day == 0
+            ]
     return series
 
 
@@ -2019,6 +2021,9 @@ BREAKS = [
     (U, '    if not cfg["posts_with"] or args.dry_run or args.to:', '    if not cfg["posts_with"]:'),
     (U, '    return out != "active"', '    return out == "inactive"'),
     (U, 'if cfg["idle_hours"] <= 0:', 'if cfg["idle_hours"] < 0:'),
+    (U, "while end - start > 86400:", "while end - start >= 86400:"),
+    (U, "yield start, start + 86400\n", "yield start, start + 86400 - 60\n"),
+    (U, "out[key][field] +=", "out[key][field] ="),
     (U, 'if cfg["io_minutes"] < 5 or', 'if cfg["io_minutes"] < 4 or'),
     (U, 'if cfg["fs_minutes"] < 1:', 'if False:'),
 ]  # fmt: skip

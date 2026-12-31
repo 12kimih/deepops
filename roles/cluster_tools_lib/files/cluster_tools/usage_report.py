@@ -470,6 +470,18 @@ CARD_BY = ("host", "device")
 CARD_TYPES = 'max by (host, device, gpu_type) (host_evidence_gpu_type{gpu_type!=""})'
 
 
+def day_windows(start, end):
+    """START to END (Unix times) in windows of a day, the last what is left: what one query of a
+    period's minutes covers. The join of each GPU with its job's QoS costs Prometheus more than in
+    proportion to the jobs of the window: a month in one query ran into its bound on a query
+    (prometheus_query_timeout), where its days take half a second each. A window begins after its
+    first minute (Prometheus 3), so no minute counts twice."""
+    while end - start > 86400:
+        yield start, start + 86400
+        start += 86400
+    yield start, end
+
+
 def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs):
     """[{user, gpu_type, qos, held, idle}] in GPU-hours from START to END (Unix times):
     each minute a job held a GPU, and each such minute its utilisation was at or under
@@ -493,19 +505,21 @@ def collect_hours(prom, threshold, start, end, match="", qos_of=accounting_runs)
         return retired["gpu_type"].get(found, found)
 
     def measure(sel, s, e):
-        """{(*HOURS_BY, *JOB_BY): {held, idle}} of the series SEL matches from S to E, in
-        whole minutes: a sum of integers is the same in any order Prometheus answers in, where
+        """{(*HOURS_BY, *JOB_BY): {held, idle}} of the series SEL matches from S to E, day by
+        day (day_windows), in whole minutes: a sum of integers is the same in any order Prometheus answers in, where
         one of hours (minutes / 60) differs in its last bit and a figure on a half rounds
         either way, so a message drawn again would change."""
-        minutes = max(round((e - s) / 60), 1)
         out = defaultdict(lambda: {"held": 0, "idle": 0})
-        by = ", ".join(HOURS_BY + JOB_BY + CARD_BY)
-        for field, expr in (("held", f"{held_util(sel)}[{minutes}m:1m]"),
-                            ("idle", f"({held_util(sel)} <= {threshold / 100:g})[{minutes}m:1m]")):  # fmt: skip
-            for r in prom.query(f"sum by ({by}) (count_over_time({expr}))", at=e):
-                labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
-                labels["gpu_type"] = labels.get("gpu_type") or card_type(labels)
-                out[tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)][field] += round(float(r["value"][1]))
+        by, util = ", ".join(HOURS_BY + JOB_BY + CARD_BY), held_util(sel)
+        for first, last in day_windows(s, e):
+            minutes = max(round((last - first) / 60), 1)
+            for field, expr in (("held", f"{util}[{minutes}m:1m]"),
+                                ("idle", f"({util} <= {threshold / 100:g})[{minutes}m:1m]")):  # fmt: skip
+                for r in prom.query(f"sum by ({by}) (count_over_time({expr}))", at=last):
+                    labels = {k: retired.get(k, {}).get(v, v) for k, v in r["metric"].items()}
+                    labels["gpu_type"] = labels.get("gpu_type") or card_type(labels)
+                    key = tuple(labels.get(k, "") for k in HOURS_BY + JOB_BY)
+                    out[key][field] += round(float(r["value"][1]))
         return out
 
     jobs = measure(match, start, end)
@@ -1718,8 +1732,8 @@ def monthly(cfg, args):
     month_message(client(cfg, args), cfg, args, *last_month())
 
 
-# How long a week's or a month's query may take: Prometheus ends every query at its own
-# bound (prometheus_query_timeout, 1m) and says so, a little before this.
+# How long one query of a week's or a month's hours may take (day_windows): Prometheus ends every
+# query at its own bound (prometheus_query_timeout, 1m) and says so, a little before this.
 PERIOD_TIMEOUT = 70
 
 

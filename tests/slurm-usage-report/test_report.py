@@ -2,6 +2,7 @@
 
 import inspect
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -456,6 +457,25 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(report.per_person(rows), [{"user": "a", "held": 1.5, "idle": 0.5}])
         self.assertEqual(report.kinds(rows), [{"gpu_type": "t", "qos": "low", "held": 0.5, "idle": 0.25},
                                               {"gpu_type": "t", "qos": "high", "held": 1.0, "idle": 0.25}])  # fmt: skip
+
+    def test_a_long_period_is_asked_for_day_by_day(self):
+        """2026-12-31: a month in one query ran into Prometheus' bound on a query (503), a
+        day before the first of a month: no monthly message would have been posted."""
+        asked = []
+
+        class Prom:
+            def query(self, expr, at=None):
+                if expr not in (report.RENAMED, report.CARD_TYPES) and "<=" not in expr:
+                    asked.append((int(re.search(r"\[(\d+)m:1m\]", expr)[1]), at))
+                    return [{"metric": {"user": "a", "gpu_type": "t", "qos": "high"}, "value": [0, "60"]}]
+                return []
+
+        start = 1000 * 86400
+        rows = report.collect_hours(Prom(), 5, start, start + 31 * 86400 - 5400)
+        self.assertEqual(asked, [(1440, start + n * 86400) for n in range(1, 31)]
+                         + [(1350, start + 31 * 86400 - 5400)])  # fmt: skip
+        self.assertEqual([r["held"] for r in rows], [31.0])
+        self.assertEqual(list(report.day_windows(start, start + 86400)), [(start, start + 86400)])
 
     def test_the_hours_are_the_same_whatever_order_prometheus_answers_in(self):
         """Whole minutes summed, hours once: a sum of hours (minutes / 60) differs in its
@@ -1242,6 +1262,8 @@ class WeeklyTests(unittest.TestCase):
 
     class Prom:
         def query(self, expr, at=None):
+            if at not in (None, report.last_week()[1]):  # all of it on the week's last day
+                return []
             idle = "<=" in expr
             values = {"alice": 40 if idle else 100, "bob": 90 if idle else 120, "carol": 0 if idle else 30}
             # count_over_time answers in minutes; the figures below are hours.
