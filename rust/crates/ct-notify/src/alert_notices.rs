@@ -26,6 +26,7 @@ use ct_text::Json;
 use ct_text::json::Map;
 use ct_text::text::strip;
 
+pub use self::open::place;
 use self::open::{Group, Said, closed, open_card, says_open};
 use crate::alertmanager::{self, Alertmanager, Place};
 use crate::rich;

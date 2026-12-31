@@ -178,6 +178,11 @@ def repeats(thread, ids):
 WHERE = ("node", "target", "peer", "client", "host")
 
 
+def place(labels):
+    """The host the alert of LABELS is about (WHERE), "" where it is about none."""
+    return next((labels[k] for k in WHERE if labels.get(k)), "")
+
+
 def _row(group):
     """GROUP's line in the list: its worst severity's mark, what is wrong in the words of its
     message's title (the title annotation), on which hosts, since when (its oldest alert)."""
@@ -185,7 +190,7 @@ def _row(group):
     labels = [a.get("labels") or {} for a in alerts]
     said = {x.get("severity") for x in labels}
     severity = next((s for s in cards.SEVERITY if s in said), "warning")
-    hosts = sorted({next((x[k] for k in WHERE if x.get(k)), "") for x in labels} - {""}, key=order.host)
+    hosts = sorted({place(x) for x in labels} - {""}, key=order.host)
     named = ", ".join(escape(h) for h in hosts[:OPEN_HOSTS])
     if len(hosts) > OPEN_HOSTS:
         named += f" and {len(hosts) - OPEN_HOSTS} more"

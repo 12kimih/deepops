@@ -27,6 +27,7 @@ from collections import defaultdict
 
 from . import dates, mail, order, site
 from .alert_acknowledged import unix
+from .alert_notices import place
 from .config import ConfigError, require
 from .files import write_atomic
 from .prometheus import Error, Prometheus
@@ -87,7 +88,8 @@ def by(api, expr, *labels):
 
 
 def alerts(api):
-    """(level, rows) of what fires now, the worst first, each since when, the alerts of one name in one row with the first EXAMPLES of them; the heartbeat (severity
+    """(level, rows) of what fires now, the worst first, each since when, the alerts of one name
+    in one row with the first EXAMPLES of them, by host as every list; the heartbeat (severity
     none) is no alert."""
     found = defaultdict(list)
     for a in api.get("/api/v1/alerts")["data"]["alerts"]:
@@ -97,12 +99,13 @@ def alerts(api):
         if severity not in ("warning", "critical") or a["labels"].get("class") == "user":
             continue
         name, notes = a["labels"]["alertname"], a.get("annotations", {})
+        said = f"{dates.rounded(notes.get('summary') or name)} ({dates.minute(unix(a['activeAt']))}부터)"
         found[(severity != "critical", notes.get("title") or name)].append(
-            f"{dates.rounded(notes.get('summary') or name)} ({dates.minute(unix(a['activeAt']))}부터)"
+            (order.host(place(a["labels"])), said)
         )
     rows = []
     for (mild, name), said in sorted(found.items()):
-        said = sorted(set(said))
+        said = list(dict.fromkeys(text for _, text in sorted(said)))
         more = [f"외 {len(said) - EXAMPLES}건"] if len(said) > EXAMPLES else []
         rows.append(("warning" if mild else "critical", name, "\n".join(said[:EXAMPLES] + more)))
     return rows[0][0] if rows else "ok", rows

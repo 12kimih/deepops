@@ -4,14 +4,16 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
+use ct_notify::alert_notices::place;
 use ct_notify::alert_time as unix;
 use ct_prom::Prometheus;
 use ct_prom::api::{At, Error, value};
 use ct_site::Site;
+use ct_site::facts::Place;
 use ct_sys::time;
 use ct_text::Json;
 use ct_text::number::truncate;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
 
 use super::{Level, Said};
@@ -78,7 +80,8 @@ fn rounded(text: &str) -> Cow<'_, str> {
 /// mail may go to people outside.
 pub(super) fn alerts(api: &Prometheus) -> Result<Vec<Said>, Error> {
     let reply = api.read("/api/v1/alerts", &[])?;
-    let mut found: BTreeMap<(bool, String), BTreeSet<String>> = BTreeMap::new();
+    let site = Site::load();
+    let mut found: BTreeMap<(bool, String), BTreeSet<(Place, String)>> = BTreeMap::new();
     for alert in reply.dig(&["data", "alerts"]).items() {
         let label = |name: &str| alert.dig(&["labels", name]).text();
         let severity = label("severity");
@@ -99,9 +102,12 @@ pub(super) fn alerts(api: &Prometheus) -> Result<Vec<Said>, Error> {
         let same = found
             .entry((severity != "critical", or_name("title").to_owned()))
             .or_default();
-        same.insert(format!("{} ({since}부터)", rounded(or_name("summary"))));
+        let said = format!("{} ({since}부터)", rounded(or_name("summary")));
+        same.insert((site.host_key(place(alert)), said));
     }
-    let one = |((mild, what), said): ((bool, String), BTreeSet<String>)| {
+    let one = |((mild, what), said): ((bool, String), BTreeSet<(Place, String)>)| {
+        // Two hosts' in the same words are told once, where the first stands.
+        let said: IndexSet<String> = said.into_iter().map(|(_, text)| text).collect();
         let count = said.len();
         let mut lines: Vec<String> = said.into_iter().take(EXAMPLES).collect();
         if count > EXAMPLES {

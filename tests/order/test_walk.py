@@ -245,6 +245,13 @@ class Walk(unittest.TestCase):
         with mock.patch.object(status_mail, "percent", str):
             rows = [r[0].partition(":")[0] for r in status_mail.storage(each, ["/"]) if ":" in r[0]]
         self.ascends(made, "host", rows, "storage")
+        fires = [{"state": "firing", "activeAt": "2026-01-01T00:00:00Z", "annotations": {"summary": f"{h} is down"},
+                  "labels": {"alertname": "Down", "severity": "critical", "host": h}}
+                 for h in reversed(made.order["host"])]  # fmt: skip
+        each.get = lambda *_: {"data": {"alerts": fires}}
+        with mock.patch.object(status_mail, "EXAMPLES", 99):
+            said = status_mail.alerts(each)[1][0][2]
+        self.ascends(made, "host", read(said, made.order["host"]), "alerts")
 
     @each_site
     def test_the_usage_report(self, made):

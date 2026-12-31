@@ -92,6 +92,12 @@ MANY = [alert("DiskFull", "warning", f"disk {i} is full") for i in range(7)] + [
     alert("Later", "critical", "y", state="pending"),
     alert("A", "warning", "z"),
 ]
+# The site's order, not the names'; the same words of two hosts told once, one of no host last.
+OF_HOSTS = [
+    *(alert("Slow", "warning", f"{h} is slow", host="ctl", node=h) for h in ("g10", "a1", "ctl", "n10")),
+    *(alert("Hot", "critical", said, host=h) for h, said in (("g10", "a"), ("ctl", "b"), ("n10", "b"))),
+    alert("Hot", "critical", "A of no host"),
+]
 
 
 KINDS = (
@@ -170,7 +176,13 @@ def cases():
         "count by (host) (DCGM_FI_DEV_GPU_TEMP_CELSIUS)": on(host={"g3": 4, "g20": 4}),
     }  # fmt: skip
     for name, facts in {"by their numbers": {}, "by the site's order": {"files": {"site.json": ORDERED}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}}.items():  # fmt: skip
-        add(f"many hosts {name}", {"instant": {**WELL, **of_many}, **alerts()}, None, "--dry-run", **facts)
+        add(
+            f"many hosts {name}",
+            {"instant": {**WELL, **of_many}, **alerts(*OF_HOSTS)},
+            None,
+            "--dry-run",
+            **facts,
+        )
     said = ("3h 12m 5s", "2d 3h 4m 5s and 1h 2m 3s", "59m 1s 200ms", "5s 3ms", "1h 2m", "x3h 12m 5s", "3h 12m 5sx", "3h  12m 5s", "12m 5s 6m", "3d 5m 4s", "٣h ١m ٢s", "")  # fmt: skip
     lasting = [alert(f"Long{i:02d}", "warning", f"since {text}, still") for i, text in enumerate(said)]
     add("how long something lasts", {"instant": WELL, **alerts(*lasting)}, None, "--dry-run")
@@ -269,7 +281,8 @@ BREAKS = [
     (S, "notes.get(\"title\") or name)]", "name)]"),
     (S, "({dates.minute(unix(a['activeAt']))}부터)", ""),
     ("dates", "(?: \\d+[ms])+", "(?: \\d+[ms])"),
-    (S, "said = sorted(set(said))", "said = sorted(said)"),
+    (S, "list(dict.fromkeys(text for _, text in sorted(said)))", "[text for _, text in sorted(said)]"),
+    (S, "(order.host(place(a[\"labels\"])), said)", "(\"\", said)"),
     (S, "severity != \"critical\", notes", "severity == \"critical\", notes"),
     (S, "if len(said) > EXAMPLES else []", "if len(said) >= EXAMPLES else []"),
     (S, "if same in seen or k not in free or total[k] <= 0:", "if k not in free or total[k] <= 0:"),

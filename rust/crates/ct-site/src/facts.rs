@@ -70,8 +70,7 @@ impl Site {
         self.facts.find(fact)
     }
 
-    /// A sort key that lists hosts in the site's order (its failover order, then the
-    /// inventory's), one it does not name after them.
+    /// A sort key that lists hosts in the site's order, one it does not name after them.
     pub fn host_key(&self, name: &str) -> Place {
         place(name, &self.hosts)
     }

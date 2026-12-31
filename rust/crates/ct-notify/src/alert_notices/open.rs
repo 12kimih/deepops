@@ -25,6 +25,12 @@ const RECEIVER: &str = "slack";
 /// that saw it.
 const WHERE: [&str; 5] = ["node", "target", "peer", "client", "host"];
 
+/// The host an alert is about ([`WHERE`]), empty where it is about none.
+pub fn place(alert: &Json) -> &str {
+    let mut places = WHERE.iter().map(|name| alert.dig(&["labels", name]).text());
+    places.find(|place| !place.is_empty()).unwrap_or_default()
+}
+
 /// An alert as its message and a group both have it: what the two are matched by.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Said {
@@ -64,12 +70,9 @@ impl Group {
         let worst = Severity::ALL
             .into_iter()
             .find(|severity| alerts.iter().any(|alert| is(alert, *severity)));
-        let place = |alert: &Json| {
-            let mut places = WHERE.iter().map(|name| label(alert, name));
-            places.find(|place| !place.is_empty())
-        };
-        let hosts: BTreeSet<String> = alerts.iter().filter_map(place).collect();
-        let mut hosts: Vec<String> = hosts.into_iter().collect();
+        let hosts: BTreeSet<&str> = alerts.iter().map(place).collect();
+        let named = hosts.into_iter().filter(|host| !host.is_empty());
+        let mut hosts: Vec<String> = named.map(str::to_owned).collect();
         hosts.sort_by_cached_key(|host| site.host_key(host));
         let began = alerts.iter().filter_map(|a| unix(a.get("startsAt").text()));
         let name = match group.dig(&["labels", "alertname"]).text() {

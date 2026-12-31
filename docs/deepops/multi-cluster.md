@@ -118,6 +118,11 @@ Prometheus that watches it (`monitoring_host`: each server's own with `monitorin
 host). A server
 that is a whole cluster is in `slurm-master`, `slurm-node` and `slurm-login` at once.
 
+Every list, table and message has the hosts in one order (`slurm_hosts_shown`,
+`cluster_tools.order`): as the inventory's `[all]` lists them, and servers that are each a
+cluster by their GPUs' generation first, the oldest at the top (`slurm_pool_order`). The
+`[failover]` group says who takes over, and nothing of a list.
+
 With three controllers or more in the `[failover]` group (`config.example/inventory`), each
 of them holds the accounting database, one MariaDB Galera cluster (`roles/galera`): every
 write is certified on all of them before it commits, so any can take over with nothing lost,
