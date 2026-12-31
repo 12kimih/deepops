@@ -142,11 +142,12 @@ def held_to_cpus(data):
 
 
 def counted_cpus(data):
-    """The jobs without GPUs hold a license for each CPU, as the submit policy gives them."""
+    """Every second job is one without GPUs and holds a license for each CPU, as the submit policy
+    gives them, and for one more, as a job that was given whole cores differs too."""
     for n, job in enumerate(data["jobs"]):
-        held = job.get("tres_alloc_str") or ""
-        if "gres/gpu" not in held and "cpu=" in held:
-            job["tres_alloc_str"] = f"{held},license/cpu={held.split('cpu=')[1].split(',')[0]}"
+        held = [t for t in (job.get("tres_alloc_str") or "").split(",") if not t.startswith("gres/gpu")]
+        if n % 2 and held[0].startswith("cpu="):
+            job["tres_alloc_str"] = ",".join([*held, f"license/cpu={int(held[0][4:]) + 1}"])
         job["user_name"] = "user2" if n % 3 else job["user_name"]
 
 
@@ -229,6 +230,12 @@ def cases():
         held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus, jobs=counted_cpus))
         rules = {**RULES, "job_rules": kinds, "cpu_job_license": "cpu"}
         add(f"a limit on the CPUs of jobs without GPUs {' '.join(args)}", (*args, *who), held, rules, **where)
+    # One QoS on the partitions of the jobs without GPUs alone, and no rules that say so.
+    apart = lambda data: [p.update(qos={"allowed": "low" if p["name"] == "a30-1" else "high_t1,high_t2,hotfix", "assigned": ""}) for p in data["partitions"]]  # noqa: E731  # fmt: skip
+    untyped = lambda data: [n.update(gres="gpu:4") for n in data["nodes"][:2]]  # noqa: E731
+    apart = sq.scene("qos-apart", sq.edited(busy, partitions=apart, nodes=untyped))
+    for args in (("-a",), ("-a", "--json")):
+        add(f"a QoS for jobs without GPUs alone, GPUs without a type {' '.join(args)}", args, apart, {**RULES}, files={"site.json": json.dumps(plain)}, env={"CLUSTER_TOOLS_SITE": "{dir}/site.json"})  # fmt: skip
     facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu4", "gpu3", "gpu10"]}
 
     def typed(data):

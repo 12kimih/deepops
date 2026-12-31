@@ -1,4 +1,4 @@
-"""qos: the QoS levels you can submit against: what you and your team hold on each of what it
+"""qos: the QoS levels, and what you and your team hold on each of what it
 allows, how long a job may run, and which jobs give way to which.
 
 build() turns Slurm's JSON into a model and show() draws it; --json prints the model
@@ -56,7 +56,7 @@ NOTES = [
 
 COMMAND = Command(
     "qos",
-    "the QoS levels you can submit against",
+    "the QoS levels, and what you and your team hold of each",
     [
         opt_me("only the QoS you may submit against"),
         opt_all("include QoS held by no user"),
@@ -73,7 +73,7 @@ COMMAND = Command(
     machine="--json",
     notes=NOTES,
     theme_env="QOS_THEME",
-    summary_ko="쓸 수 있는 QoS와 사용자당 한도",
+    summary_ko="QoS마다 나와 팀의 사용량, 한도, 선점 관계",
 )
 
 

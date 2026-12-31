@@ -3,6 +3,7 @@
 import atexit
 import json
 import random
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -206,6 +207,24 @@ def placed_cluster():
         next(p for p in data["partitions"] if p["name"] == "debug")["flags"] = ["HIDDEN"]
 
     return scene("placed", edited(busy_cluster(), jobs=jobs, partitions=partitions))
+
+
+def typed_cluster():
+    """Partitions that are a GPU type each, every job on that of its GPUs; and an array whose list
+    of tasks just fits a label, its limit beside it."""
+
+    def jobs(data):
+        kept = []
+        for job in data["jobs"]:
+            kind = re.search(r"gres/gpu:(\w+)=", job.get("tres_alloc_str") or job.get("tres_req_str") or "")
+            if kind:
+                kept.append({**job, "partition": kind[1]})
+        tasks = ",".join(str(n) for n in range(10, 50, 2))
+        kept.append({**kept[0], "job_id": 7000, "array_job_id": value(7000), "array_task_id": UNSET, "job_state": ["PENDING"],
+                     "array_task_string": f"{tasks}%4", "nodes": "", "tres_alloc_str": ""})  # fmt: skip
+        data["jobs"] = kept
+
+    return scene("typed", edited(busy_cluster(), jobs=jobs))
 
 
 def twin_cluster():
@@ -504,6 +523,9 @@ def cases():
         ("--pool-order", "nodes", "--json"),
     ):  # fmt: skip
         add(f"jobs in their places {' '.join(args)}", args, placed)
+
+    for args in ((), ("--json",), ("--wide",)):
+        add(f"partitions that are a GPU type each {' '.join(args)}", args, typed_cluster())
 
     twins = twin_cluster()
     for args in (
@@ -824,7 +846,7 @@ FEWER = (53, 49, "jobs have one order: by no priority, no GPU of theirs and no c
 BREAKS = [
     ("sq", '(self.qos, j["qos"].split(","))', '(self.qos, [j["qos"]])'),
     ("slurm", 'tasks[:LABEL_TASKS].rpartition(",")[0] + ",..."', 'tasks[:LABEL_TASKS] + "..."'),
-    ("slurm", "if len(tasks) > LABEL_TASKS:", "if len(pending) > LABEL_TASKS + 2:"),
+    ("slurm", "if len(tasks) > LABEL_TASKS:", "if len(pending) > LABEL_TASKS:"),
     ("quota", 'teams = [r for r in rows if r["team"] in names]', "teams = rows"),
     ("sq", "with_nodes and (again or own != set()", "with_nodes and (True or own != set()"),
     ("sq", "plain, again=True)", "plain)"),

@@ -10,10 +10,11 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "rust" / "judge")]
+sys.path[:0] = [str(ROOT / "rust" / "judge"), str(ROOT / "tests" / "lib")]
+import host_guard  # noqa: E402
 import judge  # noqa: E402
 
-ENV = {"PATH": "/usr/bin:/bin"}
+ENV = {"PATH": host_guard.path("/usr/bin:/bin")}
 LEAVES = "import time\nprint('up', flush=True)\ntry: time.sleep(30)\nexcept KeyboardInterrupt: sys.exit(130)"
 DEAF = "import signal, time\nsignal.signal(2, signal.SIG_IGN)\nprint('up', flush=True)\ntime.sleep(30)"
 
