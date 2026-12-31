@@ -10,7 +10,7 @@ Copy one into your own directory, edit it and submit it there:
 - `{{ script.name }}`: {{ script.text }}
 {% endfor %}
 
-`sq` shows your jobs, and `sbatch --test-only <script>` asks whether one would be taken
+`sq -m` shows your jobs, and `sbatch --test-only <script>` asks whether one would be taken
 without submitting it.
 {% if cluster_info.docs_url | default('') | length > 0 %}
 The rules and the details are in the guide: {{ cluster_info.docs_url }}

@@ -30,11 +30,11 @@ the node); anyone else's is stopped once it has run a minute.
 
 ## Build and import
 
-Building needs CPUs and memory, not a GPU. Ask for a CPU job; add your site's
-partition or QoS options as usual.
+Building needs CPUs and memory, not a GPU. Ask for a CPU job (its memory
+follows its CPUs); add your site's partition or QoS options as usual.
 
 ```bash
-srun --cpus-per-task=8 --mem=16G --time=01:00:00 --pty bash
+srun --cpus-per-task=8 --time=01:00:00 --pty bash
 
 cd ~/myimage                        # the directory with your Dockerfile
 podman build -t localhost/myimage:1 .
@@ -63,7 +63,6 @@ user outside: the build cannot read or change anything you could not.
 #!/bin/bash
 #SBATCH --job-name=build-myimage
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=16G
 #SBATCH --time=01:00:00
 set -euo pipefail
 

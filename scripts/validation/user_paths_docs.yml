@@ -18,3 +18,5 @@ not_testable:
     why: an administrator's, with root; it moves a person's files into the shared data
   - command: 'sudo systemd-run .*/cluster-shared-data .* verify .*'
     why: an administrator's, with root; it starts a unit that reads a whole adopted entry
+  - command: 'srun( --(cpus-per-task|time)=\S+)* --pty bash'
+    why: a shell for a person at a terminal; that srun starts what it is given is job_srun's step
