@@ -663,7 +663,8 @@ def check_conf_qos(spec, conf_qos):
 
 def still_running(cmd, output):
     """Whether sacctmgr refused to delete an association or a QoS because jobs still run
-    under it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish."""
+    under it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish.
+    It goes by the records, so one whose end never reached slurmdbd counts too."""
     kinds = (["delete", "user"], ["delete", "qos"])
     return cmd[:2] in kinds and "active" in output.lower() and "job" in output.lower()
 
@@ -850,7 +851,10 @@ def converge(module):
         rc, out, err = deepops_command.run(module, [sacctmgr, "-i", *cmd])
         if rc != 0 and "Nothing new added" not in (out + err) and "Nothing modified" not in (out + err):
             if still_running(cmd, out + err):  # the next run deletes it
-                module.warn(f"sacctmgr {' '.join(cmd)}: jobs still run under it; kept for now")
+                module.warn(
+                    f"sacctmgr {' '.join(cmd)}: kept for now, accounting has jobs of it that have not ended. "
+                    "Where squeue shows none, `sacctmgr show runawayjobs` lists and ends their records."
+                )
                 return
             module.fail_json(msg=f"sacctmgr {' '.join(cmd)} failed: {(err or out).strip()}", **result)
 
