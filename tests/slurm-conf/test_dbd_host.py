@@ -404,7 +404,8 @@ class UpgradeNodes(unittest.TestCase):
         cases = (
             # compute, controller, installed version, its patches, those wanted: stopped, started here
             ((True, False, "26.05.6", [], []), (True, True)),
-            ((True, True, "26.05.6", [], []), (True, False)),  # the handlers start it, after slurmctld
+            ((True, True, "26.05.6", [], []), (True, False)),  # slurmctld is stopped: slurmd_after_ctld.yml
+            ((True, True, "26.11.1", [], ["nodedefaults"]), (True, True)),  # slurmctld runs
             ((True, False, "26.11.1", [], []), (False, False)),
             ((True, False, "", [], ["nodedefaults"]), (False, False)),
             ((False, True, "26.05.6", [], []), (False, False)),
@@ -422,6 +423,7 @@ class UpgradeNodes(unittest.TestCase):
                 slurm_installed_patches=built,
                 slurm_patches=wanted,
                 slurm_version="26.11.1",
+                slurm_upgrade=installed != "26.11.1",
             )
             v["_slurmd_changes"] = render(block["vars"]["_slurmd_changes"], v)
             with self.subTest(

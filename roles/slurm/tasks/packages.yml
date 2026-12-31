@@ -125,12 +125,14 @@
         - Restart slurmd
         - Restart sackd
   always:
+    # Its jobs end at SlurmdTimeout. Only in an upgrade does a controller's slurmd wait for its
+    # slurmctld (slurmd_after_ctld.yml): another build of one release leaves slurmctld running.
     - name: Start slurmd again
       systemd_unit:
         name: slurmd
         state: started
         daemon_reload: due
-      when: _slurmd_changes | bool and not is_controller
+      when: _slurmd_changes | bool and not (is_controller and slurm_upgrade | bool)
 
 # Which releases read the cluster's slurm.conf is asked of every host (_slurm_conf_release),
 # so an upgrade's last rendering knows this one is over.
