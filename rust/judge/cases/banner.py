@@ -115,5 +115,5 @@ BREAKS = [
     ("banner", "if isinstance(entry, dict):", "if entry:"),
     ("banner", "if not str(value).isprintable()", "if \"\\n\" in str(value)"),
     ("banner", "render.pad(r['name'], w)", "r['name'].ljust(w)"),
-    ("banner", "flavour=render.DEFAULT_FLAVOUR, color=True, columns=COLUMNS):\n    \"\"\"The banner", "flavour=\"latte\", color=True, columns=COLUMNS):\n    \"\"\"The banner"),
+    ("banner", "flavour=render.DEFAULT_FLAVOUR, color=True):\n    \"\"\"The login shell", "flavour=\"latte\", color=True):\n    \"\"\"The login shell"),
 ]  # fmt: skip

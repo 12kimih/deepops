@@ -447,7 +447,7 @@ impl Textfile {
     fn off_default(
         &mut self,
         jobs: &Reply,
-        cores: &Cores,
+        cores: &Cores<'_>,
         defaults: &IndexMap<String, Defaults>,
         judged: Judged,
     ) {

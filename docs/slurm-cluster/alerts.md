@@ -3062,7 +3062,7 @@ Why: A hung GPU: fully busy with no job holding it and no memory in use (no proc
 
 Effect: They get less than their share, or take it from others.
 
-To do: Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has.
+To do: Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job's memory with `scontrol update JobId=ID MinMemoryCPU=MIB`, a waiting GPU job's CPUs with `scontrol update JobId=ID CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then `scontrol update JobId=ID CpusPerTres=` (Slurm built with the patch nodedefaults). A running one keeps what it has.
 
 Evidence: Share of the default.
 
@@ -3074,7 +3074,7 @@ Why: A job whose CPUs or memory are not what its node's or partition's defaults 
 
 Effect: New jobs are right. Running ones keep what they have until they end.
 
-To do: Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`.
+To do: Correct a waiting job's memory with `scontrol update JobId=ID MinMemoryCPU=MIB`. A waiting GPU job gets its node's CPUs again with `scontrol update JobId=ID CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then `scontrol update JobId=ID CpusPerTres=` (Slurm built with the patch nodedefaults).
 
 Evidence: Share of the default.
 

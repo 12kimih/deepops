@@ -527,6 +527,10 @@ def teams(add):
 BREAKS = [
     ("metrics", 'if a.get("user") and teams.of(a["user"])}', 'if a.get("user")}'),
     ("metrics", '"teams": ", ".join(teams.of(u))', '"teams": ",".join(teams.of(u))'),
+    # A waiting job whose CPUs somebody set.
+    ("slurm", "each = _own_cpus(job, nodes[\"nodes\"])\n        if each:", "each = []\n        if each:"),
+    ("slurm", "[max(each, key=lambda want: (abs(1 - cpus / want), want))]", "each"),
+    ("slurm", "return [gpus * per_gpu for per_gpu in each if per_gpu]", "return [gpus * per_gpu for per_gpu in each]"),
     ("slurm", "        if not holds:\n            cpus, memory = waiting_size(job, core, config)\n", ""),
     ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, mem_mib(tres.get(\"mem\"))"),
     ("slurm", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0) or mem_mib(tres.get(\"mem\"))", "return cpus, cpus * (num(job.get(\"memory_per_cpu\")) or 0)"),

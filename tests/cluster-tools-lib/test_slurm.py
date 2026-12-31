@@ -621,6 +621,21 @@ class SizesOfANode(unittest.TestCase):
             with self.subTest(memory=memory):
                 self.assertEqual(self.judged(f"cpu=4,mem={memory}M", "", state="PENDING"), want)
 
+    def test_one_that_waits_with_cpus_somebody_set_is_judged_by_every_node(self):
+        """2026-12-31: seventeen jobs waited with the CPUs of a partition there had been, half way
+        between those of the nodes there are; only one that ran was ever named."""
+
+        def waits(cpus, gpus=2, noted="", partition="gpu"):
+            tres = f"cpu={cpus},mem=80000M,node=1,gres/gpu={gpus},gres/gpu:a={gpus}"
+            return self.judged(tres, "", partition, state="PENDING", node_count=value(1), cpus_per_tres=noted)
+
+        self.assertEqual(waits(36), {"cpu": 1.125}, "neither 40 nor 32: as far from 32 as it is")
+        self.assertEqual(waits(40), {"cpu": 1.25}, "right on n1 alone")
+        self.assertEqual(waits(1), {"cpu": 0.025})
+        self.assertEqual(waits(160, gpus=8), {}, "no other node has eight")
+        self.assertEqual(waits(1, noted="gpu:16"), {}, "its node sizes it as it starts")
+        self.assertEqual(self.judged("cpu=40,mem=9M,gres/gpu=2", "", "gone", state="PENDING"), {})
+
 
 if __name__ == "__main__":
     unittest.main()

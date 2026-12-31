@@ -255,10 +255,23 @@ fn noted_default(job: &Json) -> Option<i64> {
 /// The least and the most CPUs a pending job will hold, whose CPUs come with its GPUs, where its
 /// nodes say their own for a GPU (`node_conf::own_sizes`): Slurm notes its partition's default on it
 /// as gpu:N (a number of its owner's own stands as gres/gpu:N) and gives it the node's as it starts.
-/// Of the nodes of its partitions with as many GPUs of its type as it asks on one. None for any other
-/// job.
+/// None for any other job.
 pub fn waiting_cpus(job: &Json, nodes: &[Json]) -> Option<(i64, i64)> {
     let noted = noted_default(job)?;
+    let each = own_cpus(job, nodes, Some(noted))?;
+    let of_noted = || {
+        let gpus = Tres::parse(job.get("tres_req_str").text()).count("gres/gpu");
+        gpus.saturating_mul(noted)
+    };
+    let least = each.iter().min().copied().unwrap_or_else(of_noted);
+    let most = each.iter().max().copied().unwrap_or_else(of_noted);
+    Some((least, most))
+}
+
+/// The CPUs the GPUs of a pending job bring on each of its partitions' nodes with as many of its
+/// type as it asks on one: the node's own for a GPU, or those noted where it has none (left out
+/// without that). None where no node says its own.
+fn own_cpus(job: &Json, nodes: &[Json], noted: Option<i64>) -> Option<Vec<i64>> {
     let named: Vec<&str> = job.get("partition").text().split(',').collect();
     let own = |node: &Json| node.get("def_cpu_per_gpu").as_int().filter(|&own| own != 0);
     let on: Vec<&Json> = nodes
@@ -283,10 +296,8 @@ pub fn waiting_cpus(job: &Json, nodes: &[Json]) -> Option<(i64, i64)> {
         fit.map(|(_, &count)| count).fold(0, i64::saturating_add) >= on_one
     };
     let fit = on.into_iter().filter(|node| holds(node));
-    let each: Vec<i64> = fit.map(|node| own(node).unwrap_or(noted)).collect();
-    let least = each.iter().min().copied().unwrap_or(noted);
-    let most = each.iter().max().copied().unwrap_or(noted);
-    Some((gpus.saturating_mul(least), gpus.saturating_mul(most)))
+    let each = fit.filter_map(|node| own(node).or(noted));
+    Some(each.map(|each| gpus.saturating_mul(each)).collect())
 }
 
 /// The CPUs and the memory in MiB a pending job will hold when it starts, on nodes of so many
@@ -480,8 +491,9 @@ pub struct Judged {
 
 /// The CPUs --cpus-per-gpu counts as one on each partition: the threads of a core where it counts
 /// cores (its node with the most), else 1; and what each node has of its own.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Cores {
+#[derive(Debug, Clone, Default)]
+pub struct Cores<'n> {
+    nodes: &'n [Json],
     threads: HashMap<String, i64>,
     own: HashMap<String, Own>,
     /// Those of each partition's nodes.
@@ -492,8 +504,8 @@ pub struct Cores {
 /// The defaults a job may go by, each for a share of its GPUs or CPUs.
 type Mix = Vec<(f64, Defaults)>;
 
-impl Cores {
-    pub fn of(nodes: &Reply, select: Select) -> Self {
+impl<'n> Cores<'n> {
+    pub fn of(nodes: &'n Reply, select: Select) -> Self {
         let mut most: HashMap<String, i64> = HashMap::new();
         for node in nodes.records().iter().filter(|_| select.task_per_core) {
             let threads = node.get("threads").as_int().filter(|&n| n != 0);
@@ -517,17 +529,12 @@ impl Cores {
             }
         }
         Cores {
+            nodes: nodes.records(),
             threads: most,
             own,
             kinds,
             select,
         }
-    }
-
-    /// Whether a node of these partitions says its own CPUs for a GPU.
-    fn sizes(&self, partitions: &[&str]) -> bool {
-        let kinds = partitions.iter().filter_map(|one| self.kinds.get(*one));
-        kinds.flatten().any(|own| own.cpu_per_gpu.is_some())
     }
 
     /// The defaults a job may go by in a partition: one that holds its nodes those of these nodes,
@@ -581,7 +588,8 @@ impl Cores {
 /// A GPU job's CPUs and memory follow from its GPUs by the partition it runs in. One that waits is
 /// judged where the submit policy sizes it at submission, on nodes whose tasks take whole cores of
 /// several CPUs, by any partition it is offered to and by what it will hold there; elsewhere Slurm
-/// sizes it when it starts. A CPU job's memory follows from its CPUs from its submission on, so a waiting one is judged by any it
+/// sizes it when it starts, unless somebody set its CPUs, which must then be those of every node it
+/// may start on. A CPU job's memory follows from its CPUs from its submission on, so a waiting one is judged by any it
 /// is offered to. A job of two GPU types is root's alone, a diagnosis of a node of two models, which
 /// takes the node whole and is sized by no default. `defaults` are each partition's over the
 /// cluster's ([`Defaults::over`]).
@@ -640,8 +648,22 @@ pub fn off_default(
     if !judged.gpu_jobs || (holds && named.len() > 1) {
         return Off::default();
     }
-    if !holds && noted_default(job).is_some() && cores.sizes(&named) {
-        return Off::default(); // its node sizes it as it starts
+    if !holds && !cores.select.task_per_core {
+        if waiting_cpus(job, cores.nodes).is_some() {
+            return Off::default(); // its node sizes it as it starts
+        }
+        // Without Slurm's note somebody set its CPUs, and it takes them to any node it starts on.
+        let each = own_cpus(job, cores.nodes, None).unwrap_or_default();
+        let far = |want: &i64| (1.0 - number::float(cpus) / number::float(*want)).abs();
+        let farthest = each
+            .iter()
+            .max_by(|one, other| far(one).total_cmp(&far(other)).then(one.cmp(other)));
+        if let Some(&want) = farthest {
+            return Off {
+                cpu: share(cpus, &[want]),
+                memory: None,
+            };
+        }
     }
     let tasks = num(job.get("tasks")).filter(|&n| n != 0).unwrap_or(1);
     let mut nearest: Option<Off> = None;

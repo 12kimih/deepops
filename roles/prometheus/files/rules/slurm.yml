@@ -372,8 +372,10 @@ groups:
           action: >-
             Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU
             of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a
-            waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running
-            one keeps what it has.
+            waiting job's memory with `scontrol update JobId=ID MinMemoryCPU=MIB`,
+            a waiting GPU job's CPUs with `scontrol update JobId=ID CPUsPerTask=1
+            MinCPUsNode=1 NumCPUs=1`, then `scontrol update JobId=ID CpusPerTres=`
+            (Slurm built with the patch nodedefaults). A running one keeps what it has.
           # dashboard: none()
           # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="current"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
           evidence: "Share of the default: {{ with printf `(topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) * on (partition) group_left (partition_place) deepops:partition_place:info or label_replace((topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"current\"})) unless on (partition) deepops:partition_place:info, \"partition_place\", \"~\", \"\", \"\")` $labels.host $labels.what $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"partition_place\" (sortByLabel \"partition\" (sortByLabel \"user\" (sortByLabel \"job_id\" .))) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."
@@ -392,7 +394,12 @@ groups:
             {{ printf "%.0f" $value }} job{{ if ne $value 1.0 }}s{{ end }} from before
             the last change with another amount of {{ $labels.what }} than new ones
           description: "New jobs are right. Running ones keep what they have until they end."
-          action: "Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`."
+          action: >-
+            Correct a waiting job's memory with `scontrol update JobId=ID
+            MinMemoryCPU=MIB`. A waiting GPU job gets its node's CPUs again with
+            `scontrol update JobId=ID CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then
+            `scontrol update JobId=ID CpusPerTres=` (Slurm built with the patch
+            nodedefaults).
           # dashboard: none()
           # evidence: rows('Share of the default', 'topk(10, slurm_job_off_default{host=%q, what=%q, policy="earlier"})', 'job {job_id} of {user} on {partition} {value:percent}', by=('host', 'what'))
           evidence: "Share of the default: {{ with printf `(topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})) * on (partition) group_left (partition_place) deepops:partition_place:info or label_replace((topk(10, slurm_job_off_default{host=%q, what=%q, policy=\"earlier\"})) unless on (partition) deepops:partition_place:info, \"partition_place\", \"~\", \"\", \"\")` $labels.host $labels.what $labels.host $labels.what | query }}{{ range $i, $s := sortByLabel \"partition_place\" (sortByLabel \"partition\" (sortByLabel \"user\" (sortByLabel \"job_id\" .))) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} of {{ $s.Labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $s.Labels.user | query }} ({{ .Labels.teams }}){{ end }} on {{ $s.Labels.partition }} {{ $s.Value | humanizePercentage }}{{ end }}{{ else }}no data{{ end }}."

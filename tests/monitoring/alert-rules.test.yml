@@ -2258,7 +2258,7 @@ tests:
               title: "Jobs with the wrong size"
               summary: "2 jobs with another amount of memory than they should have"
               description: "They get less than their share, or take it from others."
-              action: "Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`. A running one keeps what it has."
+              action: "Compare the job in `scontrol show job ID` with DefCpuPerGPU and DefMemPerCPU of its node in slurm.conf, or else of its partition: the submit policy leaves both to Slurm. Correct a waiting job's memory with `scontrol update JobId=ID MinMemoryCPU=MIB`, a waiting GPU job's CPUs with `scontrol update JobId=ID CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then `scontrol update JobId=ID CpusPerTres=` (Slurm built with the patch nodedefaults). A running one keeps what it has."
               evidence: "Share of the default: job 88 of kim on p 50%, job 89 of lee on p 50%."
       - eval_time: 6m
         alertname: SlurmJobSizeOffEarlier
@@ -2268,7 +2268,7 @@ tests:
               title: "Older jobs with another size"
               summary: "1 job from before the last change with another amount of memory than new ones"
               description: "New jobs are right. Running ones keep what they have until they end."
-              action: "Correct a waiting job with `scontrol update JobId=ID MinMemoryCPU=MIB`."
+              action: "Correct a waiting job's memory with `scontrol update JobId=ID MinMemoryCPU=MIB`. A waiting GPU job gets its node's CPUs again with `scontrol update JobId=ID CPUsPerTask=1 MinCPUsNode=1 NumCPUs=1`, then `scontrol update JobId=ID CpusPerTres=` (Slurm built with the patch nodedefaults)."
               evidence: "Share of the default: job 70 of min on p 50%."
 
   - name: no allowed counts published, no GPUs-per-node alert
