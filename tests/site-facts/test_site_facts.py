@@ -7,6 +7,7 @@ import io
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest import mock
 
@@ -1252,6 +1253,18 @@ class RulesActive(unittest.TestCase):
             set(got["tunnel_programs"]), set(cluster_rules.TUNNEL_EXAMPLES), "never the list"
         )
         self.assertIs(facts["policy"]["ports_closed"], True)
+
+    def test_the_io_rule_ends_logins_where_it_runs_on_a_login_node(self):
+        for metric, want in ((["login1"], True), (["hub"], False), ([], False)):
+            groups = {"slurm-login": ["login1", "login2"], "slurm-metric": metric}
+            with (
+                self.subTest(metric=metric),
+                unittest.mock.patch.object(sf, "inventory_groups", lambda _c, g=groups: g),
+            ):
+                self.assertIs(sf.io_logins_ended("config"), want)
+        for groups in (None, {"slurm-metric": ["hub"]}):
+            with unittest.mock.patch.object(sf, "inventory_groups", lambda _c, g=groups: g):
+                self.assertIs(sf.io_logins_ended("config"), True)
 
     def test_the_io_rule_carries_its_figures_to_the_public_data(self):
         """A notice typed "0.1초" and "5%" by hand; the rule's values hold

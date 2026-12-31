@@ -746,12 +746,15 @@ class Overview(unittest.TestCase):
             "io_fairness_models": {"/home": {}, "/data": {}}, "prometheus_nfs_client_slow_ms": {"/home": 100},
             "slurm_usage_report_io_share": 0.25,
         })  # fmt: skip
-        self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_slow_seconds": {"/home": 0.1},
+        self.assertEqual(got, {"io_mounts": ["/data", "/home"], "io_shared_mounts": [], "io_slow_seconds": {"/home": 0.1},
                                "io_over_minutes": io_report.OVER_MINUTES, "io_slow_minutes": io_report.SLOW_MINUTES,
                                "io_cancel_spared_share": io_report.MATERIAL * 0.25})  # fmt: skip
         self.assertEqual(rules.figures("io-heavy", {}), {
-            "io_mounts": [], "io_slow_seconds": {}, "io_over_minutes": 15, "io_slow_minutes": 5,
+            "io_mounts": [], "io_shared_mounts": [], "io_slow_seconds": {}, "io_over_minutes": 15, "io_slow_minutes": 5,
         })  # fmt: skip
+        shared = rules.figures("io-heavy", {"io_shared_filesystems": ["/data"], "prometheus_fs_slow_ms": 100})
+        self.assertEqual((shared["io_mounts"], shared["io_shared_mounts"], shared["io_slow_seconds"]),
+                         (["/data"], ["/data"], {"/data": 0.1}))  # fmt: skip
         self.assertEqual(rules.figures("disk", {"io_fairness_models": {"/home": {}}}), {})
 
     def test_the_outbound_rule_states_the_ports_no_one_reaches(self):

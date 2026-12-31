@@ -806,7 +806,8 @@ def io_figures(data):
     process is never cancelled); notice, the time held from which a person is named in
     the status channel's hourly line and warned by `usage io` (io_minutes); with a cancel the
     window the time is added up over, the cancel's time and what it cancels (targets: the
-    jobs, the login node's processes, as each switch is on enforce)."""
+    jobs, the login node's processes, as each switch is on enforce and, for the processes,
+    where the rule runs on a login node)."""
     v = rule(data, "io-heavy")["values"]
     out = {
         "share": _percent(v["slurm_usage_report_io_share"]),
@@ -827,7 +828,7 @@ def io_figures(data):
         # A switch on report lists without ending anything: not said as cancelled.
         ended = [name for key, name in (("slurm_usage_report_io_cancel_jobs", "잡"),
                                         ("slurm_usage_report_io_end_processes", "로그인 노드 프로세스"))
-                 if v.get(key, "enforce") == "enforce"]  # fmt: skip
+                 if v.get(key, "enforce") == "enforce" and (name == "잡" or v.get("io_logins_ended", True))]  # fmt: skip
         if ended:
             out["targets"] = "내 " + "과 ".join(ended)
     return out
@@ -847,10 +848,18 @@ def io_rule(data):
         ", ".join(f"`{m}`" for m in r["values"].get("io_mounts") or data.get("storage", {}))
         or "공유 스토리지"
     )
+    # A share is of the disks' busy time where the cluster sees them, else (a parallel
+    # filesystem, whose servers have them) of the bytes or the files' operations, the larger.
+    shared = r["values"].get("io_shared_mounts") or []
+    if shared and set(shared) >= set(r["values"].get("io_mounts") or []):
+        base = f"{mounts}에서 모두가 읽고 쓴 데이터의 양과 파일을 열거나 만드는 등의 작업 횟수 중"
+        larger = "비율(둘 중 큰 값)"
+    else:
+        base, larger = f"{mounts} 디스크 사용 시간 중", "비율"
     over = f"최근 {f['over']} 평균 " if "over" in f else ""
     slow = f"**{f['slow']}**보다 느린" if "slow" in f else "느린"
     head = (
-        f"**I/O 점유율**은 {mounts} 디스크 사용 시간 중 내 잡과 로그인 노드 프로세스가 차지하는 비율입니다. "
+        f"**I/O 점유율**은 {base} 내 잡과 로그인 노드 프로세스가 차지하는 {larger}입니다. "
         f"{over}점유율이 **{f['share']} 이상**이면서 {mounts} 응답이 {slow} 컴퓨팅 노드가 **{f['nodes']} 이상** 있으면 **과다 점유**로 봅니다."
     )
     if "targets" not in f:  # no cancel, or each of its switches on report

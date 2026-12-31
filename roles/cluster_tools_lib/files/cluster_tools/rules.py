@@ -279,7 +279,7 @@ def figures(rule_id, settings):
     mounts = sorted([*(settings.get("io_fairness_models") or {}), *shared])
     slow = {**(settings.get("prometheus_nfs_client_slow_ms") or {}),
             **dict.fromkeys(shared, settings.get("prometheus_fs_slow_ms"))}  # fmt: skip
-    out = {"io_mounts": mounts, "io_over_minutes": io_report.OVER_MINUTES,
+    out = {"io_mounts": mounts, "io_shared_mounts": sorted(shared), "io_over_minutes": io_report.OVER_MINUTES,
            "io_slow_minutes": io_report.SLOW_MINUTES,
            "io_slow_seconds": {m: slow[m] / 1000 for m in mounts if isinstance(slow.get(m), (int, float))}}  # fmt: skip
     share = settings.get("slurm_usage_report_io_share")
