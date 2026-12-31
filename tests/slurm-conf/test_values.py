@@ -58,6 +58,11 @@ class Values(unittest.TestCase):
         self.assertEqual(
             bf([{"MaxTime": "60"}, {}]), ["bf_window=43200", "bf_resolution=1800"], "no MaxTime: unlimited"
         )
+        self.assertEqual(
+            bf([{"PartitionName": "a", "maxtime": "14-0"}], {"MaxTime": "1-0"}),
+            ["bf_window=20160", "bf_resolution=840"],
+            "a key in any case",
+        )
         self.assertEqual(bf([{"MaxTime": "INFINITE"}]), ["bf_window=43200", "bf_resolution=1800"])
         self.assertEqual(bf([{"MaxTime": "90-0"}]), ["bf_window=43200", "bf_resolution=1800"], "Slurm's most")
 
@@ -79,6 +84,9 @@ class Values(unittest.TestCase):
     def test_a_partitions_value_and_the_default_lines(self):
         text = "PartitionName=DEFAULT MaxTime=7-0\nPartitionName=a Nodes=n1\nPartitionName=b Nodes=n2 MaxTime=60\n"
         self.assertEqual(conf.slurm_partition_values(text, "MaxTime"), {"a": "7-0", "b": "60"})
+        # Each holds for the lines after it, until the next.
+        text = "PartitionName=DEFAULT MaxTime=1-0\nPartitionName=a\nPartitionName=DEFAULT MaxTime=7-0\nPartitionName=b\n"
+        self.assertEqual(conf.slurm_partition_values(text, "MaxTime"), {"a": "1-0", "b": "7-0"})
 
     def test_each_node_of_a_line_gets_its_value(self):
         text = "NodeName=n[1-2] CPUs=4 TmpDisk=100\nNodeName=n3 CPUs=4\n"

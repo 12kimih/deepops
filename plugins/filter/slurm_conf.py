@@ -1431,8 +1431,17 @@ def slurm_conf_parse(text, conf):
                 name = tuple(one.get(k, "") for k in ("nodename", "name", "type", "file"))
             else:
                 name = one[RECORDS[conf][part].lower()]
+            # Each DEFAULT line holds for the lines after it, until the next: one record each.
+            again = sum(1 for of, was in out["records"] if of == part and _of_default(was))
+            if again and _of_default(name):
+                name = f"{name} ({again + 1})"
             out["records"][(part, name)] = one
     return out
+
+
+def _of_default(name):
+    """Whether a record's NAME (slurm_conf_parse) is a DEFAULT line's, the first or a later one."""
+    return isinstance(name, str) and name.upper().split(" ")[0] == "DEFAULT"
 
 
 def slurm_conf_diff(old, new, conf):
@@ -1866,10 +1875,10 @@ def slurm_backfill_parameters(partitions, defaults=None):
     Slurm's defaults, 1440 minutes in 60-second steps). A partition without a MaxTime,
     or with UNLIMITED, takes the longest window Slurm has. None while Slurm's own
     defaults suffice (no partition allows more than a day), so the key stays out."""
-    defaults = defaults or {}
     longest = 0
     for part in partitions or []:
-        seconds = slurm_time_seconds({**defaults, **part}.get("MaxTime"))
+        settings = slurm_settings([defaults or {}, part], "slurm.conf", "partition")  # keys in any case
+        seconds = slurm_time_seconds(settings.get("MaxTime"))
         longest = max(longest, BACKFILL_WINDOW_MAX * 60 if seconds is None else seconds)
     window = min(BACKFILL_WINDOW_MAX, -(-longest // 60))
     if window <= BACKFILL_WINDOW_DEFAULT:
@@ -1885,7 +1894,7 @@ def slurm_partition_values(conf, key):
     for (part, name), fields in slurm_conf_parse(conf, "slurm.conf")["records"].items():
         if part != "partition":
             continue
-        if name.upper() == "DEFAULT":
+        if _of_default(name):
             default = fields.get(key.lower(), default)
             continue
         value = fields.get(key.lower(), default)
@@ -2028,7 +2037,7 @@ def _conf_sizes(conf):
     cluster = {k: v[-1] for k, v in parsed["global"].items()}
     shared, nodes, partitions = {"node": {}, "partition": {}}, {}, []
     for (part, name), fields in parsed["records"].items():
-        if name.upper() == "DEFAULT":
+        if _of_default(name):
             shared[part].update({k: v for k, v in fields.items() if k != f"{part}name"})
         elif part == "node":
             for host in hostnames(name):
