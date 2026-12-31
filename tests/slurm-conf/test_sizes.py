@@ -282,6 +282,18 @@ class APartitionForEachGpuType(unittest.TestCase):
         for host in self.NODES:
             self.assertEqual(self.settings(host, "{{ slurm_partition_names_shown }}"), ["cpu", "a", "b", "c"])
 
+    def test_servers_of_like_gpus_stand_as_the_inventory_lists_them(self):
+        """And not as they take over from one another: the primary, first of [failover], stood
+        before its like in every list."""
+        hosts = {n: {**node(56), "slurm_cluster_name": n, "slurm_gres": gres(**{t: 8})}
+                 for n, t in (("old", "a100"), ("second", "h100"), ("primary", "h100"))}  # fmt: skip
+        groups = {g: list(hosts) for g in ("all", "slurm-master", "slurm-node")}
+        shown = render("{{ slurm_hosts_shown }}", {
+            **DEFAULTS, "hostvars": hosts, "inventory_hostname": "primary",
+            "groups": {**groups, "failover": ["primary", "second", "old"]},
+        })  # fmt: skip
+        self.assertEqual(shown, ["old", "second", "primary"])
+
     def test_the_sites_policy_goes_over_what_follows(self):
         policy = self.settings(
             "n1", "{{ slurm_submit_policy }}", slurm_job_submit_policy={"default_gpu_type": "b"}

@@ -100,6 +100,7 @@ def _module_util(name):
 sizes = _module_util("sizes")
 SHARE = _module_util("host_reserve").SHARE
 _accounting_spec = _module_util("slurm_accounting_spec")
+machines = _module_util("deepops_machines").machines
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
 from cluster_tools import pools  # noqa: E402
@@ -1307,12 +1308,18 @@ def slurm_gpu_types(hostvars, nodes, order):
     return pools.gpu_types(types, order, list(nodes).index)
 
 
-def slurm_partitions_by_gpu_type(hostvars, nodes):
-    """The partitions of NODES (a cluster's, names, in the order every list has the hosts) by
-    what each has, as HOSTVARS' settings name it: CPU_PARTITION of every node, for the jobs
+def slurm_partitions_by_gpu_type(hostvars, groups, wanted=True, host=""):
+    """The partitions of HOST's Slurm cluster (without one, of every cluster of the site) by what
+    its nodes in GROUPS have, as HOSTVARS' settings name it; [] unless WANTED
+    (slurm_partition_per_gpu_type): CPU_PARTITION of every node, for the jobs
     without GPUs, whose PriorityTier 0 has Slurm look at them after the GPU jobs, then one for
     each GPU type, named as the type, of the nodes that have it: a node of two types stands in
     both. GPUs without a type name no partition and are refused."""
+    if not wanted:
+        return []
+    clusters = slurm_clusters(machines(groups, "slurm-cluster", "slurm-master", "slurm-node"), hostvars)
+    here = next((c for c in clusters if host in c), [h for c in clusters for h in c])
+    nodes = [n for n in machines(groups, "slurm-node") if n in here]
     of = {}
     for node in slurm_cluster(hostvars, nodes, [])["nodes"]:
         for gpu in node_gpus(node["gres"]):
@@ -1330,9 +1337,12 @@ def slurm_partitions_by_gpu_type(hostvars, nodes):
 
 
 def slurm_policy_by_gpu_type(partitions):
-    """The submit policy (slurm_job_submit_policy) of PARTITIONS, slurm_partitions_by_gpu_type's:
+    """The submit policy (slurm_job_submit_policy) of PARTITIONS, slurm_partitions_by_gpu_type's, {}
+    where there are none:
     each job goes by what it asks for, whatever partition it names, and where all GPUs are of
     one type a job need not name it."""
+    if not partitions:
+        return {}
     types = [p["PartitionName"] for p in partitions if p["PartitionName"] != CPU_PARTITION]
     return {
         "cpu_partitions": CPU_PARTITION, "force_cpu_partition": True,

@@ -694,7 +694,7 @@ class Config:
 
         machines, slurm = (plugin_modules.load(f"plugins/filter/{f}.py") for f in ("machines", "slurm_conf"))
         groups = {**self.group_hosts, "all": list(self.hosts)}
-        hosts = machines.failover_order(machines.machines(groups), groups)
+        hosts = machines.machines(groups)
         said = {h: {} for h in hosts}
         for h in hosts:
             for _, given in self.chain(h):

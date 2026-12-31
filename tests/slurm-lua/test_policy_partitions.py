@@ -35,7 +35,7 @@ def check(slurm_conf=None, variables=None, **policy):
             "slurm_submit_policy": DEFAULTS["slurm_submit_policy"],
             "slurm_job_submit_policy": {**POLICY, **policy},
             "slurm_partitions": PARTITIONS,
-            "slurm_partition_per_gpu_type": DEFAULTS["slurm_partition_per_gpu_type"],
+            "slurm_gpu_type_partitions": [],
             "slurm_job_submit_template": "etc/slurm/job_submit.lua.j2",
             "slurm_conf": slurm_conf or {},
             "slurm_accounting_declared": {},

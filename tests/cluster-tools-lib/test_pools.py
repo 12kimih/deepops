@@ -107,7 +107,7 @@ class Order(unittest.TestCase):
             **hostvars(),
             "n2": {"slurm_gres": [{"Name": "gpu", "Type": t, "Count": 4} for t in ("a100", "h100")]},
         }
-        parts = slurm_conf.slurm_partitions_by_gpu_type(hosts, list(NODES))
+        parts = slurm_conf.slurm_partitions_by_gpu_type(hosts, {"slurm-node": list(NODES)})
         self.assertEqual(
             {p["PartitionName"]: p["Nodes"] for p in parts},
             {"cpu": "ALL", "h100": "n[1-2]", "a100": "n2", "h200": "n10"},
@@ -117,17 +117,21 @@ class Order(unittest.TestCase):
         self.assertEqual(policy["gpu_partitions"], {t: t for t in ("h100", "a100", "h200")})
         self.assertEqual((policy["cpu_partitions"], policy["default_gpu_type"]), ("cpu", ""))
         one = slurm_conf.slurm_policy_by_gpu_type(
-            slurm_conf.slurm_partitions_by_gpu_type(hosts, ["n1", "n3"])
+            slurm_conf.slurm_partitions_by_gpu_type(hosts, {"slurm-node": ["n1", "n3"]})
         )
         self.assertEqual(one["default_gpu_type"], "h100", "one type: a job need not name it")
-        none = slurm_conf.slurm_policy_by_gpu_type(slurm_conf.slurm_partitions_by_gpu_type(hosts, ["n3"]))
+        none = slurm_conf.slurm_policy_by_gpu_type(
+            slurm_conf.slurm_partitions_by_gpu_type(hosts, {"slurm-node": ["n3"]})
+        )
         self.assertEqual((none["gpu_partitions"], none["default_gpu_type"]), ({}, ""))
 
     def test_gpus_no_partition_can_be_named_after_are_refused(self):
         """Slurm ends the jobs of a partition that goes, so none is left out in silence."""
         for line in ({"Name": "gpu", "Count": 2}, {"Name": "gpu", "Type": "cpu", "Count": 2}):
             with self.subTest(line), self.assertRaisesRegex(slurm_conf.Error, "n1 has GPUs"):
-                slurm_conf.slurm_partitions_by_gpu_type({"n1": {"slurm_gres": [line]}}, ["n1"])
+                slurm_conf.slurm_partitions_by_gpu_type(
+                    {"n1": {"slurm_gres": [line]}}, {"slurm-node": ["n1"]}
+                )
 
 
 if __name__ == "__main__":

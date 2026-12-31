@@ -82,13 +82,14 @@ def same_name(actual, expected):
 
 def _templar(variables):
     """A templar over `variables`, trusted as Ansible trusts role defaults and vars files,
-    with the repository's filters (plugins/filter), which ansible.cfg gives a real run."""
+    with the repository's filters (plugins/filter), which ansible.cfg gives a real run, and
+    with a host's name, which every host has there."""
     from ansible.parsing.dataloader import DataLoader
     from ansible.plugins.loader import filter_loader
     from ansible.template import Templar
 
     filter_loader.add_directory(str(ROOT / "plugins" / "filter"))
-    return Templar(loader=DataLoader(), variables=_trusted(variables))
+    return Templar(loader=DataLoader(), variables=_trusted({"inventory_hostname": "localhost", **variables}))
 
 
 def _trusted(value):

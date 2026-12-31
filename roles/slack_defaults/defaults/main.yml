@@ -111,9 +111,7 @@ cluster_bot_user: cluster-bot
 #   nobody  it still keeps the channels and acts on the hosts, by rounds that need the bot
 #           token alone (docs/slurm-cluster/cluster-bot.md, Whom it answers)
 cluster_bot_serves: "{{ 'people' if cluster_notify_medium == 'slack' else 'nobody' }}"
-cluster_bot_hosts: >-
-  {{ deepops_component_registry | component_hosts(groups, 'cluster_bot', clusters=slurm_clusters)
-     | failover_order(groups) }}
+cluster_bot_hosts: "{{ deepops_component_registry | component_hosts(groups, 'cluster_bot', clusters=slurm_clusters) }}"
 cluster_bot_host: "{{ cluster_bot_hosts[:1] | join }}"
 cluster_bot_key: "{{ system_accounts[cluster_bot_user].home }}/.ssh/id_ed25519"
 # Each person's choices about notices (cluster_bot.prefs: who muted job notices), written

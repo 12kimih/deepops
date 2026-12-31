@@ -26,8 +26,8 @@ cluster_status_top: 10
 # another site's, also token (that site's prometheus_reader_token), match (label matchers
 # of its share, account=~"..." ) and qos (its QoS names to this site's); and mounts, those
 # whose largest users the storage message names (its system disk, its main data disk). The
-# messages show the sources in this order: list them by failover_order. Empty: this
-# cluster's Prometheus alone.
+# messages show the sources as every list has the hosts (slurm_hosts_shown), another
+# site's after them. Empty: this cluster's Prometheus alone.
 cluster_status_sources: []
 # The filesystems of each source's servers the site's storage message shows: a regex of
 # mount points.

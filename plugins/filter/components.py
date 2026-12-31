@@ -375,8 +375,8 @@ def _bearing_on(registry, component):
 
 
 def component_hosts(registry, groups, component, facts=None, unknown="absent", clusters=None):
-    """The machines where a rule wants COMPONENT (present), in inventory order: never a node
-    image, whose nodes are the hosts. What another
+    """The machines where a rule wants COMPONENT (present), in failover order, so the first of
+    them is the one that acts first or alone: never a node image, whose nodes are the hosts. What another
     host serves or watches follows the same map: Prometheus scrapes each exporter there.
     One a rule does not want may still be there, left alone (kept: removal is explicit), or
     never have been: only the host's own record says which (roles/component_record).
@@ -392,7 +392,7 @@ def component_hosts(registry, groups, component, facts=None, unknown="absent", c
     at each mention, some settings name this one five times, and the whole map for each
     of 31 hosts took 0.3 s a mention: a task that named Alertmanager's service took 14 s,
     whatever it did."""
-    hosts = machines(groups, *groups)
+    hosts = failover_order(machines(groups, *groups), groups)
     hardware = "hardware" in (registry.get(component) or {})
     if hardware and facts is None:
         from ansible.errors import AnsibleFilterError

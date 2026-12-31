@@ -112,7 +112,7 @@ its own `slurmctld` and `slurm.conf`, listing its own controllers and nodes; all
 `slurmdbd` (the next section says on which host) and one MUNGE key,
 so `sacct -M`, `squeue -M` and `sbatch -M` reach every cluster from any of them, and `sq -a`
 shows them all, the same from any of them: the clusters a controller serves
-(`cluster_tools.slurm.served`) in the failover order of their primaries (the site facts'
+(`cluster_tools.slurm.served`) as every list has their servers (the site facts'
 `clusters`), each with the same parts and columns, its GPUs' live figures read from the
 Prometheus that watches it (`monitoring_host`: each server's own with `monitoring_scope`
 host). A server

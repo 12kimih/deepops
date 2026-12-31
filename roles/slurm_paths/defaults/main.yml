@@ -209,12 +209,10 @@ slurm_manage_gpus: true
 # of every node, which needs no submit policy.
 slurm_partition_per_gpu_type: false
 # Those partitions, for a site that adds to them ("{{ slurm_gpu_type_partitions + [...] }}").
-slurm_gpu_type_partitions: >-
-  {{ hostvars | slurm_partitions_by_gpu_type(groups | machines('slurm-node') | failover_order(groups)
-                                             | select('in', slurm_cluster_hosts) | list) }}
+slurm_gpu_type_partitions: "{{ hostvars | slurm_partitions_by_gpu_type(groups, slurm_partition_per_gpu_type | bool, inventory_hostname) }}"
 # The partitions, each a mapping of Slurm's partition keys with its PartitionName, over what
 # every one shares (slurm_partition_conf, roles/slurm).
-slurm_partitions: "{{ slurm_gpu_type_partitions if slurm_partition_per_gpu_type | bool else [slurm_one_partition] }}"
+slurm_partitions: "{{ slurm_gpu_type_partitions or [slurm_one_partition] }}"
 slurm_one_partition:
   PartitionName: batch
   Nodes: ALL
@@ -235,21 +233,21 @@ slurm_pool_order: gpus
 # The cluster's GPU types in that order, as its nodes' settings name them (slurm_gres,
 # slurm_node_conf Gres): derived, published to the commands and to Prometheus.
 slurm_gpu_types_shown: >-
-  {{ hostvars | slurm_gpu_types(groups | machines('slurm-node') | failover_order(groups), slurm_pool_order) }}
-# Derived likewise: the hosts (their own list; servers that are each a Slurm cluster of their
-# own as pools stand), the partitions, the QoS, and the accounts (a
+  {{ hostvars | slurm_gpu_types(groups | machines('slurm-node'), slurm_pool_order) }}
+# Derived likewise: the hosts (as the inventory lists them; servers that are each a Slurm
+# cluster of their own as pools stand, those of like GPUs as the inventory has them, never by
+# its [failover] group, which says who takes over and not what a list shows), the partitions, the QoS, and the accounts (a
 # team's before the next one's, as the accounting file lists them).
 slurm_hosts_shown: >-
-  {{ groups | machines | failover_order(groups) | slurm_hosts_shown(hostvars, slurm_clusters, slurm_pool_order) }}
+  {{ groups | machines | slurm_hosts_shown(hostvars, slurm_clusters, slurm_pool_order) }}
 slurm_partitions_in_order: >-
-  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
+  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node'),
                                        slurm_partitions, slurm_pool_order, slurm_submit_policy) }}
 # The names of those and, where each GPU type has its partition, of the site's other Slurm
 # clusters', in the same order: what a list or a table over all of them goes by.
 slurm_partition_names_shown: >-
-  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node') | failover_order(groups),
-                                       (hostvars | slurm_partitions_by_gpu_type(groups | machines('slurm-node') | failover_order(groups))
-                                        if slurm_partition_per_gpu_type | bool else []) + slurm_partitions,
+  {{ hostvars | slurm_partitions_shown(groups | machines('slurm-node'),
+                                       (hostvars | slurm_partitions_by_gpu_type(groups, slurm_partition_per_gpu_type | bool)) + slurm_partitions,
                                        slurm_pool_order, slurm_submit_policy)
      | slurm_partition_names | unique | list }}
 slurm_accounting_declared: >-
@@ -318,8 +316,7 @@ slurm_job_submit_policy_defaults:
   renamed_qos: {}
 slurm_submit_policy: >-
   {{ slurm_job_submit_policy_defaults
-     | combine(slurm_gpu_type_partitions | slurm_policy_by_gpu_type if slurm_partition_per_gpu_type | bool else {},
-               slurm_job_submit_policy, recursive=True) }}
+     | combine(slurm_gpu_type_partitions | slurm_policy_by_gpu_type, slurm_job_submit_policy, recursive=True) }}
 
 # How long the accounting database keeps its records, in months, every kind alike (jobs,
 # their steps, node events, reservations, suspensions, changes, usage): slurmdbd purges

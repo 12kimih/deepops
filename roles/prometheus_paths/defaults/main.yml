@@ -12,7 +12,7 @@ prometheus_docker_volume_name: deepops_prometheus_metrics
 # host's own where it runs one; empty without one. Another host's is the same filter on
 # its name and scope (cluster_tools_lib_derived_info clusters).
 prometheus_host: "{{ inventory_hostname | monitoring_host(prometheus_hosts, monitoring_scope) }}"
-# Every host the prometheus component is on, in inventory order.
+# Every host the prometheus component is on, in failover order.
 prometheus_hosts: "{{ deepops_component_registry | component_hosts(groups, 'prometheus', clusters=slurm_clusters) }}"
 prometheus_url: "{{ prometheus_url_format | format(prometheus_host) if prometheus_host else '' }}"
 # The URL of the Prometheus on a host: prometheus_url_format | format(host).
@@ -31,9 +31,9 @@ thanos_query_grpc_port: 10903
 thanos_query_http_port: 10904
 # The URL of the Thanos Query on a host: thanos_query_url_format | format(host).
 thanos_query_url_format: "http://%s:{{ thanos_query_http_port }}"
-# Every host the thanos component is on, in inventory order: the sidecars each Query reads.
+# Every host the thanos component is on, in failover order: the sidecars each Query reads.
 thanos_hosts: "{{ deepops_component_registry | component_hosts(groups, 'thanos', clusters=slurm_clusters) }}"
-# Every host the alertmanager component is on, in inventory order. More than one are one
+# Every host the alertmanager component is on, in failover order. More than one are one
 # Alertmanager cluster (its High Availability document): each Prometheus sends its alerts
 # to all of them, and they share what was sent and silenced, so an alert is said once
 # whichever host says it. Their API then answers the cluster's hosts, over TLS from the

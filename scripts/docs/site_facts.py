@@ -486,7 +486,7 @@ def _partitions_by_gpu_type(config, group, nodes):
     if not to_bool(group.get("slurm_partition_per_gpu_type") or False):
         return []
     hosts = {n: {**group, **host_settings(config, n)} for n in nodes}
-    return _slurm_conf.slurm_partitions_by_gpu_type(hosts, list(nodes))
+    return _slurm_conf.slurm_partitions_by_gpu_type(hosts, {"slurm-node": list(nodes)})
 
 
 def settings(config, group=None):
