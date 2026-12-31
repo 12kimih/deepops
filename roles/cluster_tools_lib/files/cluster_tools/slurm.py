@@ -945,6 +945,11 @@ def cancel_marked(job, text, run=run, waiting=False):
     return cancel([job], run, text, waiting)
 
 
+def requeue(jobs, run=run):
+    """Send the batch jobs of the records JOBS, and no other, back to the queue."""
+    return run("scontrol", "requeue", ",".join(address(j) for j in jobs))
+
+
 # --- Generic resources (GRES) -------------------------------------------------------
 
 

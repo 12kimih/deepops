@@ -94,7 +94,7 @@ else:
         if not any(h["name"] == f["ReservationName"] for h in w["holds"]): print("slurm_delete_reservation error: Requested reservation is invalid", file=sys.stderr); sys.exit(1)
         w["holds"] = [h for h in w["holds"] if h["name"] != f["ReservationName"]]
     elif word == "requeue":
-        for i in a[-1].split(","): w["jobs"][int(i)]["ends"] = now + 60
+        for i in a[-1].split(","): w["jobs"][int(i.partition("_")[0])]["ends"] = now + 60
     elif word == "reboot":
         how = w["fates"].pop(0) if w["fates"] else "back"
         w["nodes"][a[-1]].update(flags=["DRAIN", "REBOOT_REQUESTED"], reason=f["reason"], asked={"at": now, "takes": w["takes"], "fate": how, "reason": f["reason"]})
@@ -232,9 +232,27 @@ def cases():
     rounds("a round over busy nodes", [(0, None, "start"), *hours * 5, (10 * HOUR, None), *hours * 4, (20 * HOUR, None), *hours * 4], live=world(jobs=busy))  # fmt: skip
     # Jobs that go back to the queue instead of being waited for.
     mixed = world(jobs=[("g1", NOW + 3 * HOUR, "same"), ("g2", NOW + 9 * HOUR, "same"), ("g3", NOW + 9 * HOUR, "same")])  # fmt: skip
-    mixed["jobs"] += [low("g1", NOW + 5 * DAY), low("g1", NOW + 5 * DAY), low("g2", NOW + 4 * DAY), low("g3", NOW + 5 * DAY, requeue=False)]  # fmt: skip
+    mixed["jobs"] += [
+        low("g1", NOW + 5 * DAY),
+        low("g1", NOW + 5 * DAY),
+        low("g2", NOW + 4 * DAY),
+        low("g3", NOW + 5 * DAY, requeue=False),
+    ]
+    # A task of an array, whose own number is the array's: the number alone would name every task.
+    number = lambda n: {"set": True, "infinite": False, "number": n}  # noqa: E731
+    task = world(jobs=[("g1", NOW + 5 * HOUR, "same")])
+    task["jobs"].append(low("g1", NOW + 5 * DAY, array_job_id=number(1), array_task_id=number(4)))
+    apart = world(jobs=[("g1", NOW + 5 * HOUR, "same")])
+    apart["jobs"].append(low("g1", NOW + 9 * HOUR, het_job_id=number(1)))  # fmt: skip
     alone = world()
     alone["jobs"] = [low("g1", NOW + 5 * DAY), low("g2", NOW + 5 * DAY, batch_flag=False), low("g3", NOW + 2 * DAY, qos="lower"), low("g1", NOW + DAY, job_state=["COMPLETING"]), low("g1", NOW + DAY, job_state=["COMPLETED"])]  # fmt: skip
+    for name, live in {"a task of an array": task, "a part of a heterogeneous job": apart}.items():
+        rounds(
+            f"{name} of a low QoS",
+            [(0, None, "start"), *hours * 14],
+            live=live,
+            cfg=config(requeue_qos=["low"]),
+        )
     for name, live in {"beside others": mixed, "alone": alone}.items():
         for requeue in (["low"], ["low", "lower"], [], None):
             rounds(f"jobs of a low QoS {name}, requeued {requeue}", [(0, None, "start"), *hours * 14], live=live, cfg=config(requeue_qos=requeue))  # fmt: skip
@@ -433,11 +451,13 @@ BREAKS = [
     ("rolling_updates", '            if current.get("held") and diagnosis:\n                diagnosis.release(current["node"])\n', ""),
     ("rolling_updates", "if not booted or flags(node) & (NOT_BACK | REBOOTING):", "if not booted:"),
     ("rolling_updates", 'if rec["result"] == "fail":', "if False:"),
-    ("rolling_updates", "    if name in ends or not ids:", "    if not ids:"),
+    ("rolling_updates", "    if name in ends or not jobs:", "    if not jobs:"),
     ("rolling_updates", '([] if booted else clear(cluster, current["node"], requeue))', "[]"),
     ("rolling_updates", "    said += clear(cluster, name, requeue)\n", ""),
     ("rolling_updates", 'job.get("requeue") and job.get("batch_flag")', 'job.get("batch_flag")'),
     ("rolling_updates", 'job.get("requeue") and job.get("batch_flag")', 'job.get("requeue")'),
+    ("rolling_updates", ' and not slurm.num(job.get("het_job_id"))', ""),
+    ("slurm", '",".join(address(j) for j in jobs))', '",".join(str(j["job_id"]) for j in jobs))'),
     ("rolling_updates", 'elif vocab.job_holds(job["job_state"]):', "else:"),
     ("rolling_updates", "        said.append(f\"{current['node']}: updated and back\")\n        keep(state)\n", "        said.append(f\"{current['node']}: updated and back\")\n"),
     ("rolling_updates", 'key=lambda n: (ends.get(n, 0), state["pending"].index(n))', 'key=lambda n: state["pending"].index(n)'),

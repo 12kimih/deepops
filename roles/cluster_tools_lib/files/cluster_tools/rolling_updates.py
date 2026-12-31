@@ -230,18 +230,20 @@ class Slurm:
 
     def jobs(self, requeue=()):
         """(when each node's last job ends, slurm.job_ends, of those a round waits for, {node: [the
-        id of each it does not: one of a QoS in REQUEUE that Slurm can start again]})."""
+        record of each it does not: one of a QoS in REQUEUE that Slurm can start again, no part of
+        a heterogeneous job, whose other parts are on other nodes]})."""
         waited, back = [], {}
         for job in slurm.load("jobs")["jobs"]:
-            if job.get("qos") not in requeue or not (job.get("requeue") and job.get("batch_flag")):
+            again = job.get("requeue") and job.get("batch_flag") and not slurm.num(job.get("het_job_id"))
+            if job.get("qos") not in requeue or not again:
                 waited.append(job)
             elif vocab.job_holds(job["job_state"]):
                 for node in slurm.hostnames(job["nodes"]):
-                    back.setdefault(node, []).append(str(job["job_id"]))
+                    back.setdefault(node, []).append(job)
         return slurm.job_ends(waited), back
 
-    def requeue(self, ids):
-        slurm.run("scontrol", "requeue", ",".join(ids))
+    def requeue(self, jobs):
+        slurm.requeue(jobs)
 
     def reboot(self, name, reason):
         slurm.run("scontrol", "reboot", "ASAP", "nextstate=RESUME", f"reason={reason}", name)
@@ -378,14 +380,15 @@ def clear(cluster, name, requeue):
     """The jobs of NAME that a round does not wait for (Slurm.jobs) requeued, once no other is left
     on it. Returns what it did, as lines; what Slurm refused is asked again at the next step."""
     ends, back = cluster.jobs(requeue) if requeue else ({}, {})
-    ids = back.get(name)
-    if name in ends or not ids:
+    jobs = back.get(name)
+    if name in ends or not jobs:
         return []
+    named = ", ".join(slurm.address(j) for j in jobs)
     try:
-        cluster.requeue(ids)
+        cluster.requeue(jobs)
     except slurm.Error as e:
-        return [f"{name}: jobs {', '.join(ids)} not requeued: {e}"]
-    return [f"{name}: jobs {', '.join(ids)} requeued"]
+        return [f"{name}: jobs {named} not requeued: {e}"]
+    return [f"{name}: jobs {named} requeued"]
 
 
 def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None,

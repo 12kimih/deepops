@@ -1,5 +1,6 @@
 //! What a step reads of Slurm, and the reboot it asks of it.
 
+use ct_slurm::acting::{On, address};
 use ct_slurm::hosts::hostnames;
 use ct_slurm::jobs::job_ends;
 use ct_slurm::read::num;
@@ -145,6 +146,8 @@ impl Jobs {
             requeue.iter().any(|name| name == qos)
                 && job.get("requeue").truthy()
                 && job.get("batch_flag").truthy()
+                // Its other parts are on other nodes, and go back with it.
+                && num(job.get("het_job_id")).unwrap_or(0) == 0
         };
         let (back, waited): (Vec<&Json>, Vec<&Json>) = reply.records().iter().partition(gives_way);
         let mut jobs = Jobs {
@@ -153,9 +156,9 @@ impl Jobs {
         };
         let holding = |job: &&Json| JobState::of(job.get("job_state")).holds();
         for job in back.into_iter().filter(holding) {
+            let named = address(job, On::Running)?;
             for node in hostnames(job.get("nodes").text()) {
-                let id = num(job.get("job_id")).unwrap_or_default().to_string();
-                jobs.back.entry(node).or_default().push(id);
+                jobs.back.entry(node).or_default().push(named.clone());
             }
         }
         Ok(jobs)
