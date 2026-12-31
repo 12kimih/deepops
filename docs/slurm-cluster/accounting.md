@@ -37,23 +37,27 @@ qos:
   low:                                 # what a job naming none runs on (root's default_qos)
     priority: 10000
     flags: [DenyOnLimit]
-    jobs: {cpu: {max_wall: 30-00:00:00}, gpu: {max_wall: 1-00:00:00}}
-  medium:                              # jobs without GPUs alone
-    priority: 20000
-    preempt: [low]
-    flags: [DenyOnLimit]
-    jobs: {cpu: {max_wall: 7-00:00:00, max_cpus_per_user: 256}}
+    jobs: {cpu: {max_wall: 7-00:00:00}, gpu: {max_wall: 1-00:00:00}}
   high:
     priority: 30000
-    preempt: [low, medium]
+    preempt: [low]
     flags: [DenyOnLimit]
-    jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 128}, gpu: {max_wall: 7-00:00:00}}
+    jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 256}, gpu: {max_wall: 7-00:00:00}}
+  project:                             # people of several teams, with GPUs of its own
+    priority: 30000
+    preempt: [low]
+    flags: [DenyOnLimit]
+    grp_tres: {gres/gpu:h100: 2}
+    jobs: {gpu: {max_wall: 7-00:00:00}}
 accounts:
-  lab: {fairshare: 1, qos: [low, medium, high], default_qos: low}
+  lab: {fairshare: 1, qos: [low, high], default_qos: low}
   team-a: {parent: lab, qos_gpus: {high: {a100: 8, h100: 4}}}
   team-b: {parent: lab, qos_gpus: {high: {a100: 4}}}
-  project: {parent: lab, fairshare: 1, qos: [high], default_qos: high, qos_gpus: {high: {h100: 2}}}
 ```
+
+A project is a QoS and no account: its jobs run on their owner's own team account, so they
+count in that person's fair share like any other, while the GPUs are counted by the QoS
+(`grp_tres`). Its people are granted it by name (`people.yml`, `qos:`).
 
 - **`jobs`** says which kinds of job a tier takes, `cpu` (without GPUs) and `gpu`, and what holds
   each: `max_wall`, and for `cpu` the CPUs one person's jobs hold at once (`max_cpus_per_user`).
@@ -68,7 +72,7 @@ accounts:
   job one `<qos>_<type>`, and each CPU of a job without GPUs one `cpu`, whatever the user asked
   for. The role declares them (`Licenses`, a million of each, so they never run out), tracks
   them (`AccountingStorageTRES`) and sets the limits (`GrpTRES=license/high_a100=8`,
-  `MaxTRESPerUser=license/cpu=128`). `scontrol show assoc_mgr account=team-a flags=assoc` shows
+  `MaxTRESPerUser=license/cpu=256`). `scontrol show assoc_mgr account=team-a flags=assoc` shows
   what is held.
 - **A job over its team's limit waits** (`AssocGrpLicense`) until one of the team's ends, and
   stops no `low` job meanwhile. One that asks for more than the whole limit is refused at once,
@@ -76,8 +80,7 @@ accounts:
   be right for one alone, so such a GPU job is refused.
 - **A project** that shares nothing with its members' teams is an account of its own with its own
   `fairshare`: it stands beside the people of the lab as one of them, its use lowers its own
-  place and not its members'. With `qos: [high]` it brings them no second share of `low`. The
-  roster names such accounts in `project_accounts`, so its people may be in one beside their own.
+  place and not its members'. With `qos: [high]` it brings them no second share of `low`.
 - **`sq`, `qos` and `usage` show each team's quota** and what its jobs hold of it, and `sq` the team of
   each person and job. A team has one colour in all of them, by its place in this file, for the first
   eight teams; the name always stands in it.
@@ -229,12 +232,11 @@ One scale for every cluster, from deepops' `slurm.conf` defaults (`PriorityFlags
 | QoS | `priority` | A job there has |
 | --- | --- | --- |
 | `low` | 10000 | 10000 to 11000 |
-| `medium` | 20000 | 20000 to 21000 |
 | `high` | 30000 | 30000 to 31000 |
 | `urgent`, the administrators' | 50000 | 50000 to 51000 |
 
-- **The QoS priorities are the accounting file's.** Steps of 10000 leave room for a tier
-  between two, and `require_qos_tiers` fails a run in which one could reach the next. No tier
+- **The QoS priorities are the accounting file's.** The steps leave 20000 and 40000
+  free for a tier between two, and `require_qos_tiers` fails a run in which one could reach the next. No tier
   is 0: Slurm keeps a job that waits at 1 or more, so there `--nice` would soon do nothing.
 - **Fair share** is a rank, not an amount: who used the least lately has 1000, the next a step
   less. Use counts half after `PriorityDecayHalfLife` (Slurm's 7 days).
@@ -376,7 +378,7 @@ in the same way ([Teams and tiers](#teams-and-tiers)):
    The jobs that still run on a team's old QoS hold GPUs its account's limit does not count:
    lower the limit by as many (`sacctmgr modify account <team> set
    GrpTRES=license/high_a100=<rest>`) and raise it as they end, or the team gets both. `sq`,
-   `qos` and `usage` show the whole quota meanwhile. A deploy sets the limit the file says.
+   `qos` and `usage` show the lowered limit meanwhile. A deploy sets the limit the file says.
 3. When `squeue` shows no job on the old name (`squeue --qos=<old> -t all`), take it out of
    the accounting file and `AllowQos`, and deploy. A deploy that finds a job still on it
    keeps it and says so.

@@ -511,26 +511,6 @@ class Check(unittest.TestCase):
         )
         self.assertFalse(self.problems(lambda r: None), "absent: no limit")
 
-    def test_a_projects_account_beside_ones_own(self):
-        """A team's quota became its account's, and a project of people from several teams an
-        account too: its members are in two, with no second share of their own (2026-12-30)."""
-
-        def in_project(r, default="team-a", accounts=("team-a", "vision")):
-            r.update(several_accounts=["admin"], project_accounts=["vision"])
-            r["people"]["bob"].update(accounts={a: {} for a in accounts}, default_account=default)
-
-        self.assertEqual(self.problems(in_project), [])
-        self.assertIn(
-            "people.bob.default_account: vision is a project's (project_accounts): its jobs name it",
-            self.problems(lambda r: in_project(r, "vision")),
-        )
-        self.assertEqual(self.problems(lambda r: in_project(r, "vision", ("vision",))), [], "their only one")
-        self.assertTrue(self.problems(lambda r: in_project(r, accounts=("team-a", "admin", "vision"))))
-        self.assertIn(
-            "project_accounts: must be a list of Slurm accounts",
-            self.problems(lambda r: r.update(project_accounts="vision")),
-        )
-
     def test_member_keys_required_for_slurm_users_only(self):
         self.assertIn(
             "people.bob.slack: required for an active Slurm user",

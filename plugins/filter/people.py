@@ -10,9 +10,6 @@ A roster file declares the roles a site uses and the people:
     several_accounts: [admin]     # optional: only these roles may be in several Slurm
                                   # accounts (each association has its own fair share,
                                   # so a second one doubles a person's); absent: anyone
-    project_accounts: [vision]    # optional: Slurm accounts of projects, which anyone may
-                                  # be in beside their own: a project's jobs name it, and
-                                  # its share is the project's, not one more of theirs
     member_accounts: {cpu: {}, gpu: {}}  # optional: the Slurm accounts every member
                                   # holds, under their own (a person's options for one
                                   # win); for accounts jobs do not choose between, such
@@ -178,7 +175,6 @@ TOP_KEYS = {
     "attributes",
     "member_keys",
     "several_accounts",
-    "project_accounts",
     "member_accounts",
     "member_default_account",
     "reserved_logins",
@@ -664,7 +660,6 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
     for role in several or []:
         if role not in roles:
             problems.append(f"several_accounts: unknown role {role}")
-    projects = set(_names(roster, "project_accounts", "Slurm accounts", problems, absent=[]) or ())
     shared = roster.get("member_accounts") or {}
     if not isinstance(shared, dict):
         problems.append("member_accounts: must be a mapping of account -> options")
@@ -769,14 +764,9 @@ def check(roster, uid_min=UID_MIN, uid_max=UID_MAX, reserved_ids=(), exception_c
             problems.append(f"{where}.default_account: {default} is not one of its accounts")
         if default is None and shared_default is None and len(held_accounts) > 1:
             problems.append(f"{where}.default_account: required with several accounts")
-        elif isinstance(default, str) and default in projects and held_accounts - projects:
-            problems.append(
-                f"{where}.default_account: {default} is a project's (project_accounts): its jobs name it"
-            )
         # member_accounts are everyone's alike, so they double no one's share against
-        # another's, and a project's share is the project's: what counts is a person's own
-        # beyond them.
-        own = len(set(accounts) - set(shared) - projects) + (1 if shared else 0)
+        # another's: what counts is a person's own beyond them.
+        own = len(set(accounts) - set(shared)) + (1 if shared else 0)
         if several is not None and own > 1 and not set(held) & set(several):
             problems.append(
                 f"{where}.accounts: several accounts are for {', '.join(several) or 'nobody'} "
@@ -1966,10 +1956,9 @@ def _most_at_once(spans):
 
 def person_teams(roster, person):
     """PERSON's teams: their own Slurm accounts in the roster (`accounts`) beyond the
-    roster's member_accounts, which every member holds alike, and project_accounts, which
-    are a project's. A person with none is in
+    roster's member_accounts, which every member holds alike. A person with none is in
     no team: only the cluster-wide cap holds them."""
-    shared = {*((roster or {}).get("member_accounts") or {}), *((roster or {}).get("project_accounts") or ())}
+    shared = set(((roster or {}).get("member_accounts") or {}))
     accounts = (person or {}).get("accounts") or {}
     return sorted(set(accounts) - shared) if isinstance(accounts, dict) else []
 

@@ -102,9 +102,7 @@ alone. On a cluster with nothing else behind, an edit is those playbooks and not
   account the roster already grants it in. `--revoke` takes it back, and a list that is
   the account's again is no longer written.
 - **Accounts** that `member_accounts` gives every member are everyone's: adding one
-  changes nothing, removing one is refused. A person's other accounts are theirs, one for a
-  person without a role of `several_accounts`, and those of projects (`project_accounts`)
-  beside it; the
+  changes nothing, removing one is refused. A person's other accounts are theirs; the
   deploy removes an association the roster no longer gives
   ([accounting.md](../slurm-cluster/accounting.md#what-the-deploy-removes)).
 - **A role** another one requires (`docker` requires `admin`) is granted by name, never

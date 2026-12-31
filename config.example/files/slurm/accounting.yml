@@ -13,10 +13,9 @@
 #
 # An account is a team and a QoS is a tier, the same for every team (docs/slurm-cluster/
 # accounting.md, Teams and tiers). This example: two teams with GPU quotas of their own on the
-# high tier, a project beside them, a preemptible default tier, one between them for jobs
-# without GPUs, and an urgent tier for administrators. deepops' slurm.conf uses a QoS priority
-# as it is and adds fair share, 0 to 1000 (accounting.md, Priority): low 10000, medium 20000,
-# high 30000, urgent 50000.
+# high tier, a project beside them, a preemptible default tier and an urgent tier for
+# administrators. deepops' slurm.conf uses a QoS priority as it is and adds fair share, 0 to
+# 1000 (accounting.md, Priority): low 10000, high 30000, urgent 50000.
 # require_qos_tiers fails a run in which a job could climb into the next tier.
 require_qos_tiers: true
 # A GPU quota written per type (gres/gpu:<type>) holds only the requests that name the
@@ -31,21 +30,22 @@ qos:
     priority: 10000                # not 0: a job's --nice counts down from here, and stops at 1
     description: Default tier; preempted by the others
     jobs:                          # the kinds of job it takes, and what holds each
-      cpu: {max_wall: 30-00:00:00}
+      cpu: {max_wall: 7-00:00:00}
       gpu: {max_wall: 1-00:00:00}
-  medium:
-    priority: 20000
-    preempt: [low]
-    description: Jobs without GPUs, a week at most
-    jobs:
-      cpu: {max_wall: 7-00:00:00, max_cpus_per_user: 256}
   high:
     priority: 30000
-    preempt: [low, medium]
+    preempt: [low]
     max_tres_per_job: {gres/gpu: 4}  # no one job takes a team's GPUs whole
     description: The team's guaranteed GPUs (accounts.<team>.qos_gpus)
     jobs:
-      cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 128}
+      cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 256}
+      gpu: {max_wall: 7-00:00:00}
+  project-c:                       # people of several teams, with GPUs of its own: a QoS and no
+    priority: 30000                # account, so its jobs count in their owner's own fair share.
+    preempt: [low]                 # Granted to its people by name (people.yml, qos:)
+    grp_tres: {gres/gpu:a100: 2, gres/gpu: 2}
+    description: The project's GPUs
+    jobs:
       gpu: {max_wall: 7-00:00:00}
   urgent:
     priority: 50000
@@ -65,7 +65,7 @@ accounts:
   lab:
     fairshare: 1
     max_submit_jobs: 500           # per user, queued plus running; inherited downwards
-    qos: [low, medium, high]
+    qos: [low, high]
     default_qos: low
     description: All research teams
   team-a:
@@ -76,12 +76,6 @@ accounts:
   team-b:
     parent: lab
     qos_gpus: {high: {a100: 8}}
-  project-c:                       # shares nothing with its members' teams: its use lowers
-    parent: lab                    # its own place, never theirs
-    fairshare: 1
-    qos: [high]
-    default_qos: high
-    qos_gpus: {high: {a100: 2}}
   admin:
     fairshare: 1000                # a thousand times the lab's: first within any tier
     max_submit_jobs: 500
