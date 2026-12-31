@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
-from ansible_yaml import load, render  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 
 TEMPLATES = ROOT / "roles/cluster_bot/templates"
 SITE = {"deepops_dir": "/opt/x", "cluster_tools_lib_dir": "/usr/local/lib/tools", "cluster_bot_user": "bot user",
@@ -24,7 +24,7 @@ SITE = {"deepops_dir": "/opt/x", "cluster_tools_lib_dir": "/usr/local/lib/tools"
 
 
 def rendered(name):
-    variables = {**load("roles/cluster_bot/vars/main.yml"), **SITE}
+    variables = {**role_defaults("deepops_paths"), **load("roles/cluster_bot/vars/main.yml"), **SITE}
     return render((TEMPLATES / name).read_text(), variables)
 
 

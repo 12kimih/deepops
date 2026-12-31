@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from ansible_yaml import load, render  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 from cluster_bot import app, commands, data, remote, requests, rounds  # noqa: E402
 from cluster_tools import state  # noqa: E402
 from cluster_tools import prom, slack  # noqa: E402
@@ -385,7 +385,7 @@ class TheBot(unittest.TestCase):
 
 
 class Units(unittest.TestCase):
-    VARS = load("roles/cluster_bot/vars/main.yml")
+    VARS = {**role_defaults("deepops_paths"), **load("roles/cluster_bot/vars/main.yml")}
 
     def rendered(self, name, **more):
         text = (ROOT / "roles/cluster_bot/templates" / name).read_text()

@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "roles/cluster_bot/files"))
 sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from ansible_yaml import load, render  # noqa: E402
+from ansible_yaml import load, render, role_defaults  # noqa: E402
 from cluster_bot import app, data, onboarding, projects, projects_blocks, rounds  # noqa: E402
 from cluster_tools import state  # noqa: E402
 from cluster_bot.requests import Engine, Feature, Failed  # noqa: E402
@@ -394,7 +394,7 @@ class Start(unittest.TestCase):
         self.assertNotIn("RestartSteps", unknown["Service"], "no fact: the oldest systemd's settings")
 
 
-VARS = load("roles/cluster_bot/vars/main.yml")
+VARS = {**role_defaults("deepops_paths"), **load("roles/cluster_bot/vars/main.yml")}
 
 
 def unit_text(name, **more):

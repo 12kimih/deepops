@@ -23,14 +23,14 @@ Group={{ cluster_bot_user }}
 Environment=PYTHONPATH={{ _cluster_bot_pythonpath }}
 ExecStart={{ _cluster_bot_python }} -m cluster_bot.app {{ _cluster_bot_config }}
 Restart=on-failure
-{% if _cluster_bot_systemd_version | int >= 254 %}
+{% if deepops_systemd_version | int >= 254 %}
 # Each restart waits longer, from 30 s up to 5 min (systemd.service(5): RestartSteps and
 # RestartMaxDelaySec, systemd 254 and newer).
 RestartSec=30
 RestartSteps=4
 RestartMaxDelaySec=5min
 {% else %}
-# systemd {{ _cluster_bot_systemd_version }} has no growing delay (RestartSteps came with 254;
+# systemd {{ deepops_systemd_version }} has no growing delay (RestartSteps came with 254;
 # an older one ignores it): one restart a minute.
 RestartSec=1min
 {% endif %}

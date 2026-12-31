@@ -62,10 +62,18 @@ class Retry(unittest.TestCase):
 
     def test_the_dropin_never_gives_up(self):
         (task,) = load("roles/service_retry/tasks/main.yml")
-        lines = render(task["vars"]["_text"], role_defaults("deepops_paths")).splitlines()
-        self.assertLess(lines.index("StartLimitIntervalSec=0"), lines.index("[Service]"))
-        self.assertGreater(lines.index("Restart=on-failure"), lines.index("[Service]"))
-        self.assertIn("RestartMaxDelaySec=5min", lines)
+        for version in (0, 252, 254, 257):
+            with self.subTest(systemd=version):
+                facts = {"ansible_facts": {"systemd": {"version": version}} if version else {}}
+                lines = render(
+                    task["vars"]["_text"], {**role_defaults("deepops_paths"), **facts}
+                ).splitlines()
+                self.assertLess(lines.index("StartLimitIntervalSec=0"), lines.index("[Service]"))
+                self.assertGreater(lines.index("Restart=on-failure"), lines.index("[Service]"))
+                self.assertIn("RestartSec=10s", lines)
+                newer = {"RestartSteps=5", "RestartMaxDelaySec=5min"}
+                self.assertEqual(newer & set(lines), newer if version >= 254 else set())
+                self.assertNotIn("", lines[lines.index("[Service]") :])
 
 
 if __name__ == "__main__":

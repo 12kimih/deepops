@@ -111,7 +111,15 @@ class Unit(unittest.TestCase):
         values = {
             "_container_service": {**keys, "unit": "docker.x.service", "image": "x@sha256:1", **service}
         }
-        return render(TEMPLATE, {**role_defaults("deepops_paths"), **values, "ansible_managed": "managed"})
+        return render(
+            TEMPLATE,
+            {
+                **role_defaults("deepops_paths"),
+                **values,
+                "ansible_managed": "managed",
+                "ansible_facts": {"systemd": {"version": 255}},
+            },
+        )
 
     def test_a_unit_it_needs_at_boot_orders_it(self):
         """dcgm-exporter's --device nvidia.com/gpu=all reads the CDI specification that

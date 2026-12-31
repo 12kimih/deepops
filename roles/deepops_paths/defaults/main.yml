@@ -17,6 +17,8 @@ deepops_cache_dir: /var/cache/deepops
 # (sshd, slurmd, munge, sssd, a filesystem's client) stay outside it.
 # docs/deepops/service-budget.md
 deepops_services_slice: system-deepops.slice
+# The host's systemd (Ansible's systemd fact; 0 unknown): what its units may say.
+deepops_systemd_version: "{{ ansible_facts.systemd.version | default(0) | int }}"
 # What a short service started by a calendar timer once an hour or less (a day's report,
 # a check, a mail) does when a run fails: runs again after delay, at most starts times
 # within window, then stays failed (the failed-unit alert) until its timer starts it again
@@ -28,21 +30,25 @@ deepops_services_slice: system-deepops.slice
 deepops_calendar_retry: {delay: 5min, starts: 4, window: 2h}
 # What a daemon deepops runs or a package ships does when it fails: starts again for as
 # long as it fails, each time later, from delay up to max over steps restarts
-# (systemd.service(5) RestartSteps= and RestartMaxDelaySec=, systemd 254; an older one
-# starts it again every delay). No start limit: a machine back from a power cut comes up
-# before its switch, its database or its file server, however long those take, and a
-# daemon that gave up by then stayed down until a person came. Units order themselves
-# after network-online.target, which boot also passes when no link came in time
-# (systemd-networkd-wait-online ends after 2 minutes). One that keeps failing shows as it
-# is started again (HostServiceRestarted). The lines of its unit or drop-in:
-# deepops_service_retry_unit in [Unit], deepops_service_retry_service in [Service].
+# (systemd.service(5) RestartSteps= and RestartMaxDelaySec=, systemd 254; an older one,
+# which warns of both at each reload, is given delay alone). No start limit: a machine
+# back from a power cut comes up before its switch, its database or its file server,
+# however long those take, and a daemon that gave up by then stayed down until a person
+# came. Units order themselves after network-online.target, which boot also passes when
+# no link came in time (systemd-networkd-wait-online ends after 2 minutes). One that
+# keeps failing shows as it is started again (HostServiceRestarted). The lines of its
+# unit or drop-in: deepops_service_retry_unit in [Unit], deepops_service_retry_service
+# in [Service].
 deepops_service_retry: {delay: 10s, steps: 5, max: 5min}
 deepops_service_retry_unit: StartLimitIntervalSec=0
 deepops_service_retry_service: |-
   Restart=on-failure
   RestartSec={{ deepops_service_retry.delay }}
+  {%- if deepops_systemd_version | int >= 254 %}
+
   RestartSteps={{ deepops_service_retry.steps }}
   RestartMaxDelaySec={{ deepops_service_retry.max }}
+  {%- endif %}
 # How the service of a path unit (PathChanged=) runs its command: these words, the files
 # watched, "--", the command (filter systemd_exec_line). systemd takes the path unit's
 # watch off the files while the service runs (path_enter_running, in its core), so a
