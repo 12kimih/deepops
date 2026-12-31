@@ -128,7 +128,7 @@ class SiteTests(unittest.TestCase):
         from ansible_yaml import render, role_variables
 
         values = role_variables("cluster_tools_lib")
-        values.update(role_variables("slurm_paths"))
+        values.update({**role_variables("slurm_paths"), "groups": {"all": ["h"]}, "hostvars": {"h": {}}})
         values["slurm_job_submit_policy"] = {
             "gpus_per_node_by_partition": {"x4": [4]},
             "partition_access": {"own": [{"user": "someone", "ends": "2027-01-01"}]},
@@ -139,8 +139,8 @@ class SiteTests(unittest.TestCase):
         self.assertNotIn("someone", str(published))
         self.assertIn("slurm_paths", brought("cluster_tools_lib"))
 
-    def test_the_clusters_are_published_in_failover_order_with_their_monitoring(self):
-        """sq -a lists every Slurm cluster in the failover order of their primaries, each
+    def test_the_clusters_are_published_as_every_list_has_them_with_their_monitoring(self):
+        """sq -a lists every Slurm cluster in the order of the hosts, whoever takes over, each
         read with the Prometheus that watches it: each server's own (monitoring_scope
         host), or the one of the whole cluster."""
         import sys
@@ -161,10 +161,7 @@ class SiteTests(unittest.TestCase):
         published = render("{{ cluster_tools_lib_derived_info.clusters }}", values)
         self.assertEqual(
             published,
-            [
-                {"name": h, "prometheus_url": f"http://{h}:{values['prometheus_port']}"}
-                for h in ("s2", "s3", "s1")
-            ],
+            [{"name": h, "prometheus_url": f"http://{h}:{values['prometheus_port']}"} for h in hosts],
         )
         values["hostvars"] = {h: {"slurm_cluster_name": h} for h in hosts}
         published = render("{{ cluster_tools_lib_derived_info.clusters }}", values)
