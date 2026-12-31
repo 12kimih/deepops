@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -ex
+set -e
 . '{{ slurm_config_dir }}/shared/lib/log.sh'
 
 # Sibling 40-lastuserjob-processes spares the accounts listed in

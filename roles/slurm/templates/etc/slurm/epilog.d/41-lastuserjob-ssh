@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -ex
+set -e
 
 # Both lookups below act on whole lines. `grep -w` and an unanchored
 # `sed "/${user}/d"` match substrings and regular expressions instead: with a
