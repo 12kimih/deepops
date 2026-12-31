@@ -357,16 +357,31 @@ class Slurm(unittest.TestCase):
                 "qos:\n"
                 "  low: {priority: 100, jobs: {cpu: {max_wall: 30-00:00:00}, gpu: {max_wall: 1-00:00:00}}}\n"
                 "  medium: {priority: 200, jobs: {cpu: {max_wall: 7-00:00:00, max_cpus_per_user: 8}}}\n"
-                "  high: {priority: 300, jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 4}, gpu: {}}}\n"
-                "accounts:\n  team: {qos: [low, medium, high]}\n"
+                "  high: {priority: 300, preempt: [low, medium],\n"
+                "         jobs: {cpu: {max_wall: 1-00:00:00, max_cpus_per_user: 4}, gpu: {}}}\n"
+                "accounts:\n  root: {qos: [low], default_qos: low}\n"
+                "  team: {qos: [low, medium, high], default_qos: low, qos_gpus: {high: {a: 1}}}\n"
             )
             policy = {
                 "cpu_partitions": "cpu",
                 "gpu_partitions": {"a": ["a"]},
                 "interactive_gpu_qos": "^high$",
             }
-            table = sf.qos_table(config, sf.partitions(config), {**POLICY, **policy})
+            parts, policy = sf.partitions(config), {**POLICY, **policy}
+            table = sf.qos_table(config, parts, policy)
+            kinds = sf.tiers_by_kind(config, parts, table, policy)
         day = 86400
+        self.assertEqual({k: set(q) for k, rows in kinds.items() for q in rows[:1]}, {
+            k: {"name", "default", "max_seconds", "max_cpus_per_person", "team_gpus", "sessions", "preempts",
+                "preempted_by"} for k in ("cpu", "gpu")
+        })  # fmt: skip
+        self.assertEqual(
+            {k: [(q["name"], q["default"], q["max_seconds"], q["max_cpus_per_person"], q["team_gpus"]) for q in rows]
+             for k, rows in kinds.items()},
+            {"cpu": [("low", True, 30 * day, None, False), ("medium", False, 7 * day, 8, False),
+                     ("high", False, day, 4, False)],
+             "gpu": [("low", True, day, None, False), ("high", False, 7 * day, None, True)]},
+        )  # fmt: skip
         got = {
             q["name"]: (q["kinds"], {p: t["seconds"] for t in q["times"] for p in t["partitions"]}, q["max_cpus_per_person"], q["shared"], q["sessions"])
             for q in table
@@ -377,6 +392,13 @@ class Slurm(unittest.TestCase):
                 "low": (["cpu", "gpu"], {"a": day, "cpu": 30 * day}, None, True, False),
                 "medium": (["cpu"], {"cpu": 7 * day}, 8, False, False),
                 "high": (["cpu", "gpu"], {"a": 7 * day, "cpu": day}, 4, True, True),
+            },
+        )
+        self.assertEqual(
+            {k: [(q["preempts"], q["preempted_by"]) for q in rows] for k, rows in kinds.items()},
+            {
+                "cpu": [([], ["high"]), ([], ["high"]), (["low", "medium"], [])],
+                "gpu": [([], ["high"]), (["low"], [])],
             },
         )
 

@@ -115,6 +115,12 @@ Facts:
             and cpus_of_cpu_jobs (max_cpus_per_person counts CPU-only jobs alone, the
             policy's cpu_job_license)} (blocks.py qos:table);
             a site's own guard rules may keep it private, as the partitions
+  tiers     what a job of each kind ("cpu" without GPUs, "gpu") gets on each QoS that accounts
+            list, without naming a partition or a GPU type: {"cpu": [...], "gpu": [...]}, by
+            priority, each {name, default (a job that names no QoS), max_seconds (None: no
+            limit), max_cpus_per_person, team_gpus (each team has its own GPU limit there),
+            sessions, preempts and preempted_by (the tiers whose jobs of that kind it preempts
+            and is preempted by)} (blocks.py qos:kinds)
   names     the names the cluster goes by (cluster_tools.site.names, from cluster_info's
             name and title): name (the system ID), title, title_ko and guide (the user
             docs' title, their zensical.toml site_name)
@@ -311,6 +317,7 @@ PUBLIC = {
         "shared",
         "cpus_of_cpu_jobs",
     },  # each
+    "tiers": {"cpu", "gpu"},
     "chat": {"channels", "admin_group", "kept"},
     "bot": {"command", "subcommands"},
     "reports": {"usage", "weekly", "monthly", "disk"},
@@ -1678,6 +1685,45 @@ def qos_table(config, parts, policy):
     return out
 
 
+def tiers_by_kind(config, parts, rows, policy):
+    """What a job of each kind gets on each QoS of ROWS (qos_table) that accounts list (facts
+    tiers): a figure of both kinds in one table was true of neither."""
+    spec = accounting_spec(config) or {}
+    accounts = [a or {} for name, a in (spec.get("accounts") or {}).items() if name != accounting.ROOT]
+    default = {str(a["default_qos"]) for a in accounts if a.get("default_qos")}
+    teams = {str(name) for a in accounts for name in a.get("qos_gpus") or {}}
+    without = pools.without_gpus(policy)
+    sides = {
+        # Where no partition is of the jobs without GPUs alone, every partition takes them.
+        accounting.CPU: {p["name"] for p in parts if p["name"] in without or not without},
+        accounting.GPU: {p["name"] for p in parts if p["gpus"] and p["name"] not in without},
+    }
+    out = {}
+    for kind, on in sides.items():
+        found = []
+        for q in rows:
+            here = [t["seconds"] for t in q["times"] if on.intersection(t["partitions"])]
+            if q["own"] or not here:
+                continue
+            both = not q["cpus_of_cpu_jobs"]
+            found.append({
+                "name": q["name"],
+                "default": q["name"] in default,
+                "max_seconds": None if None in here else max(here),
+                "max_cpus_per_person": q["max_cpus_per_person"] if both or kind == accounting.CPU else None,
+                "team_gpus": kind == accounting.GPU and q["name"] in teams,
+                "sessions": q["sessions"],
+                "preempts": q["preempt"],
+            })  # fmt: skip
+        names = [q["name"] for q in found]
+        for q in found:
+            q["preempts"] = [n for n in names if n in q["preempts"]]
+        for q in found:
+            q["preempted_by"] = [other["name"] for other in found if q["name"] in other["preempts"]]
+        out[kind] = found
+    return out
+
+
 def max_submit_jobs(config):
     """The cap on each person's queued and running jobs as Slurm applies it to the
     associations of the site's accounting file (slurm_accounting_spec.submit_caps, the
@@ -1769,6 +1815,7 @@ def facts(config):
         "cluster": cluster(config),
         "partitions": parts,
         "qos": tiers,
+        "tiers": tiers_by_kind(config, parts, tiers, s["slurm_submit_policy"]),
         "names": names(s),
         "chat": {"channels": chat_channels(s), "admin_group": s.get("slack_admin_group")}
         if slack

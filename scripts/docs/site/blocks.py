@@ -52,6 +52,9 @@ Generators:
                   person may hold, how a job gets it (by its time limit, as the GPU
                   partitions' default, else named with --qos) and the jobs a person may
                   run at once where a license caps it
+  qos:kinds       what a job gets on each QoS (site.json tiers), a table for the jobs without
+                  GPUs and one for those with them, or one for both where they are alike:
+                  its longest time, the limits, who preempts whom; no partition is named
   qos:by-time     the QoS a CPU job gets by its --time, inline (하루 이하는 `short`, 7일 이하는
                   `medium`, 7일 초과는 `long`): the steps of qos:table's by_time
   submit:refusals the refusals of a submission the cluster's own limits give (the cap on
@@ -419,6 +422,53 @@ def qos_table(data):
         cells.append(_qos_how(r, longest))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
+
+
+KINDS = {"cpu": "CPU 잡", "gpu": "GPU 잡"}
+
+
+def _tiers(rows, jobs, sessions):
+    """A table of ROWS (site.json tiers, one kind), whose jobs are called JOBS: a column only
+    where it tells something. SESSIONS: submit holds the GPU sessions to some QoS."""
+
+    def others(names):
+        return f"{', '.join(f'`{n}`' for n in names)} QoS의 {jobs}" if names else "없음"
+
+    columns = [
+        ("QoS", lambda q: f"`{q['name']}`" + (" (기본값)" if q["default"] else "")),
+        ("최대 실행 시간", lambda q: _span(q["max_seconds"]) if q["max_seconds"] else "제한 없음"),
+    ]
+    if any(q["max_cpus_per_person"] is not None for q in rows):
+        columns.append(("사용자당 CPU 한도", lambda q: "제한 없음" if q["max_cpus_per_person"] is None
+                        else f"{q['max_cpus_per_person']:,}개"))  # fmt: skip
+    if any(q["team_gpus"] for q in rows):
+        columns.append(("GPU 한도", lambda q: "팀별 한도" if q["team_gpus"] else "제한 없음"))
+    if sessions:
+        named = "`sbatch`, `srun`, `salloc`"
+        columns.append(("GPU 잡 제출 방법", lambda q: named if q["sessions"] else "`sbatch`"))
+    columns += [
+        ("이 잡이 선점하는 잡", lambda q: others(q["preempts"])),
+        ("이 잡을 선점하는 잡", lambda q: others(q["preempted_by"])),
+    ]
+    lines = ["| " + " | ".join(head for head, _ in columns) + " |", "|" + "---|" * len(columns)]
+    lines += ["| " + " | ".join(cell(q) for _, cell in columns) + " |" for q in rows]
+    return "\n".join(lines) + "\n"
+
+
+def qos_kinds(data):
+    """The qos:kinds block: a table for each kind of job, or one where both kinds get the same."""
+    tiers = {kind: rows for kind, rows in (data.get("tiers") or {}).items() if rows}
+    if not tiers:
+        raise ValueError(
+            "tiers is empty: the site's accounting file (slurm_accounting_file) names no QoS people use"
+        )
+    held = bool(data["policy"]["interactive_team_qos"]) and any(q["sessions"] for q in tiers.get("gpu") or [])
+    if len(tiers) == 2 and tiers["cpu"] == tiers["gpu"]:
+        return _tiers(tiers["gpu"], "잡", held)
+    return "\n".join(
+        f"**{KINDS[kind]}**\n\n{_tiers(rows, KINDS[kind], held and kind == 'gpu')}"
+        for kind, rows in tiers.items()
+    )
 
 
 def qos_by_time(data):
@@ -1245,22 +1295,17 @@ def shared_data(data):
 
 
 def sessions_rule(data):
-    """Which QoS a GPU session (srun, salloc) names: where submit checks it
-    (policy.interactive_team_qos) one of the tiers that take one (policy.session_qos), else a team's; nothing where no QoS is a team's
-    (none a person's own association grants)."""
-    named = [f"`--qos={name}`" for name in data["policy"].get("session_qos") or []]
-    if data["policy"]["interactive_team_qos"] and named:
-        return (
-            "`srun`이나 `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "
-            f"{' 또는 '.join(named)} 옵션을 지정하세요.\n"
-        )
+    """Which QoS a GPU session (srun, salloc) runs on: where submit checks it
+    (policy.interactive_team_qos) the tiers that take one (policy.session_qos), else a team's;
+    nothing where no QoS is a team's (none a person's own association grants)."""
+    checked = data["policy"]["interactive_team_qos"]
+    named = [f"`{name}`" for name in data["policy"].get("session_qos") or []]
+    if checked and named:
+        return f"`srun`과 `salloc`으로 여는 GPU 세션은 {', '.join(named)} QoS로만 사용할 수 있습니다.\n"
     if data.get("qos") is not None and not any(q.get("own") for q in data["qos"]):
         return ""
-    if data["policy"]["interactive_team_qos"]:
-        return (
-            "`srun`이나 `salloc`으로 여는 GPU 세션은 기본 QoS로 시작할 수 없습니다. "
-            "팀 QoS(`--qos=<팀 QoS>`)를 지정하세요.\n"
-        )
+    if checked:
+        return "`srun`과 `salloc`으로 여는 GPU 세션은 팀 QoS(`--qos=<팀 QoS>`)로만 사용할 수 있습니다.\n"
     return "`srun`이나 `salloc`으로 여는 GPU 세션에는 팀 QoS(`--qos=<팀 QoS>`)를 지정하세요.\n"
 
 
@@ -1613,6 +1658,8 @@ def body(data, name):
         return partitions_hardware(data)
     if name == "qos:table":
         return qos_table(data)
+    if name == "qos:kinds":
+        return qos_kinds(data)
     if name == "qos:by-time":
         return qos_by_time(data) + "\n"
     if kind == "name":

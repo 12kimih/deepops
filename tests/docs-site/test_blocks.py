@@ -501,15 +501,18 @@ class Blocks(unittest.TestCase):
     def test_the_sessions_rule_says_whether_submit_checks_it(self):
         on = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=True))
         off = dict(DATA, policy=dict(DATA["policy"], interactive_team_qos=False))
-        self.assertIn("기본 QoS로 시작할 수 없습니다", blocks.sessions_rule(on))
-        self.assertNotIn("거부", blocks.sessions_rule(off))
+        self.assertIn("팀 QoS(`--qos=<팀 QoS>`)로만 사용할 수 있습니다", blocks.sessions_rule(on))
+        self.assertIn("팀 QoS(`--qos=<팀 QoS>`)를 지정하세요", blocks.sessions_rule(off))
         # A cluster whose QoS are all open to everyone has no team QoS to name.
         tiers = [{"name": "low", "own": False}, {"name": "high", "own": False}]
         self.assertEqual(blocks.sessions_rule(dict(off, qos=tiers)), "")
         self.assertIn("팀 QoS", blocks.sessions_rule(dict(off, qos=[*tiers, {"name": "t", "own": True}])))
         # Named without the table of the QoS too, which a site may keep private.
         named = dict(on, policy=dict(on["policy"], session_qos=["high"]))
-        self.assertIn("`--qos=high` 옵션을 지정하세요", blocks.sessions_rule(named))
+        self.assertEqual(
+            blocks.sessions_rule(named),
+            "`srun`과 `salloc`으로 여는 GPU 세션은 `high` QoS로만 사용할 수 있습니다.\n",
+        )
 
     def test_the_running_limits_are_said_only_where_something_limits(self):
         """2026-12-22: a cluster without one told its people each QoS had its limits."""
@@ -1030,6 +1033,46 @@ class FromTheData(unittest.TestCase):
                 "`--time`이 하루 이하인 CPU 잡 (`--time`을 지정하지 않은 잡 포함), `--qos=high` 옵션을 지정한 GPU 잡 |",
             ],
         )
+
+    def test_each_kind_of_job_has_its_table_of_the_qos(self):
+        """2026-12-31: one table for both kinds gave a figure of the CPU jobs to the GPU jobs."""
+
+        def tier(name, days, **more):
+            return {"name": name, "default": name == "low", "max_seconds": days and days * 86400,
+                    "max_cpus_per_person": None, "team_gpus": False, "sessions": name == "high",
+                    "preempts": ["low"] if name == "high" else [],
+                    "preempted_by": ["high"] if name == "low" else [], **more}  # fmt: skip
+
+        policy = dict(self.data()["policy"], interactive_team_qos=True)
+        tiers = {"cpu": [tier("low", 7), tier("high", 1, max_cpus_per_person=1256)],
+                 "gpu": [tier("low", 1), tier("high", None, team_gpus=True)]}  # fmt: skip
+        got = blocks.body(dict(self.data(), policy=policy, tiers=tiers), "qos:kinds").splitlines()
+        self.assertEqual(
+            [line for line in got if line and not line.startswith("|--")],
+            [
+                "**CPU 잡**",
+                "| QoS | 최대 실행 시간 | 사용자당 CPU 한도 | 이 잡이 선점하는 잡 | 이 잡을 선점하는 잡 |",
+                "| `low` (기본값) | 7일 | 제한 없음 | 없음 | `high` QoS의 CPU 잡 |",
+                "| `high` | 하루 | 1,256개 | `low` QoS의 CPU 잡 | 없음 |",
+                "**GPU 잡**",
+                "| QoS | 최대 실행 시간 | GPU 한도 | GPU 잡 제출 방법 | 이 잡이 선점하는 잡 | 이 잡을 선점하는 잡 |",
+                "| `low` (기본값) | 하루 | 제한 없음 | `sbatch` | 없음 | `high` QoS의 GPU 잡 |",
+                "| `high` | 제한 없음 | 팀별 한도 | `sbatch`, `srun`, `salloc` | `low` QoS의 GPU 잡 | 없음 |",
+            ],
+        )
+        # One table where both kinds get the same, and a column only where it tells something.
+        alike = [tier("low", 7), tier("high", 7)]
+        policy = dict(policy, interactive_team_qos=False)
+        got = blocks.body(dict(self.data(), policy=policy, tiers={"cpu": alike, "gpu": alike}), "qos:kinds")
+        self.assertEqual(
+            got.splitlines()[::3],
+            [
+                "| QoS | 최대 실행 시간 | 이 잡이 선점하는 잡 | 이 잡을 선점하는 잡 |",
+                "| `high` | 7일 | `low` QoS의 잡 | 없음 |",
+            ],
+        )
+        with self.assertRaises(ValueError):
+            blocks.body(dict(self.data(), tiers={"cpu": [], "gpu": []}), "qos:kinds")
 
     def test_the_qos_by_time_is_said_in_one_line_shortest_first(self):
         """2026-12-20: two pages typed the time limits that pick a CPU job's QoS."""
