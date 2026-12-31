@@ -56,7 +56,7 @@ NOTES = [
 
 COMMAND = Command(
     "qos",
-    "the QoS levels, and what you and your team hold of each",
+    "the QoS levels, how much of each is in use, and which preempts which",
     [
         opt_me("only the QoS you may submit against"),
         opt_all("include QoS held by no user"),
@@ -73,7 +73,7 @@ COMMAND = Command(
     machine="--json",
     notes=NOTES,
     theme_env="QOS_THEME",
-    summary_ko="QoS마다 나와 팀의 사용량, 한도, 선점 관계",
+    summary_ko="QoS마다 사용량과 한도, 선점 관계",
 )
 
 

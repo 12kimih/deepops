@@ -83,10 +83,10 @@ pub fn command() -> Command {
         machine: Some("--json"),
         notes: NOTES.map(Into::into).to_vec(),
         theme_env: Some("QOS_THEME"),
-        summary_ko: "QoS마다 나와 팀의 사용량, 한도, 선점 관계".into(),
+        summary_ko: "QoS마다 사용량과 한도, 선점 관계".into(),
         ..Command::new(
             "qos",
-            "the QoS levels, and what you and your team hold of each",
+            "the QoS levels, how much of each is in use, and which preempts which",
             options,
         )
     }

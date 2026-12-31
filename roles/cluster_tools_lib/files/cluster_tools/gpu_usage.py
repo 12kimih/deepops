@@ -37,7 +37,6 @@ from .site import PATH as SITE_PATH
 from .site import info as site_info
 
 SOURCES = ("auto", "slurm", "prometheus")
-# Prometheus' series (rules/slurm.yml), labelled with the job as Slurm names it.
 # Prometheus' per-job series (rules/slurm.yml), labelled with the job as Slurm names it:
 # (figure, series, unit suffix of its keys). Utilisation says a kernel ran; SM activity
 # how much of the GPU it kept busy; memory and board power what it held and drew.
