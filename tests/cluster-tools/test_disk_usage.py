@@ -253,6 +253,41 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(disk_usage._level(3, 4, 10), "text")
         self.assertEqual(disk_usage._level(3, 0, 0), "text")
 
+    def test_the_scratch_list_fits_every_width_and_says_what_keeps_an_entry(self):
+        """Its rows were lines of their own beside the tables: they ran past the terminal."""
+        path = "/scratch/kim/a/rather/long/path/below/the/scratch/space/results.parquet"
+        entry = {"bytes": 2**30, "files": 3, "date": "2026-12-21"}
+        found = {"root": "/scratch", "stale_days": 60, "above_fill": 0.8, "removes": True,
+                 "count": 5, "files": 1210, "bytes": 2**32, "entries": [
+                     {**entry, "path": path, "state": "goes"},
+                     {**entry, "path": "/scratch/kim/b/", "state": "spared", "used": "2026-12-09"},
+                     {**entry, "path": "/scratch/kim/c", "state": "listed", "date": None},
+                     {**entry, "path": "/scratch/kim/d", "state": "gone"}]}  # fmt: skip
+        text = disk_usage.render_scratch(found, self.theme())
+        self.assertRegex(text, r"/scratch/kim/b/ +1G +3 +spared \(used 2026-12-09\)")
+        self.assertRegex(text, r"/scratch/kim/c +1G +3 +listed, no date")
+        self.assertRegex(text, r"\n +1 more +0 +1,198\n")
+        self.assertRegex(text, r"goes 2026-12-21")
+        said = " ".join(text.split())
+        self.assertIn("unused for 60 days 1,210 files, 4G", said)
+        self.assertIn("while /scratch is over 80% full", said)
+        self.assertNotIn("only reports", said)
+        for cols in (30, 45, 60, 80, 120):
+            with self.subTest(cols=cols):
+                shown = disk_usage.render_scratch(found, render.Theme(color=False, cols=cols))
+                self.assertLessEqual(max(map(render.width, shown.splitlines())), cols)
+        report = " ".join(disk_usage.render_scratch({**found, "removes": False}, self.theme()).split())
+        self.assertIn("would go 2026-12-21", report)
+        self.assertIn("nothing is removed", report)
+
+    def test_a_scratch_list_empty_or_unread_is_one_heading(self):
+        none = {"root": "/scratch", "count": 0, "files": 0, "bytes": 0, "entries": []}
+        self.assertIn("none listed for removal", disk_usage.render_scratch(none, self.theme()))
+        gone = {"root": "/scratch", "unread": "it does not answer now"}
+        text = disk_usage.render_scratch(gone, self.theme())
+        self.assertIn("not shown: it does not answer now", text)
+        self.assertEqual(len(text.splitlines()), 1)
+
     def test_nothing_counted_is_said(self):
         text = disk_usage.render(disk_usage.collect(FakePrometheus({}), "nobody", 10), self.theme())
         self.assertIn("no space of nobody is counted on any filesystem", text)

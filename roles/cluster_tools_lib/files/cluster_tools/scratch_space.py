@@ -6,7 +6,7 @@
                     (root, the service scratch-cleanup of roles/cluster_bot_access) the
                     record of the last run's removals, as JSON: SSH_ORIGINAL_COMMAND
                     `removed`, nothing else
-    show(...)       what of a person's is due to go, and when (usage storage)
+    listed(...)     what of a person's is due to go, and when (usage storage)
 
 The scratch space is for data in use. What nobody has used for stale_days (by the
 cleanup's clock, cluster_tools.cleanup: by default the latest of access, modification and
@@ -154,7 +154,6 @@ from .files import write_atomic, write_textfile
 from .prom import key, render
 from .prometheus import Error as PrometheusError
 from .prometheus import Prometheus
-from .render import size
 from .accounts import service_uids, uid_min, unnamed
 
 DAY = 86400
@@ -1228,111 +1227,75 @@ def list_row(line):
     return parts[0], int(parts[1]), int(parts[2]), unescape(parts[3])
 
 
-def read_list(text, settings=None):
-    """(stale_days, [(due date, bytes, files, path)]) of a list file's TEXT; SETTINGS
-    (a dict), when given, gets its header's words (stale_days, mode, clock, above_fill)."""
-    stale, rows = None, []
-    for line in text.splitlines():
+def read_list(lines, top=None):
+    """{"settings", "rows", "entries", "files", "bytes"} of a list file's LINES: its header's
+    words (stale_days, mode, clock, above_fill), its first TOP entries (all of them where
+    None) as list_row gives them, and how many entries, files and bytes all of it holds."""
+    found = {"settings": {}, "rows": [], "entries": 0, "files": 0, "bytes": 0}
+    for line in lines:
         if line.startswith("#"):
             for word in line[1:].split():
                 name, sep, value = word.partition("=")
                 if sep and name in ("stale_days", "mode", "clock", "above_fill"):
-                    if settings is not None:
-                        settings[name] = value
-                    if name == "stale_days":
-                        stale = int(value)
+                    found["settings"][name] = value
             continue
         row = list_row(line)
         if row:
-            rows.append(row)
-    return stale, rows
+            found["entries"] += 1
+            found["bytes"] += row[1]
+            found["files"] += row[2]
+            if top is None or len(found["rows"]) < top:
+                found["rows"].append(row)
+    return found
 
 
-def summarize_list(lines):
-    """(files, bytes, first due date or None) of a list file's LINES: the totals `usage
-    disk` gives for the entries past the ones it shows."""
-    n, total, first = 0, 0, None
-    for line in lines:
-        row = list_row(line)
-        if row:
-            n, total = n + row[2], total + row[1]
-            if row[0] != NO_DATE:
-                first = row[0] if first is None or row[0] < first else first
-    return n, total, first
+# What an entry of a person's list is now: it goes on its date, it has none, it was used since
+# the list was written, it is no longer there.
+GOES, LISTED, SPARED, GONE = "goes", "listed", "spared", "gone"
 
 
-def show(host, root, login, now, list_name=LIST_NAME, top=None):
-    """What of LOGIN's is due to go, each entry looked at again (a file by the list's
-    clock, a folder by its own modification time; a file used deep in a folder shows at
-    the next run): (text, exit status). With TOP, only the first TOP entries are
-    looked at and listed (the counts say the rest)."""
-    path = os.path.join(root, login, list_name)
-    said = {}
+def listed(host, root, login, now, list_name=LIST_NAME, top=None):
+    """What of LOGIN's the cleanup of ROOT has listed, each entry looked at again (a file by
+    the list's clock, a folder by its own modification time; a file used deep in a folder
+    shows at the next run), or None where nothing is: {"stale_days", "removes" (false
+    while the cleanup only reports), "above_fill" (the fill dates are given over, or None),
+    "count", "files", "bytes" (of all of it), "entries": [{"path", "bytes", "files", "state",
+    "date" (its removal date, or None), "used" (the day it was used, of one spared)}]}, the
+    first TOP entries. A path is as a person reads it: on one line, a byte that is no UTF-8
+    as \\xNN."""
     try:
-        with open(path, encoding="utf-8", errors="surrogateescape") as f:
-            if top is None:
-                stale, rows = read_list(f.read(), said)
-                listed = None
-            else:
-                head_lines = []
-                for line in f:
-                    head_lines.append(line)
-                    if sum(1 for x in head_lines if not x.startswith("#")) >= top:
-                        break
-                stale, rows = read_list("".join(head_lines), said)
-                rest_n, rest_b, _ = summarize_list(f)
-                listed = (
-                    (sum(r[2] for r in rows) + rest_n, sum(r[1] for r in rows) + rest_b) if rest_n else None
-                )
+        with open(os.path.join(root, login, list_name), encoding="utf-8", errors="surrogateescape") as f:
+            found = read_list(f, top)
     except FileNotFoundError:
-        return f"Nothing of yours on {root} is due for removal.\n", 0
-    stale = stale or 60
-    cutoff = now - stale * DAY
+        return None
+    said = found["settings"]
+    stale = int(said.get("stale_days", 0)) or 60
     clock = said.get("clock", cleanup.ACCESS)
-    acts = enforcement.acts(said.get("mode", enforcement.ENFORCE))
-    out, due_n, due_b, open_n, open_b, spared = [], 0, 0, 0, 0, 0
-    for date, nbytes, n, p in rows:
-        folder = p.endswith(os.sep)
+    entries = []
+    for date, nbytes, n, path in found["rows"]:
+        folder = path.endswith(os.sep)
+        shown = os.fsencode(escape(path)).decode("utf-8", "backslashreplace")
+        entry = {"path": shown, "bytes": nbytes, "files": n, "state": GONE,
+                 "date": None if date == NO_DATE else date}  # fmt: skip
         try:
-            st = host.lstat(p.rstrip(os.sep) if folder else p)
+            st = host.lstat(path.rstrip(os.sep) if folder else path)
         except OSError:
-            status = "gone"
+            pass
         else:
             used = dir_use(st, clock) if folder else last_use(st, clock)
-            if used >= cutoff:
-                status = f"spared (used {time.strftime('%Y-%m-%d', time.localtime(used))})"
-                spared += 1
-            elif date == NO_DATE:
-                status = "listed, no date"
-                open_n += n
-                open_b += nbytes
+            if used >= now - stale * DAY:
+                entry.update(state=SPARED, used=time.strftime("%Y-%m-%d", time.localtime(used)))
             else:
-                status = f"goes {date}" if acts else f"would go {date}"
-                due_n += n
-                due_b += nbytes
-        out.append(f"{status:<26} {size(nbytes):>8} {n:>9,}  {escape(p)}")
-    whole = " A folder (ending in /) goes whole, and using any file in it keeps it whole."
+                entry["state"] = GOES if entry["date"] else LISTED
+        entries.append(entry)
     try:  # the list is its owner's file: a header word they changed is no level
-        level = float(said.get("above_fill", ""))
+        level = float(said.get("above_fill", "")) or None
     except ValueError:
         level = None
-    if level:
-        whole += (f" While {root} is over {100 * level:g}% full the files unused longest get a date, and you a DM;"
-                  " without a date nothing goes.")  # fmt: skip
-    if not acts:
-        whole += f" The cleanup is on {said.get('mode')}: nothing is removed; each date is when it would go."
-    head = (
-        f"Files of yours on {root} unused for {stale} days: each with a date goes then unless you use it"
-        f" (read or write) before. {due_n:,} due ({size(due_b)}), {open_n:,} without a date ({size(open_b)}),"
-        f" {spared} spared since the list was written." + whole
-    )
-    if listed:
-        head = (
-            f"Files of yours on {root} unused for {stale} days: {listed[0]:,} listed ({size(listed[1])}),"
-            f" each with a date going then unless you use it (read or write) before.{whole} The first {len(rows)}"
-            " entries:"
-        )
-    return "\n".join([head, "", f"{'STATUS':<26} {'SIZE':>8} {'FILES':>9}  PATH", *out]) + "\n", 0
+    return {"stale_days": stale, "above_fill": level,
+            "removes": enforcement.acts(said.get("mode", enforcement.ENFORCE)),
+            "count": found["entries"], "files": found["files"], "bytes": found["bytes"],
+            "entries": entries}  # fmt: skip
 
 
 USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check] | serve"
@@ -1340,7 +1303,7 @@ USAGE = "python3 -m cluster_tools.scratch_space CONFIG.json purge [--check] | se
 
 def main(argv=None):
     """The cleanup, as root from its timer (scratch-space-purge.service): what each person
-    sees of it is usage storage (cluster_tools.disk_usage, through show above)."""
+    sees of it is usage storage (cluster_tools.disk_usage, through listed above)."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[1:] not in (["purge"], ["purge", "--check"], ["serve"]):
         print(f"usage: {USAGE}", file=sys.stderr)

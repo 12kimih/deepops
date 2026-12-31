@@ -6,10 +6,9 @@ use std::time::Duration;
 use ct_site::enforcement::Mode;
 use ct_sys::proc::{Call, Error as ProcError};
 use ct_sys::time;
-use ct_term::measure::size;
 use ct_text::Json;
-use ct_text::json;
-use ct_text::number::{float, general, grouped, parse_float, parse_int, truncate};
+use ct_text::json::{self, Map};
+use ct_text::number::{float, parse_float, parse_int, truncate};
 use ct_text::text::{lines, partition, repr, strip, words};
 use ct_walk::Clock;
 
@@ -36,6 +35,15 @@ struct Row {
     path: String,
 }
 
+fn whole(text: &str) -> Result<i64, Error> {
+    parse_int(text).ok_or_else(|| {
+        Error::Broken(format!(
+            "invalid literal for int() with base 10: {}",
+            repr(text)
+        ))
+    })
+}
+
 /// The entry of a line; None for a comment.
 fn row(line: &str) -> Result<Option<Row>, Error> {
     if line.starts_with('#') {
@@ -45,205 +53,193 @@ fn row(line: &str) -> Result<Option<Row>, Error> {
     let &[date, bytes, files, path] = parts.as_slice() else {
         return Ok(None);
     };
-    let figure = |text: &str| {
-        parse_int(text).ok_or_else(|| {
-            Error::Broken(format!(
-                "invalid literal for int() with base 10: {}",
-                repr(text)
-            ))
-        })
-    };
     Ok(Some(Row {
         date: date.to_owned(),
-        bytes: figure(bytes)?,
-        files: figure(files)?,
+        bytes: whole(bytes)?,
+        files: whole(files)?,
         path: unescape(path),
     }))
 }
 
-/// A list file as read: what its header says of the cleanup, and its entries.
+/// A list file as read: what its header says of the cleanup, its first entries, and how many
+/// entries, files and bytes all of it holds.
 #[derive(Debug, Clone, Default)]
 struct List {
-    stale_days: Option<i64>,
     /// The header's words. The file is its owner's, who may have changed them.
     settings: BTreeMap<String, String>,
     rows: Vec<Row>,
+    count: usize,
+    all: Amount,
 }
 
-fn read_list(text: &str) -> Result<List, Error> {
+fn read_list(text: &str, top: Option<usize>) -> Result<List, Error> {
     let mut list = List::default();
-    for line in lines(text) {
+    for line in text.split_inclusive('\n') {
         let Some(comment) = line.strip_prefix('#') else {
-            list.rows.extend(row(line)?);
+            let Some(row) = row(line)? else { continue };
+            list.count += 1;
+            list.all.add(row.files, row.bytes);
+            if top.is_none_or(|top| list.rows.len() < top) {
+                list.rows.push(row);
+            }
             continue;
         };
         for word in words(comment) {
             let (name, value) = partition(word, "=");
-            if !word.contains('=')
-                || !matches!(name, "stale_days" | "mode" | "clock" | "above_fill")
+            if word.contains('=') && matches!(name, "stale_days" | "mode" | "clock" | "above_fill")
             {
-                continue;
-            }
-            list.settings.insert(name.to_owned(), value.to_owned());
-            if name == "stale_days" {
-                list.stale_days = Some(parse_int(value).ok_or_else(|| {
-                    Error::Broken(format!(
-                        "invalid literal for int() with base 10: {}",
-                        repr(value)
-                    ))
-                })?);
+                list.settings.insert(name.to_owned(), value.to_owned());
             }
         }
     }
     Ok(list)
 }
 
-/// The text a person is shown, in which a name's odd bytes are kept.
+/// What an entry of a person's list is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shown(String);
+pub enum Fate {
+    /// It goes on its date.
+    Goes(String),
+    /// It has no date.
+    Listed,
+    /// It was used since the list was written, on this day.
+    Spared(String),
+    /// It is no longer there.
+    Gone,
+}
 
-impl Shown {
-    /// The text as it goes to a terminal or a file, each name as its own bytes.
-    pub fn bytes(&self) -> Vec<u8> {
-        names::bytes(&self.0)
+/// An entry of a person's list, its path as they read it: on one line, a byte that is no text
+/// as `\xNN`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unused {
+    pub path: String,
+    pub bytes: i64,
+    pub files: i64,
+    pub state: Fate,
+    /// Its removal date.
+    pub date: Option<String>,
+}
+
+/// What of a person's the cleanup of a scratch space has listed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub stale_days: i64,
+    /// The fill over which dates are given.
+    pub above_fill: Option<f64>,
+    /// False while the cleanup only reports.
+    pub removes: bool,
+    /// How many entries, files and bytes all of it holds.
+    pub count: usize,
+    pub files: i64,
+    pub bytes: i64,
+    /// The first of them.
+    pub entries: Vec<Unused>,
+}
+
+impl Unused {
+    fn to_json(&self) -> Json {
+        let mut fields = Map::new();
+        fields.insert("path", self.path.as_str().into());
+        fields.insert("bytes", self.bytes.into());
+        fields.insert("files", self.files.into());
+        let state = match &self.state {
+            Fate::Goes(_) => "goes",
+            Fate::Listed => "listed",
+            Fate::Spared(_) => "spared",
+            Fate::Gone => "gone",
+        };
+        fields.insert("state", state.into());
+        fields.insert("date", self.date.as_deref().into());
+        if let Fate::Spared(used) = &self.state {
+            fields.insert("used", used.as_str().into());
+        }
+        Json::Map(fields)
     }
 }
 
-/// The entries of a list that is cut after so many, and the files and bytes of all of it where
-/// some are not shown.
-fn cut(text: &str, top: usize) -> Result<(List, Option<Amount>), Error> {
-    let (mut head, mut shown, mut rest) = (String::new(), 0, text);
-    // One line at least, as reading them one by one takes one before it counts.
-    while !rest.is_empty() {
-        let end = rest.find('\n').map_or(rest.len(), |at| at + 1);
-        let (line, tail) = rest.split_at(end);
-        head.push_str(line);
-        rest = tail;
-        shown += usize::from(!line.starts_with('#'));
-        if shown >= top {
-            break;
-        }
+impl Listed {
+    /// The list as the keys of --json.
+    pub fn figures(&self) -> Map {
+        let mut fields = Map::new();
+        fields.insert("stale_days", self.stale_days.into());
+        fields.insert("above_fill", self.above_fill.into());
+        fields.insert("removes", self.removes.into());
+        fields.insert("count", number(self.count).into());
+        fields.insert("files", self.files.into());
+        fields.insert("bytes", self.bytes.into());
+        let entries = self.entries.iter().map(Unused::to_json);
+        fields.insert("entries", Json::List(entries.collect()));
+        fields
     }
-    let list = read_list(&head)?;
-    let mut all = Amount::default();
-    for line in rest.split_inclusive('\n') {
-        if let Some(row) = row(line)? {
-            all.add(row.files, row.bytes);
-        }
-    }
-    if all.files == 0 {
-        return Ok((list, None));
-    }
-    for row in &list.rows {
-        all.add(row.files, row.bytes);
-    }
-    Ok((list, Some(all)))
 }
 
-/// What of a person's is due to go, each entry looked at again: a file by the list's clock, a
-/// folder by its own change (a file used deep in it shows at the next run). With `top` only so
-/// many entries are looked at and listed.
-pub fn show(
+fn number(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+/// What of a person's the cleanup has listed, each entry looked at again: a file by the list's
+/// clock, a folder by its own change (a file used deep in it shows at the next run). With `top`
+/// only so many entries are looked at. None where nothing is listed.
+pub fn listed(
     root: &str,
     login: &str,
     now: f64,
     list_name: &str,
     top: Option<usize>,
-) -> Result<Shown, Error> {
+) -> Result<Option<Listed>, Error> {
     let path = joined(&joined(root, login), list_name);
     let bytes = match std::fs::read(names::path(&path)) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Shown(format!(
-                "Nothing of yours on {root} is due for removal.\n"
-            )));
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(Error::at(&path, error)),
     };
     let text = names::text(std::os::unix::ffi::OsStrExt::from_bytes(bytes.as_slice()));
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let (list, listed) = match top {
-        None => (read_list(&text)?, None),
-        Some(top) => cut(&text, top)?,
-    };
-    let stale = list
-        .stale_days
-        .filter(|&days| days != 0)
-        .unwrap_or(STALE_DAYS);
+    let list = read_list(&text, top)?;
     let said = |name: &str| list.settings.get(name).map(String::as_str);
+    let stale_days = said("stale_days")
+        .map_or(Ok(0), whole)
+        .map(|days| if days == 0 { STALE_DAYS } else { days })?;
     let clock = if said("clock") == Some("modification") {
         Clock::Modification
     } else {
         Clock::Access
     };
-    let enforce = Mode::Enforce.to_string();
-    let mode = said("mode").unwrap_or(&enforce);
-    let acts = mode == enforce;
-    let cutoff = now - float(stale) * DAY;
-    let (mut due, mut open, mut spared) = (Amount::default(), Amount::default(), 0_usize);
-    let mut table = Vec::with_capacity(list.rows.len());
-    for row in &list.rows {
+    let cutoff = now - float(stale_days) * DAY;
+    let entries = list.rows.iter().map(|row| {
         let folder = row.path.ends_with('/');
-        let status = match Entry::at(row.path.trim_end_matches('/')) {
-            Err(_) => "gone".to_owned(),
+        let date = (row.date != NO_DATE).then(|| row.date.clone());
+        let state = match Entry::at(row.path.trim_end_matches('/')) {
+            Err(_) => Fate::Gone,
             Ok(entry) => {
                 let used = used(&entry, folder, clock);
                 if used >= cutoff {
-                    spared += 1;
-                    let day = time::day(time::local(truncate(used.floor())));
-                    format!("spared (used {day})")
-                } else if row.date == NO_DATE {
-                    open.add(row.files, row.bytes);
-                    "listed, no date".to_owned()
+                    Fate::Spared(time::day(time::local(truncate(used.floor()))))
                 } else {
-                    due.add(row.files, row.bytes);
-                    let goes = if acts { "goes" } else { "would go" };
-                    format!("{goes} {}", row.date)
+                    date.clone().map_or(Fate::Listed, Fate::Goes)
                 }
             }
         };
-        table.push(format!(
-            "{status:<26} {:>8} {:>9}  {}",
-            size(float(row.bytes)),
-            grouped(row.files),
-            escape(&row.path)
-        ));
-    }
-    let mut whole =
-        " A folder (ending in /) goes whole, and using any file in it keeps it whole.".to_owned();
-    // A word its owner changed is no level.
-    let level = said("above_fill").and_then(parse_float);
-    if let Some(level) = level.filter(|&level| level != 0.0) {
-        let more = format!(
-            " While {root} is over {}% full the files unused longest get a date, and you a DM; without a date nothing goes.",
-            general(100.0 * level, 6)
-        );
-        whole.push_str(&more);
-    }
-    if !acts {
-        let more = format!(
-            " The cleanup is on {mode}: nothing is removed; each date is when it would go."
-        );
-        whole.push_str(&more);
-    }
-    let head = match listed {
-        None => format!(
-            "Files of yours on {root} unused for {stale} days: each with a date goes then unless you use it (read or write) before. {} due ({}), {} without a date ({}), {spared} spared since the list was written.{whole}",
-            grouped(due.files),
-            size(float(due.bytes)),
-            grouped(open.files),
-            size(float(open.bytes)),
-        ),
-        Some(all) => format!(
-            "Files of yours on {root} unused for {stale} days: {} listed ({}), each with a date going then unless you use it (read or write) before.{whole} The first {} entries:",
-            grouped(all.files),
-            size(float(all.bytes)),
-            list.rows.len()
-        ),
-    };
-    let columns = format!("{:<26} {:>8} {:>9}  PATH", "STATUS", "SIZE", "FILES");
-    let all = [vec![head, String::new(), columns], table].concat();
-    Ok(Shown(all.join("\n") + "\n"))
+        Unused {
+            path: names::shown(&escape(&row.path)),
+            bytes: row.bytes,
+            files: row.files,
+            state,
+            date,
+        }
+    });
+    Ok(Some(Listed {
+        stale_days,
+        // A word its owner changed is no level.
+        above_fill: said("above_fill")
+            .and_then(parse_float)
+            .filter(|level| *level != 0.0),
+        removes: said("mode").is_none_or(|mode| mode == Mode::Enforce.to_string()),
+        count: list.count,
+        files: list.all.files,
+        bytes: list.all.bytes,
+        entries: entries.collect(),
+    }))
 }
 
 /// When an entry of a list was last used: a folder by its own change, whatever stands there now.
@@ -376,28 +372,17 @@ mod tests {
     #[test]
     fn a_list_reads_back_its_header_and_entries() {
         let text = "# x\n# stale_days=30 grace_days=2 mode=report other=1\n2026-01-02\t5\t1\t/s/a\\tb\n-\t7\t2\t/s/d/\nshort\n";
-        let list = read_list(text).unwrap();
-        assert_eq!(list.stale_days, Some(30));
+        let list = read_list(text, None).unwrap();
+        assert_eq!(list.settings["stale_days"], "30");
         assert_eq!(list.settings["mode"], "report");
         let paths: Vec<&str> = list.rows.iter().map(|row| row.path.as_str()).collect();
         assert_eq!(paths, ["/s/a\tb", "/s/d/"]);
-        let (list, all) = cut(text, 1).unwrap();
-        assert_eq!(
-            (list.rows.len(), all),
-            (
-                1,
-                Some(Amount {
-                    files: 3,
-                    bytes: 12
-                })
-            )
-        );
+        let list = read_list(text, Some(1)).unwrap();
+        assert_eq!((list.rows.len(), list.count), (1, 2));
+        assert_eq!((list.all.files, list.all.bytes), (3, 12));
         // The list is its owner's, who may write any figure into it.
         let largest = format!("-\t{0}\t{0}\t/a\n-\t{0}\t{0}\t/b\n", i64::MAX);
-        let (_, all) = cut(&largest, 1).unwrap();
-        assert_eq!(
-            all.map(|all| (all.files, all.bytes)),
-            Some((i64::MAX, i64::MAX))
-        );
+        let all = read_list(&largest, Some(1)).unwrap().all;
+        assert_eq!((all.files, all.bytes), (i64::MAX, i64::MAX));
     }
 }

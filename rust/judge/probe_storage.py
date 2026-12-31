@@ -26,9 +26,8 @@ FIGURES = ("0", "7", "-64", "42949672960", "") * 4 + ("x", " 5 ", "1_0")
 TEXTS = ("apps", "root", "%EC%9D%B4%20", "%ff", "a%zz", "100%", "", "학습")
 
 
-def _show(root, login, now, name, top):
-    text, status = scratch_space.show(scratch_space.Host(), root, login, now, name, top)
-    return [text, status]
+def _listed(root, login, now, name, top):
+    return scratch_space.listed(scratch_space.Host(), root, login, now, name, top)
 
 
 def _record(where, host):
@@ -45,7 +44,7 @@ FUNCTIONS = {
     "filesystem_attributes": storage_scale.filesystem_attributes,
     "user_quotas": storage_scale.user_quotas,
     "client_argv": bot_serve.client_argv,
-    "scratch_show": _show,
+    "scratch_listed": _listed,
     "removed_units": scratch_space.removed_units,
     "removed_record": _record,
 }
@@ -146,7 +145,7 @@ def calls(made):
     return {
         **dict.fromkeys(("scale_records", "filesets", "fileset_quota", "filesystem_attributes", "user_quotas"), lambda: [listing(made)]),
         "client_argv": lambda: [words() for _ in range(5)],
-        "scratch_show": lambda: shown(made),
+        "scratch_listed": lambda: shown(made),
         "removed_units": lambda: [record(made), made.r.choice(("alice", "alice", "bob", "carol")), made.r.choice((5, 5.9, 6))],
         "removed_record": lambda: kept(made),
     }  # fmt: skip

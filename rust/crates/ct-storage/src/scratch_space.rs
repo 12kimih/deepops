@@ -33,7 +33,7 @@ use ct_text::json::{self, Map, Style, dumps};
 use ct_text::text::of_file;
 use ct_walk::{Folders, clock_known};
 
-pub use show::{Shown, Unit, removed_record, removed_units, show};
+pub use show::{Fate, Listed, Unit, Unused, listed, removed_record, removed_units};
 
 use crate::bot_serve::{asked, joined, request};
 use crate::fault::Error;

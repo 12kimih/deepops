@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use ct_cli::{Command, Opt, Said, run_main};
 use ct_site::Site;
-use ct_storage::{Error as Fault, scratch_space};
+use ct_storage::{Error as Fault, scratch_space, scratch_space::Listed};
 use ct_sys::exits::{CANNOT_RUN, Failure, Judges, UNKNOWN};
 use ct_sys::{output, shares};
+use ct_text::Json;
 use ct_text::number::parse_int;
 
 use self::read::Asked;
@@ -83,7 +84,7 @@ pub fn command() -> Command {
         )
         .checked("int", |text| parse_int(text).is_some()),
         Opt::json(
-            Said::from("one object, schema 1 (below): space, folders, sizes, scans")
+            Said::from("one object, schema 1 (below): space, folders, sizes, scans, shared")
                 .and_where("scratch", ", scratch"),
         ),
     ];
@@ -166,34 +167,39 @@ struct Storage {
     shared: Vec<Part>,
 }
 
-/// The scratch cleanup's view of the person's files; nothing without a scratch space here. The
-/// names in it are bytes, whatever they are.
-fn scratch(asked: &rules::Asked<'_>, top: usize) -> Result<Vec<u8>, Failure> {
+/// The scratch cleanup's list of a person's files on a scratch space, or why it cannot be read.
+struct Scratch {
+    root: String,
+    list: Result<Option<Listed>, String>,
+}
+
+/// The list of the person's; None where this cluster has no scratch space, or it is not here.
+fn scratch(asked: &rules::Asked<'_>, top: usize) -> Result<Option<Scratch>, Failure> {
     let root = asked
         .part("scratch")
         .map_or("", |part| part.get("root").text());
     if root.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !shares::answers(Path::new(root), SCRATCH_WAIT)? {
-        let why = format!("\n{root} does not answer now, so its cleanup's list is left out.\n");
-        return Ok(why.into_bytes());
-    }
-    if !shares::is_dir(Path::new(root))? {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let user = asked.user;
-    match scratch_space::show(root, user, asked.now, LIST_NAME, Some(top)) {
-        Ok(shown) => Ok([b"\n", shown.bytes().as_slice()].concat()),
-        // The list is in the person's own directory: the counts above are for everyone.
-        Err(Fault::System { error, .. }) if error.kind() == ErrorKind::PermissionDenied => {
-            let why = format!(
-                "\nThe file by file list is in {user}'s own directory: only they can read it.\n"
-            );
-            Ok(why.into_bytes())
+    let list = if !shares::answers(Path::new(root), SCRATCH_WAIT)? {
+        Err("it does not answer now".to_owned())
+    } else if !shares::is_dir(Path::new(root))? {
+        return Ok(None);
+    } else {
+        match scratch_space::listed(root, user, asked.now, LIST_NAME, Some(top)) {
+            Ok(list) => Ok(list),
+            // The list is in the person's own directory: the counts above are for everyone.
+            Err(Fault::System { error, .. }) if error.kind() == ErrorKind::PermissionDenied => Err(
+                format!("it is in {user}'s own directory, which only they can read"),
+            ),
+            Err(error) => return Err(error.ends(usage_command())),
         }
-        Err(error) => Err(error.ends(usage_command())),
-    }
+    };
+    Ok(Some(Scratch {
+        root: root.to_owned(),
+        list,
+    }))
 }
 
 fn show(words: Vec<String>) -> Result<u8, Failure> {
@@ -223,22 +229,24 @@ fn show(words: Vec<String>) -> Result<u8, Failure> {
         rules::scratch(&asked).or_else(|why| why.row(asked.language, "scratch-purge"))?,
     ];
     let listed = scratch(&asked, top)?;
+    let mut figures = storage.figures();
+    figures.insert(
+        "scratch",
+        listed.as_ref().map_or(Json::Null, Scratch::to_json),
+    );
     let shown = Shown {
         command: name,
         user: &context.user,
         rows: &rows,
-        figures: storage.figures(),
+        figures,
     };
-    let json = args.on("json");
-    let status = shown.emit(json, || {
+    shown.emit(args.on("json"), || {
         let title = format!("Storage of {}", context.user);
+        let files = listed.map_or_else(String::new, |listed| listed.render(&theme));
         table(&rows, &theme, &title, Lines::Every)
             + &storage.render(&theme, &context.user, asked.now)
-    })?;
-    if !json {
-        output::write_bytes(&listed)?;
-    }
-    Ok(status)
+            + &files
+    })
 }
 
 pub fn main(words: Vec<String>) -> ExitCode {

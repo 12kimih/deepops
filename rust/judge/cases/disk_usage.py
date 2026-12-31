@@ -1,5 +1,6 @@
 """usage storage: a person's space, folders and shared data, and the disk rule for them."""
 
+import os
 import random
 
 import stub
@@ -161,6 +162,24 @@ def scratch(add, every, mine):
             path.write_bytes(b"x" * 100)
 
     files = {"scratch/ann/.purge-list": rows}
+    head = "# stale_days=60 grace_days=14 mode={} clock=access above_fill={}\\n"
+    long = "".join(
+        f"2026-12-30\t{n}\t{n}\t{{dir}}/scratch/ann/a/long/way/down/to/a/folder/{n}/\n" for n in range(1, 14)
+    )
+
+    def stands(top):
+        rooted(top)
+        for n in range(1, 9):
+            path = top / f"scratch/ann/a/long/way/down/to/a/folder/{n}"
+            path.mkdir(parents=True)
+            days = 1 if n == 3 else 400
+            os.utime(path, (NOW - days * 86400, NOW - days * 86400))
+        os.utime(top / "scratch/ann/b", (NOW - 400 * 86400, NOW - 400 * 86400))
+
+    for mode, fill in (("enforce", "0.8"), ("report", ""), ("enforce", "x")):
+        for args in ((), ("--json",), ("--top", "3"), ("--top", "30")):
+            for cols in ("50", "100"):
+                add(f"a scratch list on {mode}, {fill or 'no'} fill, {args} in {cols}", args, every, [mine], files={"scratch/ann/.purge-list": head.format(mode, fill) + long + "-\t9\t1\t{dir}/scratch/ann/b\n"}, prepare=stands, env={"COLUMNS": cols}, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
     for args in ((), ("--json",), ("--top", "1")):
         add(f"a scratch space {args}", args, every, [mine], files=files, prepare=rooted, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
     add("a scratch space with nothing listed", (), every, [mine], files={"scratch/ann/x": ""}, rules={"scratch": {**SCRATCH, "root": "{dir}/scratch"}})  # fmt: skip
@@ -185,7 +204,13 @@ BREAKS = [
     ("disk_usage", 'if s["where"] in shown]', "]"),
     ("disk_usage", "if increases.get(k, {}).get(\"bytes\") else", "if increases.get(k) else"),
     ("disk_usage", "    except PermissionError:\n        # The list", "    except KeyError:\n        # The list"),
-    ("disk_usage", "does not answer now, so", "does not answer, so"),
+    ("disk_usage", "it does not answer now", "it does not answer"),
+    ("disk_usage", 'if entry["state"] == "spared":', "if False:"),
+    ("disk_usage", "more = found[\"count\"] - len(entries)", "more = 0"),
+    ("disk_usage", "    if not removes:\n        notes", "    if removes:\n        notes"),
+    ("disk_usage", 'if found["above_fill"]:', "if True:"),
+    ("scratch_space", "entry[\"state\"] = GOES if entry[\"date\"] else LISTED", "entry[\"state\"] = GOES"),
+    ("scratch_space", "if top is None or len(found[\"rows\"]) < top:", "if True:"),
     ("rules", 'disk_report.consequences(bool(rule.get("holds_on")))', "disk_report.consequences(True)"),
     ("rules", "if user in data.get(\"owners\", {}).get(k, ()) or disk_report.parts_of(data, k, user)", "if user in data.get(\"owners\", {}).get(k, ())"),
     ("rules", "_disk_limit(entry, False), \"warn\"", "_disk_limit(entry), \"warn\""),

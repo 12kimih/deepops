@@ -218,15 +218,17 @@ The cleanup follows no symbolic link and enters no other filesystem.
   each file again as you run it (a folder by its own modification time; a file used deep
   inside a folder shows at the next run). A folder is one line, its path ending in `/`:
   it goes whole, and using any file in it keeps it whole. On `report` each says
-  "would go" and the text says nothing is removed.
+  "would go" and a line says nothing is removed. `--json` has the same under `scratch`.
 
   ```text
-  Files of yours on /scratch unused for 60 days: each with a date goes then unless you use it (read or write) before. 41,212 due (1.4T), 0 without a date (0), 1 spared since the list was written. A folder (ending in /) goes whole, and using any file in it keeps it whole.
-
-  STATUS                         SIZE     FILES  PATH
-  goes 2026-12-21                1.2T    41,211  /scratch/alice/run3/
-  goes 2026-12-21                 96G         1  /scratch/alice/old-dataset.tar
-  spared (used 2026-12-09)        12G         1  /scratch/alice/eval/results.parquet
+  ▎Files unused on /scratch                         unused for 60 days   41,213 files, 1.4T
+  PATH                                SIZE  FILES STATUS
+  ─────────────────────────────────────────────────────────────────────────────────────────
+  /scratch/alice/run3/                1.2T 41,211 goes 2026-12-21
+  /scratch/alice/old-dataset.tar       96G      1 goes 2026-12-21
+  /scratch/alice/eval/results.parquet  12G      1 spared (used 2026-12-09)
+  Using an entry (reading or writing it) before its date keeps it. A folder (ending in /)
+    goes whole, and using any file in it keeps it whole.
   ```
 
 - The same list is a file in your directory, `/scratch/<login>/.purge-list` (date, size,

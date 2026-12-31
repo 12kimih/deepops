@@ -388,8 +388,9 @@ class Cleanup(Base):
         old = self.file(name, 70)
         self.file("alice/live", 1)  # so the due file is its own line
         self.run_at(NOW)
-        text, _ = ss.show(Host(), self.root, "alice", NOW)
-        self.assertIn(ss.escape(old), text)
+        found = ss.listed(Host(), self.root, "alice", NOW)
+        shown = ss.escape(old).replace(os.fsdecode(b"\xff"), "\\xff")
+        self.assertEqual([e["path"] for e in found["entries"]], [shown], "any byte as text")
         self.run_at(NOW + 15 * DAY)
         self.assertFalse(os.path.lexists(old))
 
@@ -404,9 +405,10 @@ class Cleanup(Base):
         self.file("alice/live", 1)
         self.run_at(NOW)
         listing = Path(self.root, "alice", ".purge-list").read_bytes().decode()
-        rows = ss.read_list(listing)[1]
+        rows = ss.read_list(listing.split("\n"))["rows"]
         self.assertEqual([r[3] for r in rows], [self.path(f"alice/{name}/")])
-        self.assertEqual(len(ss.show(Host(), self.root, "alice", NOW)[0].splitlines()), 4)
+        (entry,) = ss.listed(Host(), self.root, "alice", NOW)["entries"]
+        self.assertEqual(len(entry["path"].splitlines()), 1)
         used = "new\nremove /etc/passwd"
         self.file(f"alice/{name}/{used}", 0, data=b"")
         due = {self.path(f"alice/{name}"): {**self.due()[self.path(f"alice/{name}")]}}
@@ -507,7 +509,7 @@ class Listing(Base):
 
     def rows(self, login="alice"):
         with open(os.path.join(self.root, login, ss.LIST_NAME), encoding="utf-8") as f:
-            return ss.read_list(f.read())[1]
+            return ss.read_list(f)["rows"]
 
     def test_a_folder_all_unused_is_one_line_and_one_unit(self):
         for n in range(1000):
@@ -578,13 +580,13 @@ class Listing(Base):
             self.file(f"alice/d/f{n}", 70, b"x" * 1024)
         self.file("alice/live", 1)
         self.run_at(NOW)
-        text, _ = ss.show(Host(), self.root, "alice", NOW)
-        self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +3K +3  " + os.path.join(self.root, "alice", "d") + "/")
-        self.assertIn("3 due", text)
-        self.assertIn("using any file in it keeps it whole", text)
+        (entry,) = ss.listed(Host(), self.root, "alice", NOW)["entries"]
+        self.assertEqual((entry["path"], entry["bytes"], entry["files"], entry["state"]),
+                         (os.path.join(self.root, "alice", "d") + "/", 3072, 3, ss.GOES))  # fmt: skip
+        self.assertRegex(entry["date"], r"^\d{4}-\d\d-\d\d$")
         shutil.rmtree(os.path.join(self.root, "alice", "d"))
-        text, _ = ss.show(Host(), self.root, "alice", NOW)
-        self.assertIn("gone", text)
+        (entry,) = ss.listed(Host(), self.root, "alice", NOW)["entries"]
+        self.assertEqual(entry["state"], ss.GONE)
 
 
 class Units(Base):
@@ -730,9 +732,9 @@ class Modes(Base):
         listing = Path(self.root, "alice", ".purge-list").read_text()
         self.assertIn("mode=report", listing)
         self.assertIn("nothing is removed", listing)
-        text, _ = ss.show(Host(), self.root, "alice", NOW + 30 * DAY)
-        self.assertIn("would go", text)
-        self.assertIn("nothing is removed", text)
+        found = ss.listed(Host(), self.root, "alice", NOW + 30 * DAY)
+        self.assertFalse(found["removes"])
+        self.assertEqual({e["state"] for e in found["entries"]}, {ss.GOES})
 
     def test_the_removing_function_refuses_but_on_enforce(self):
         old = self.file("alice/run1/out.bin", 70)
@@ -836,10 +838,10 @@ class AboveFill(Base):
             prom.key("scratch_space_purge_due_files", user="alice"), values, "no date, no notice"
         )
         listing = Path(self.root, "alice", ".purge-list").read_text()
-        self.assertEqual([r[0] for r in ss.read_list(listing)[1]], ["-"] * 3)
-        text, _ = ss.show(Host(), self.root, "alice", NOW + 30 * DAY)
-        self.assertIn("0 due (0), 3 without a date", text)
-        self.assertEqual(text.count("listed, no date"), 3)
+        self.assertEqual([r[0] for r in ss.read_list(listing.split("\n"))["rows"]], ["-"] * 3)
+        found = ss.listed(Host(), self.root, "alice", NOW + 30 * DAY)
+        self.assertEqual([(e["state"], e["date"]) for e in found["entries"]], [(ss.LISTED, None)] * 3)
+        self.assertEqual(found["above_fill"], self.cfg["above_fill"])
 
     def test_over_the_level_the_oldest_get_a_date_and_go_on_it(self):
         self.run_at(NOW, host=FillHost(used=880))  # 88%: two units of 100 take it to 68%
@@ -1087,16 +1089,13 @@ class Show(Base):
         self.file("alice/live", 1)  # so each due file is its own line
         self.run_at(NOW)
         os.utime(b, (NOW + DAY, os.lstat(b).st_mtime))
-        text, status = ss.show(Host(), self.root, "alice", NOW + DAY)
-        self.assertEqual(status, 0)
-        self.assertIn("1 due", text)
-        self.assertIn("1 spared", text)
-        self.assertRegex(text, r"goes \d{4}-\d\d-\d\d +2K +1  " + a)
-        self.assertIn("spared (used", text)
+        found = ss.listed(Host(), self.root, "alice", NOW + DAY)
+        self.assertEqual({e["path"]: (e["bytes"], e["files"], e["state"]) for e in found["entries"]},
+                         {a: (2048, 1, ss.GOES), b: (1, 1, ss.SPARED)})  # fmt: skip
+        self.assertRegex(next(e["used"] for e in found["entries"] if "used" in e), r"^\d{4}-\d\d-\d\d$")
 
     def test_nothing_due(self):
-        text, _ = ss.show(Host(), self.root, "alice", NOW)
-        self.assertIn("Nothing of yours", text)
+        self.assertIsNone(ss.listed(Host(), self.root, "alice", NOW))
 
     def test_the_metrics_name_each_persons_files_and_date(self):
         self.file("alice/a", 70, b"abc")
@@ -1112,7 +1111,7 @@ class Show(Base):
 
 class Cli(Base):
     def test_only_the_purge_runs_from_the_command_line(self):
-        # people see their files through usage storage (show), not a command of this module
+        # people see their files through usage storage (listed), not a command of this module
         with mock.patch("sys.stderr"):
             self.assertEqual(ss.main(["bogus", "args", "x", "y"]), 2)
             self.assertEqual(ss.main(["--root", self.root]), 2)
@@ -1122,16 +1121,10 @@ class Cli(Base):
             self.file(f"alice/a{n}", 70)
         self.file("alice/live", 1)  # so each due file is its own line
         self.run_at(NOW)
-        text, status = ss.show(ss.Host(), self.root, "alice", NOW)
-        self.assertEqual(status, 0)
-        self.assertIn("alice/a0", text)
-        short, _ = ss.show(ss.Host(), self.root, "alice", NOW, top=1)
-        self.assertIn("3 listed", short)
-        self.assertEqual(sum("alice/a" in line for line in short.splitlines()), 1)
-        with open(os.path.join(self.root, "alice", ss.LIST_NAME), encoding="utf-8") as f:
-            files, _, first = ss.summarize_list(f)
-        self.assertEqual(files, 3)
-        self.assertTrue(first)
+        found = ss.listed(ss.Host(), self.root, "alice", NOW)
+        self.assertEqual((found["count"], found["files"], len(found["entries"])), (3, 3, 3))
+        short = ss.listed(ss.Host(), self.root, "alice", NOW, top=1)
+        self.assertEqual((short["count"], short["files"], len(short["entries"])), (3, 3, 1))
 
     def test_a_slash_at_the_end_of_the_root_changes_nothing(self):
         """With it the walk followed links and an emptied folder stayed."""

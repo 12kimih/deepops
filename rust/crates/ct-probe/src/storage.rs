@@ -70,16 +70,13 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
             let [host, key, user, known_hosts, request] = [0, 1, 2, 3, 4].map(|i| call.text(i));
             Ok(bot_serve::client_argv(host, key, user, known_hosts, request).into())
         }
-        "scratch_show" => {
+        "scratch_listed" => {
             let top = call
                 .at(4)
                 .as_int()
                 .and_then(|top| usize::try_from(top).ok());
-            scratch_space::show(text, call.text(1), call.float(2), call.text(3), top)
-                .map(|shown| {
-                    let text = String::from_utf8_lossy(&shown.bytes()).into_owned();
-                    Json::List(vec![text.into(), 0.into()])
-                })
+            scratch_space::listed(text, call.text(1), call.float(2), call.text(3), top)
+                .map(|found| found.map_or(Json::Null, |found| Json::Map(found.figures())))
                 .map_err(|error| why(&error))
         }
         "removed_units" => {

@@ -1,5 +1,6 @@
 //! A person's storage as tables, and as the figures of --json.
 
+use ct_storage::scratch_space::{Fate, Unused};
 use ct_sys::time::{day, local, minute};
 use ct_term::grid::{Column, Grid, Group};
 use ct_term::measure::{size, width};
@@ -9,7 +10,7 @@ use ct_text::Json;
 use ct_text::json::{Map, object};
 use ct_text::number::{general, grouped, round};
 
-use super::{Exception, Folder, Part, Sized, Space, Storage};
+use super::{Exception, Folder, Part, Scratch, Sized, Space, Storage};
 use crate::disk_report::{Entry, starts_at};
 
 /// A figure that is a plain 0 where there is none.
@@ -118,6 +119,112 @@ fn cell(text: impl Into<String>, role: Role) -> Vec<Piece> {
     vec![piece(text, role)]
 }
 
+/// A section's heading with nothing under it, its word beside the title as a table's.
+fn heading(theme: &Theme, title: &str, word: String) -> String {
+    let cols = 2 + width(theme.glyphs.section) + width(title) + 3 + width(&word);
+    theme.section(title, cols.min(theme.cols), &[piece(word, Role::Muted)])
+}
+
+impl Scratch {
+    pub(super) fn to_json(&self) -> Json {
+        let mut fields = match &self.list {
+            Err(why) => Map::from_iter([("unread".to_owned(), why.as_str().into())]),
+            Ok(Some(list)) => list.figures(),
+            Ok(None) => {
+                let mut none = Map::new();
+                for key in ["count", "files", "bytes"] {
+                    none.insert(key, 0.into());
+                }
+                none.insert("entries", Json::List(Vec::new()));
+                none
+            }
+        };
+        fields.insert("root", self.root.as_str().into());
+        Json::Map(fields)
+    }
+
+    /// The list, and under it what keeps an entry of it.
+    pub(super) fn render(&self, theme: &Theme) -> String {
+        let root = &self.root;
+        let title = format!("Files unused on {root}");
+        let list = match &self.list {
+            Err(why) => return heading(theme, &title, format!("not shown: {why}")) + "\n",
+            Ok(None) => return heading(theme, &title, "none listed for removal".to_owned()) + "\n",
+            Ok(Some(list)) if list.count == 0 => {
+                return heading(theme, &title, "none listed for removal".to_owned()) + "\n";
+            }
+            Ok(Some(list)) => list,
+        };
+        let columns = vec![
+            Column::left("PATH").wrapping(),
+            Column::right("SIZE"),
+            Column::right("FILES"),
+            Column::left("STATUS").wrapping(),
+        ];
+        let mut grid = Grid::new(theme, columns);
+        let float = ct_text::number::float;
+        let files = |files: i64| cell(counted(Some(float(files))), Role::Text);
+        for entry in &list.entries {
+            let status = match &entry.state {
+                Fate::Goes(date) if list.removes => cell(format!("goes {date}"), Role::Warn),
+                Fate::Goes(date) => cell(format!("would go {date}"), Role::Text),
+                Fate::Spared(used) => cell(format!("spared (used {used})"), Role::Ok),
+                Fate::Listed => cell("listed, no date", Role::Muted),
+                Fate::Gone => cell("gone", Role::Muted),
+            };
+            grid.row(vec![
+                cell(&entry.path, Role::Text),
+                cell(size(float(entry.bytes)), Role::Text),
+                files(entry.files),
+                status,
+            ]);
+        }
+        let more = list.count - list.entries.len();
+        if more > 0 {
+            let rest = |all: i64, of: fn(&Unused) -> i64| {
+                list.entries
+                    .iter()
+                    .fold(all, |rest, entry| rest.saturating_sub(of(entry)))
+            };
+            grid.row(vec![
+                cell(
+                    format!("{} more", grouped(i64::try_from(more).unwrap_or(i64::MAX))),
+                    Role::Muted,
+                ),
+                cell(
+                    size(float(rest(list.bytes, |entry| entry.bytes))),
+                    Role::Text,
+                ),
+                files(rest(list.files, |entry| entry.files)),
+                cell("", Role::Muted),
+            ]);
+        }
+        let tally = [
+            piece(format!("unused for {} days", list.stale_days), Role::Sub),
+            piece(
+                format!("{} files, {}", grouped(list.files), size(float(list.bytes))),
+                Role::Muted,
+            ),
+        ];
+        let mut lines = vec![grid.render(&title, &tally)];
+        let mut note = |text: String| lines.push(theme.note(&[piece(text, Role::Muted)], 2, 2));
+        note("Using an entry (reading or writing it) before its date keeps it. A folder (ending in /) goes whole, and using any file in it keeps it whole.".to_owned());
+        if let Some(level) = list.above_fill {
+            note(format!(
+                "Dates are given while {root} is over {}% full, to what is unused longest, and you get a DM. Without a date nothing goes.",
+                general(100.0 * level, 6)
+            ));
+        }
+        if !list.removes {
+            note(
+                "The cleanup only reports now: nothing is removed, a date is when it would be."
+                    .to_owned(),
+            );
+        }
+        lines.join("\n") + "\n"
+    }
+}
+
 impl Storage {
     pub(super) fn figures(&self) -> Map {
         let folder = |folder: &Folder| {
@@ -173,9 +280,7 @@ impl Storage {
         let title = format!("Disk usage of {user}");
         if self.space.is_empty() {
             let none = format!("no space of {user} is counted on any filesystem");
-            let mark = width(theme.glyphs.section);
-            let cols = 2 + mark + width(&title) + 3 + width(&none);
-            return theme.section(&title, cols.min(theme.cols), &[piece(none, Role::Muted)]);
+            return heading(theme, &title, none);
         }
         let mut columns = vec![Column::left("WHERE").wrapping()];
         columns.extend(["USED", "WARN", "LIMIT", "FILES", "WARN", "LIMIT"].map(Column::right));

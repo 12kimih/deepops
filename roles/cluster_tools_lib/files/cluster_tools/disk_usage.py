@@ -156,7 +156,9 @@ COMMAND = Command(
             default=10,
             help=("rows per table of folders", ("scratch", " and scratch files"), " (default 10)"),
         ),
-        opt_json(("one object, schema 1 (below): space, folders, sizes, scans", ("scratch", ", scratch"))),
+        opt_json(
+            ("one object, schema 1 (below): space, folders, sizes, scans, shared", ("scratch", ", scratch"))
+        ),
     ],
     usage=f"{USAGE} [OPTIONS]",
     machine="--json",
@@ -368,21 +370,63 @@ def render(data, theme, now=None):
 
 
 def scratch(user, cfg, top, now):
-    """The scratch cleanup's view of USER's files (cluster_tools.scratch_space), or "":
-    no scratch space on this cluster, or none mounted here."""
+    """The scratch cleanup's list of USER's files (scratch_space.listed, or why it cannot be
+    read as "unread"); None where this cluster has no scratch space, or it is not mounted
+    here."""
     from . import scratch_space
 
     part = cfg.get("scratch")
-    if part and not shares.answers(part["root"], seconds=5):
-        return f"\n{part['root']} does not answer now, so its cleanup's list is left out.\n"
-    if not part or not shares.is_dir(part["root"]):
-        return ""
+    if not part:
+        return None
+    root = part["root"]
+    if not shares.answers(root, seconds=5):
+        return {"unread": "it does not answer now", "root": root}
+    if not shares.is_dir(root):
+        return None
     try:
-        text, _ = scratch_space.show(scratch_space.Host(), part["root"], user, now, top=top)
+        found = scratch_space.listed(scratch_space.Host(), root, user, now, top=top)
     except PermissionError:
         # The list is in the person's own directory: the counts above are for everyone.
-        return f"\nThe file by file list is in {user}'s own directory: only they can read it.\n"
-    return "\n" + text
+        return {"unread": f"it is in {user}'s own directory, which only they can read", "root": root}
+    return {**(found or {"count": 0, "files": 0, "bytes": 0, "entries": []}), "root": root}
+
+
+def _status(entry, removes):
+    """What becomes of ENTRY of the scratch cleanup's list, as (text, style)."""
+    if entry["state"] == "goes":
+        return f"{'goes' if removes else 'would go'} {entry['date']}", "warn" if removes else "text"
+    if entry["state"] == "spared":
+        return f"spared (used {entry['used']})", "ok"
+    return ("listed, no date" if entry["state"] == "listed" else "gone"), "muted"
+
+
+def render_scratch(found, theme):
+    """The scratch cleanup's list (scratch), and under it what keeps an entry of it."""
+    title = f"Files unused on {found['root']}"
+    if found.get("unread"):
+        return _heading(theme, title, [(f"not shown: {found['unread']}", "muted")]) + "\n"
+    if not found["count"]:
+        return _heading(theme, title, [("none listed for removal", "muted")]) + "\n"
+    grid = Grid(theme, ["PATH", "SIZE", "FILES", "STATUS"], align=["l", "r", "r", "l"], wrap=[0, 3])
+    entries, removes = found["entries"], found["removes"]
+    for e in entries:
+        grid.row([(e["path"], "text"), (size(e["bytes"]), "text"), (_count(e["files"]), "text"),
+                  _status(e, removes)])  # fmt: skip
+    more = found["count"] - len(entries)
+    if more:
+        rest = {k: found[k] - sum(e[k] for e in entries) for k in ("bytes", "files")}
+        grid.row([(f"{more:,} more", "muted"), (size(rest["bytes"]), "text"),
+                  (_count(rest["files"]), "text"), ("", "muted")])  # fmt: skip
+    tally = [(f"unused for {found['stale_days']} days", "sub"),
+             (f"{found['files']:,} files, {size(found['bytes'])}", "muted")]  # fmt: skip
+    notes = ["Using an entry (reading or writing it) before its date keeps it. A folder (ending in /)"
+             " goes whole, and using any file in it keeps it whole."]  # fmt: skip
+    if found["above_fill"]:
+        notes.append(f"Dates are given while {found['root']} is over {100 * found['above_fill']:g}% full, to"
+                     " what is unused longest, and you get a DM. Without a date nothing goes.")  # fmt: skip
+    if not removes:
+        notes.append("The cleanup only reports now: nothing is removed, a date is when it would be.")
+    return "\n".join([grid.render(title, tally), *(theme.note([(n, "muted")]) for n in notes)]) + "\n"
 
 
 def main(argv=None):
@@ -399,13 +443,11 @@ def main(argv=None):
             print(f"{USAGE}: no prometheus_url", file=sys.stderr)
             return UNKNOWN
         now = time.time()
-        data = collect(api, user, args.top)
+        data = {**collect(api, user, args.top), "scratch": scratch(user, cfg, args.top, now)}
         rows = [rules.disk(user, cfg, api, now), rules.scratch(user, cfg, api, now)]
-        text = (
-            table(rows, theme, f"Storage of {user}")
-            + render(data, theme, now)
-            + scratch(user, cfg, args.top, now)
-        )
+        text = table(rows, theme, f"Storage of {user}") + render(data, theme, now)
+        if data["scratch"]:
+            text += render_scratch(data["scratch"], theme)
         data.pop("user", None)
         return emit(USAGE, user, rows, args, theme, text, **data)
 
