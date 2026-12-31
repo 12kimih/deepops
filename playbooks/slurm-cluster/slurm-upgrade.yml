@@ -426,6 +426,7 @@
         public: true
       when:
         - not slurm_state_conversion | bool
+        - not ansible_check_mode  # a preview installed nothing, which this refuses
         - >-
           groups | machines('slurm-cluster') | map('extract', hostvars, 'slurm_upgrade_behind')
           | map('default', false) | select | list | length > 0
