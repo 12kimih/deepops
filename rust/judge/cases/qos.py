@@ -151,6 +151,16 @@ def counted_cpus(data):
         job["user_name"] = "user2" if n % 3 else job["user_name"]
 
 
+def in_two_teams(data):
+    """user2 is in two teams, and the second has its quota on a QoS nobody may submit against."""
+    of = {a["account"]: a for a in data["associations"] if not a["user"]}
+    of["t2"]["max"] = {"tres": {"total": [{"type": "license", "name": "low_a10", "count": 2}]}}
+    one = next(a for a in data["associations"] if a["user"])
+    data["associations"] += [{**one, "user": "user2", "account": team} for team in ("t1", "t2")]
+    for a in data["associations"]:
+        a["qos"] = [name for name in a["qos"] if name != "low"]
+
+
 def of_kinds(seed):
     """The rules file's job_rules: the kinds of job each QoS takes, and how long each may run."""
     r = random.Random(f"kinds {seed}")
@@ -230,6 +240,13 @@ def cases():
         held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus, jobs=counted_cpus))
         rules = {**RULES, "job_rules": kinds, "cpu_job_license": "cpu"}
         add(f"a limit on the CPUs of jobs without GPUs {' '.join(args)}", (*args, *who), held, rules, **where)
+    two = sq.scene("in-two-teams", sq.edited(sq.team_cluster(), assoc=in_two_teams))
+    for args in ((), ("-a",), ("--json",)):
+        add(
+            f"in two teams, the quota of one on a QoS that is hidden {' '.join(args)}",
+            (*args, "-u", "user2"),
+            two,
+        )
     # One QoS on the partitions of the jobs without GPUs alone, and no rules that say so.
     apart = lambda data: [p.update(qos={"allowed": "low" if p["name"] == "a30-1" else "high_t1,high_t2,hotfix", "assigned": ""}) for p in data["partitions"]]  # noqa: E731  # fmt: skip
     untyped = lambda data: [n.update(gres="gpu:4") for n in data["nodes"][:2]]  # noqa: E731
