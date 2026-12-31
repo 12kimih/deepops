@@ -69,7 +69,28 @@ def values(name, label, field, query):
         "allValue": "*",
         "current": ALL,
         "refresh": 2,
-        "sort": NATURAL,  # VictoriaLogs knows no host's place in the site's order
+        "sort": NATURAL,
+    }
+
+
+# Stands in the dashboard's file for the names of the site's hosts.
+SITE_HOSTS = "@site_hosts@"
+
+
+def hosts():
+    """The variable of the hosts, in the site's order, which VictoriaLogs knows nothing of:
+    roles/grafana writes their names (_grafana_logs_dashboard). One it does not name is in
+    All, and may be typed."""
+    return {
+        "name": "host",
+        "label": "Host",
+        "type": "custom",
+        "query": SITE_HOSTS,
+        "multi": True,
+        "includeAll": True,
+        "allValue": "*",
+        "allowCustomValue": True,
+        "current": ALL,
     }
 
 
@@ -172,7 +193,7 @@ def build():
                     "query": "*",
                     "current": {"text": "*", "value": "*"},
                 },
-                values("host", "Host", "host", "*"),
+                hosts(),
                 values("program", "Program", "app_name", "{host in($host)}"),
                 {
                     "name": "level",

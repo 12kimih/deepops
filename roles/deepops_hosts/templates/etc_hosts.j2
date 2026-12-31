@@ -28,7 +28,7 @@ ff02::2  ip6-allrouters
 # Hosts managed by Ansible
 #
 {% for group in hosts_add_ansible_managed_hosts_groups %}
-{% for host in groups | machines(group) | sort %}
+{% for host in groups | machines(group) %}
 {% set host_facts = peer_read_output[host] | default({}) -%}
 {% if host in _hosts_kept -%}
 {{ _hosts_kept[host] -}}

@@ -193,6 +193,16 @@ class Dashboard(unittest.TestCase):
                     target["datasource"], {"type": source["type"], "uid": source["uid"]}, panel["title"]
                 )
 
+    def test_its_hosts_are_the_sites_in_their_order(self):
+        """VictoriaLogs answers a field's values by their count or name: neither is the order
+        every other list has."""
+        hosts = ["node3", "node10", "login1"]
+        given = {"slurm_hosts_shown": hosts, "_grafana_logs_dashboard_built": json.dumps(self.dash)}
+        made = render("{{ _grafana_logs_dashboard }}", grafana(**given))
+        found = {v["name"]: v for v in made["templating"]["list"]}["host"]
+        self.assertEqual((found["type"], found["query"].split(",")), ("custom", hosts))
+        self.assertNotIn("@", json.dumps(made["templating"]), "a mark left in")
+
     def test_it_is_provisioned_nowhere_else(self):
         sets = role_variables("prometheus_paths")["grafana_dashboard_sets"]
         self.assertNotIn("log-search.json", json.dumps(sets), "the folders everyone opens")

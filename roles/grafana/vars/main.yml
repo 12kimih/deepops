@@ -99,7 +99,11 @@ _grafana_own_datasources: [prometheus, "{{ _grafana_logs_datasource.uid }}"]
 # The key every Grafana ships with (conf/defaults.ini), which an installed grafana.ini
 # without one runs on.
 _grafana_published_key: SW2YcwTIb9zpOOhoPsMm
-_grafana_logs_dashboard: "{{ lookup('ansible.builtin.file', role_path ~ '/../../src/dashboards/log-search.json') | from_json }}"
+# The file as built, then with the site's hosts, in their order, for its variable of them
+# (scripts/dashboards/log_search.py).
+_grafana_logs_dashboard_built: "{{ lookup('ansible.builtin.file', role_path ~ '/../../src/dashboards/log-search.json') }}"
+_grafana_logs_dashboard: >-
+  {{ _grafana_logs_dashboard_built | replace('@site_hosts@', slurm_hosts_shown | join(',')) | from_json }}
 _grafana_mounts: >-
   {{ [{'src': grafana_config_dir, 'dst': '/etc/grafana', 'readonly': true},
       {'src': grafana_data_dir, 'dst': '/var/lib/grafana'}]
