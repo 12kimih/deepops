@@ -355,7 +355,8 @@ class TieredTests(unittest.TestCase):
 
 class OwnUseTests(unittest.TestCase):
     """2026-12-31: under `high` stood the GPUs of every team together, without a limit, and
-    nothing of the CPUs one held of the 256 one may."""
+    nothing of the CPUs one held of the 256 one may; and then under `low`, which has no quota of
+    a team, the GPUs of one's team, as if they were one's own."""
 
     CFG = {"cpu_job_license": "cpu"}
     ASSOC = {"associations": [
@@ -387,6 +388,7 @@ class OwnUseTests(unittest.TestCase):
             job(6, "low", "cpu=40,license/cpu=40", "bob", "red"),
             job(7, "low", "cpu=4,license/cpu=4", "ann", "red1"),
             job(8, "lab", gpu(1), "cat", "blue"),
+            job(10, "low", gpu(2), "ann", "red1"),
             dict(job(9, "low", gpu(4), "ann", "red1"), job_state=["PENDING"], tres_alloc_str=""),
         ]}  # fmt: skip
         nodes = {"nodes": [{"name": "g1", "gres": "gpu:a10:8,gpu:b20:1"}]}
@@ -396,9 +398,9 @@ class OwnUseTests(unittest.TestCase):
             r["name"]: (cell(r["use"]["cpu"]), {k: cell(v) for k, v in r["use"]["gpu"].items()}) for r in rows
         }
 
-    def test_ones_own_cpus_and_ones_teams_gpus(self):
+    def test_ones_own_but_of_a_teams_quota_the_teams(self):
         self.assertEqual(self.use("ann"), {
-            "low": ((4, None), {"a10": (5, None), "b20": (0, None)}),
+            "low": ((4, None), {"a10": (2, None), "b20": (0, None)}),
             "high": ((16, 256), {"a10": (3, 8), "b20": (0, None)}),
             "lab": ((0, None), {"a10": (1, 2), "b20": (0, None)}),
         })  # fmt: skip
@@ -436,7 +438,12 @@ class ShowTests(unittest.TestCase):
         self.assertIn("in use by user14", self.lines(120)[0])
         m = model()
         m["teams_mine"] = ["t1", "t2"]
-        self.assertIn("in use: CPU by user14, GPUs by teams t1 and t2", self.lines(120, m)[0])
+        self.assertIn("in use by user14 ", self.lines(120, m)[0])  # no quota: nothing is the teams'
+        quota = lambda team, tier: {"team": team, "qos": tier, "gpu": {}}  # noqa: E731
+        m["teams"] = [quota("t1", "hotfix"), quota("t2", "gone"), quota("t3", "hotfix")]
+        self.assertIn("in use by user14, GPUs on hotfix by team t1 ", self.lines(120, m)[0])
+        m["teams"].append(quota("t2", "hotfix"))
+        self.assertIn("in use by user14, GPUs on hotfix by teams t1 and t2 ", self.lines(120, m)[0])
 
     def test_without_the_use_only_what_has_a_limit(self):
         rows = [{"use": {"cpu": {"used": None, "limit": None},

@@ -112,13 +112,25 @@ fn table<'t>(theme: &'t Theme, model: &Model) -> Grid<'t> {
 /// Whose use the figures of the table are, for its title.
 fn whose(model: &Model) -> String {
     let who = &model.user;
-    match model.teams_mine.as_slice() {
-        [] => format!("in use by {who}"),
-        teams => {
-            let s = if teams.len() > 1 { "s" } else { "" };
-            format!("in use: CPU by {who}, GPUs by team{s} {}", together(teams))
-        }
+    let shown = |qos: &str| model.rows.iter().any(|row| row.name == qos);
+    let quotas = model.teams.rows.iter();
+    let quotas: Vec<_> = quotas
+        .filter(|quota| model.teams_mine.contains(&quota.team) && shown(&quota.qos))
+        .collect();
+    if quotas.is_empty() {
+        return format!("in use by {who}");
     }
+    let names = model.rows.iter().map(|row| &row.name);
+    let shared: Vec<_> = names
+        .filter(|name| quotas.iter().any(|quota| quota.qos == **name))
+        .collect();
+    let teams = model.teams_mine.iter();
+    let teams: Vec<_> = teams
+        .filter(|team| quotas.iter().any(|quota| quota.team == **team))
+        .collect();
+    let s = if teams.len() > 1 { "s" } else { "" };
+    let (shared, teams) = (together(&shared), together(&teams));
+    format!("in use by {who}, GPUs on {shared} by team{s} {teams}")
 }
 
 pub(super) fn show(theme: &Theme, model: &Model) -> String {

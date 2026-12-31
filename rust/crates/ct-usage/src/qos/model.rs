@@ -110,9 +110,9 @@ pub(super) struct Row {
     pub(super) submitted_jobs: Option<i64>,
 }
 
-/// What a limit on a `QoS` counts for a person now, and the limit: CPUs are their own, GPUs those
-/// of their teams, whose quota it is, or of the whole `QoS` where that has one, or in no team
-/// their own.
+/// What a limit on a `QoS` counts for a person now, and the limit: CPUs and GPUs are their own, but
+/// where a quota is shared what all it counts hold: their team's, or the whole `QoS`'s where that
+/// has one.
 pub(super) struct Use {
     pub(super) cpu: Quota,
     pub(super) gpu: Vec<(String, Quota)>,
@@ -317,7 +317,7 @@ fn cpu_key(rules: &Map) -> Option<String> {
     (!license.is_empty()).then(|| format!("license/{license}"))
 }
 
-/// What the jobs of a person and of their teams hold now on each `QoS`.
+/// What a person's jobs hold now on each `QoS`, and their teams' quotas.
 struct OwnUse {
     known: bool,
     cpu_key: Option<String>,
@@ -333,8 +333,7 @@ impl OwnUse {
         let holds = |job: &&Json| JobState::of(job.get("job_state")).holds();
         let known = jobs.is_some();
         let jobs = jobs.map(Reply::records).unwrap_or_default();
-        let held: Vec<&Json> = jobs.iter().filter(holds).collect();
-        let own = held.iter().copied();
+        let own = jobs.iter().filter(holds);
         let own = own.filter(|job| job.get("user_name").text() == asks.who);
         let mut cpus = HashMap::new();
         for job in own.clone() {
@@ -348,21 +347,12 @@ impl OwnUse {
             };
             *cpus.entry(job.get("qos").text().to_owned()).or_insert(0) += n;
         }
-        let ours = |job: &&Json| {
-            let of = teams.of_job(job.get("account").text(), job.get("user_name").text());
-            of.iter().any(|team| mine.contains(team))
-        };
-        let gpus = if mine.is_empty() {
-            gpu_used(own)
-        } else {
-            gpu_used(held.iter().copied().filter(ours))
-        };
         let quotas = teams.rows.iter().filter(|row| mine.contains(&row.team));
         OwnUse {
             known,
             cpu_key: key,
             cpus,
-            gpus,
+            gpus: gpu_used(own),
             teams: quotas.cloned().collect(),
         }
     }

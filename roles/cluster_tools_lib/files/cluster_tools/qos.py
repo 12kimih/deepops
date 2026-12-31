@@ -28,8 +28,8 @@ NOTES = [
     "Reading the table:\n"
     "  CPU is what your jobs hold on the QoS now, of what one person's may: the CPUs of the\n"
     "  jobs without GPUs where the two kinds are told apart, a CPU being a hardware thread.\n"
-    "  A GPU type is what your team's jobs hold of it, of the team's quota on the QoS; yours\n"
-    "  alone where you are in no team. 9/- has no limit, -/8 a use that is not known.\n"
+    "  A GPU type is what your jobs hold of it, but where your team has a quota on the QoS\n"
+    "  what all its jobs hold of that. 9/- has no limit, -/8 a use that is not known.\n"
     "  PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:\n"
     "  every job there is held to it, and its limits are listed under the table.\n"
     "  A QoS with a quota of its own (GrpTRES), a project's, shows what all its jobs hold.\n"
@@ -357,13 +357,12 @@ def _either(items, word="or"):
 def own_use(who, jobs_data, teams, cfg):
     """f(row, types): {"cpu": {"used", "limit"}, "gpu": {type: {"used", "limit"}}}, what a limit on
     a QoS counts for WHO now and the limit, None for none; used None where jobs were not read. CPUs
-    are the person's own, as MaxTRESPerUser counts them. GPUs are those of their TEAMS (quota.Teams),
-    whose quota it is, or of the whole QoS where that has one (GrpTRES), or in no team their own."""
+    and GPUs are the person's own, but where a quota is shared what all it counts hold: their team's
+    (TEAMS, quota.Teams), or the whole QoS's where that has one (GrpTRES)."""
     mine, key = teams.of(who), _cpu_key(cfg)
     held = [j for j in (jobs_data or {}).get("jobs", []) if vocab.job_holds(j.get("job_state"))]
     own = [j for j in held if j.get("user_name") == who]
-    ours = [j for j in held if set(mine) & set(teams.of_job(j.get("account", ""), j.get("user_name", "")))]
-    gpus = gpu_used({"jobs": ours if mine else own})
+    gpus = gpu_used({"jobs": own})
     cpus = {}
     for j in own:
         tres = slurm.tres_str(j.get("tres_alloc_str"))
@@ -588,10 +587,13 @@ def _table(t, model):
 
 def _whose(model):
     """Whose use the figures of the table are, for its title."""
-    who, teams = model["user"], model["teams_mine"]
-    if not teams:
+    who, quotas = model["user"], [r for r in model["teams"] if r["team"] in model["teams_mine"]]
+    shared = [r["name"] for r in model["qos"] if r["name"] in {q["qos"] for q in quotas}]
+    if not shared:
         return f"in use by {who}"
-    return f"in use: CPU by {who}, GPUs by team{'s' * (len(teams) > 1)} {_either(teams, 'and')}"
+    teams = [n for n in model["teams_mine"] if n in {q["team"] for q in quotas if q["qos"] in shared}]
+    by = f"team{'s' * (len(teams) > 1)} {_either(teams, 'and')}"
+    return f"in use by {who}, GPUs on {_either(shared, 'and')} by {by}"
 
 
 def show(t, model):

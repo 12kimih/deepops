@@ -38,8 +38,8 @@ figure.",
 Reading the table:
   CPU is what your jobs hold on the QoS now, of what one person's may: the CPUs of the
   jobs without GPUs where the two kinds are told apart, a CPU being a hardware thread.
-  A GPU type is what your team's jobs hold of it, of the team's quota on the QoS; yours
-  alone where you are in no team. 9/- has no limit, -/8 a use that is not known.
+  A GPU type is what your jobs hold of it, but where your team has a quota on the QoS
+  what all its jobs hold of that. 9/- has no limit, -/8 a use that is not known.
   PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:
   every job there is held to it, and its limits are listed under the table.
   A QoS with a quota of its own (GrpTRES), a project's, shows what all its jobs hold.
