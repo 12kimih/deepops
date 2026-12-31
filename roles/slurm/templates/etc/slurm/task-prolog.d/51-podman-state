@@ -1,0 +1,24 @@
+#!{{ slurm_task_shell }} sh
+# Podman's state of the job's own, in the job's runtime directory: its database, its locks
+# and the volumes (in the job's /tmp, on the disk), as its run root and its pause process
+# are there already (they follow XDG_RUNTIME_DIR). The images stay in the person's store,
+# which every job shares. The epilog (epilog.d/50-all-runtime-dir) clears what the job left
+# in it.
+# Locks are files: the other kind is one memory segment a user, which jobs with a database
+# each would hand out twice where /dev/shm is not the job's own.
+# The file is containers.conf's override, read after the node's and the person's own. A
+# person's own override is left alone; one of another job (a job submitted from a job) is not.
+root='{{ slurm_user_runtime_root }}'
+dir="$root/job-${SLURM_JOB_ID:-}"
+[ -d "$dir" ] && [ -O "$dir" ] && command -v podman >/dev/null || exit 0
+case "${CONTAINERS_CONF_OVERRIDE:-}" in
+    ''|"$root"/*) ;;
+    *) exit 0 ;;
+esac
+conf="$dir/containers.conf"
+if [ ! -s "$conf" ]; then
+    # Tasks of a step start together: each writes its own and the last one stays.
+    printf '[engine]\nstatic_dir = "%s"\nvolume_path = "%s"\nlock_type = "file"\n' \
+        "$dir/libpod/static" "/tmp/podman-$SLURM_JOB_ID/volumes" >"$conf.$$" && mv -f "$conf.$$" "$conf" || exit 0
+fi
+echo "export CONTAINERS_CONF_OVERRIDE=$conf"

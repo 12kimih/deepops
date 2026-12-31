@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# The job user's runtime directory, which the task prolog exports as XDG_RUNTIME_DIR.
-# Its parent is root's alone, so no other user can have put anything in its place.
+# The job's runtime directory, which the task prolog exports as XDG_RUNTIME_DIR. Each job
+# has its own: rootless podman joins the mount namespace of the pause process it finds
+# there, so with one directory a person the second job saw the first job's /tmp.
+# Its parent is root's alone, so no user can have put anything in its place.
 # Nothing here fails the prolog, which would drain the node: a problem is logged and
 # the job runs with the XDG_RUNTIME_DIR it brought.
 set -u
 . '{{ slurm_config_dir }}/shared/lib/log.sh'
 
 root='{{ slurm_user_runtime_root }}'
-dir="$root/$SLURM_JOB_UID"
+dir="$root/job-$SLURM_JOB_ID"
 log() { part_log slurm-runtime-dir "$*"; }
 
 case "$SLURM_JOB_UID" in
@@ -16,9 +18,6 @@ esac
 if ! install -d -o root -g root -m 0755 -- "$root"; then
     log "cannot create $root"
     exit 0
-fi
-if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
-    rm -f -- "$dir"
 fi
 install -d -o "$SLURM_JOB_UID" -g "${SLURM_JOB_GID:-$SLURM_JOB_UID}" -m 0700 -- "$dir" \
     || log "cannot create $dir for uid $SLURM_JOB_UID"

@@ -8,19 +8,29 @@ name order by `shared/bin/run-parts.sh` (prolog, epilog) and `task-prolog.sh`.
 
 | Directory | Set by (one place) | Created | Removed |
 |---|---|---|---|
-| Job runtime dir, the job's `XDG_RUNTIME_DIR` (`/run/slurm-users/<uid>`) | `slurm_user_runtime_root` | prolog `40-all-runtime-dir` (root, 0700, owned by the user) | epilog `50-lastuserjob-runtime-dir`, with the user's last job on the node |
+| Job runtime dir, the job's `XDG_RUNTIME_DIR` (`/run/slurm-users/job-<job ID>`) | `slurm_user_runtime_root` | prolog `40-all-runtime-dir` (root, 0700, owned by the user) | epilog `50-all-runtime-dir`, with the job |
 | enroot runtime (`/run/enroot/user-<uid>`) | `enroot_runtime_path`, written to `/etc/enroot/enroot.conf.d/90-deepops.conf` | `roles/enroot`, per roster person, at every boot (tmpfiles.d); prolog `50-all-enroot-dirs` when missing | its contents: epilog `50-lastuserjob-all-enroot-dirs`, last job; the directory stays |
 | enroot data, unpacked containers (`/tmp/enroot-data/user-<uid>`) | `enroot_data_path` (same file) | the host's: `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing. In a job: enroot, in the job's `/tmp` | in a job: with the job's `/tmp`; the host's contents: epilog `50-lastuserjob-all-enroot-dirs`, last job; the directory stays |
 | enroot cache, image layers (`/var/lib/enroot-cache/user-<uid>`; on a node whose root filesystem is memory, `/tmp/enroot-cache/user-<uid>` in the job's own `/tmp`, gone with the job) | `enroot_cache_path` (same file) | `roles/enroot`, per roster person; prolog `50-all-enroot-dirs` when missing | `container-storage-gc` daily (made again empty): unused for `container_storage_gc_unused_days`, user left, or disk full |
 | pyxis runtime (`/run/pyxis/<uid>`) | `slurm_pyxis_runtime_path` (plugstack.conf) | pyxis | its squashfs files by pyxis; the directory is empty after each step |
 | podman storage (`/var/lib/podman-storage/<uid>`) | `podman_storage_root`, written to `/etc/containers/storage.conf` | `roles/podman`, per roster person; prolog `51-all-podman-dir` when missing | `container-storage-gc` daily, as for the enroot cache |
-| podman runtime (`$XDG_RUNTIME_DIR/containers`, `libpod`) | the job runtime dir | podman | with the job runtime dir |
+| podman state: run root, pause process, container database, locks (`$XDG_RUNTIME_DIR/containers`, `libpod`) | the job runtime dir and the `containers.conf` in it (`CONTAINERS_CONF_OVERRIDE`), task prolog `51-podman-state` | podman | epilog `50-all-runtime-dir`: the job's containers in the podman storage first, then the directory |
+| podman volumes (`/tmp/podman-<job ID>/volumes`) | the same file | podman, in the job's `/tmp` | with the job |
 
 The prolog, epilog and cleanup read the enroot and podman paths from the tools' own
 files at run time through one reader (`cluster_tools.container_conf`, which
 `roles/slurm` also ships into `shared/lib`), so a path changed in one setting is
 followed everywhere. As in enroot, the first file that sets a key wins: `enroot.conf`,
 then `enroot.conf.d/*.conf` in name order.
+
+Podman's images are the person's, shared by all their jobs on the node; its state is each
+job's own. Rootless podman joins the mount namespace of the pause process it finds in its
+runtime directory, so with one directory a person a second job's podman saw the first
+job's `/tmp`: a build copied the other job's files. Where a job's processes are killed, the
+containers they ran stay in the image store; the epilog removes those of that job alone
+(`shared/bin/podman-job-clear.sh`: the ones in the job's own database, and a killed
+build's by the layers the job had mounted), as the user, in a service that ends after a
+minute at most. What a crashed node left goes with the store (`container-storage-gc`).
 
 The parents of the enroot and podman directories are root's, mode 0755, and each
 person's directory in them is theirs, mode 0700, made by the system (the roles, the

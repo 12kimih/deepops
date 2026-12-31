@@ -1,7 +1,7 @@
 #!{{ slurm_task_shell }} sh
-# XDG_RUNTIME_DIR for the task: the directory the prolog made for this user on this
+# XDG_RUNTIME_DIR for the task: the directory the prolog made for this job on this
 # node (prolog.d/40-all-runtime-dir), never the login node's, which is not here.
-dir='{{ slurm_user_runtime_root }}'/"$(id -u)"
+dir='{{ slurm_user_runtime_root }}'/"job-${SLURM_JOB_ID:-}"
 if [ -d "$dir" ] && [ -O "$dir" ]; then
     echo "export XDG_RUNTIME_DIR=$dir"
 fi

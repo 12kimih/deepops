@@ -86,8 +86,13 @@ That makes builds fast and repeat builds reuse cached layers, with two consequen
   ```bash
   podman images                     # what is stored on this node
   podman system prune -a -f         # remove all unused images and build cache
-  podman system reset -f            # remove everything of yours on this node
   ```
+
+  An image another job of yours is running stays.
+
+- Containers and volumes belong to the job that made them and go with it; only images and
+  build layers stay for your next job. Two jobs of yours on one node cannot use the same
+  container name (`--name`) at the same time.
 
 - A daily cleanup removes your whole store on a node when you have not used it
   there for 14 days, when you leave the cluster, or, least recently used first,
@@ -137,8 +142,9 @@ Errors about `XDG_RUNTIME_DIR`, `/run/user/<UID>` or `pause.pid`
   and probably puts storage in your NFS home. Remove it.
 
 Anything else after a configuration change (`podman system migrate` is suggested)
-: Run `podman system migrate`; if that does not help, `podman system reset -f`
-  (deletes your images on that node).
+: Run `podman system migrate`. If that does not help, run `podman system reset -f` with no
+  other job of yours on that node: it deletes all your images there, and the containers
+  other jobs of yours run from them.
 
 ## For administrators
 
@@ -185,8 +191,14 @@ Linux 9 (podman 5.6) and 10 (podman 6.1) `podman`, `crun`, `shadow-utils`, `pass
   login node, which does not exist on the compute node, and podman fails on it.
   Slurm's job environment sets it instead (roles/slurm, see
   [the job environment](../slurm-cluster/job-environment.md)): the prolog creates
-  `<slurm_user_runtime_root>/<UID>`, the task prolog exports it to every task of
-  every step, and the epilog of the user's last job on the node removes it.
+  `<slurm_user_runtime_root>/job-<job ID>`, the task prolog exports it to every task of
+  every step, and the epilog removes it with the job.
+- **State of each job.** The task prolog also writes a `containers.conf` there and names it
+  in `CONTAINERS_CONF_OVERRIDE`: the job's podman has its own container database, volumes
+  and locks, while the images stay in the person's store. (An image store of its own,
+  storage.conf's `imagestore`, would part the two for podman itself; podman 4.9 cannot use
+  an image there that another job pulled.) Someone who sets `CONTAINERS_CONF_OVERRIDE`
+  themselves keeps theirs.
 - **GPUs.** `roles/nvidia_container_toolkit` keeps the toolkit's CDI specification
   (`/var/run/cdi/nvidia.yaml`, refreshed by `nvidia-cdi-refresh` on driver changes
   and at boot, and by `playbooks/nvidia-software/nvidia-mig.yml` after a MIG change),

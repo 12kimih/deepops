@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The job's runtime directory goes with the job (40-all-runtime-dir in the prolog makes
+# it), and before it the containers the job's podman left in the person's image store
+# (shared/bin/podman-job-clear.sh, as the job user): a service of its own, so that nothing
+# podman starts outlives it.
+# A failure is logged, not returned: a failing epilog drains the node.
+set -u
+. '{{ slurm_config_dir }}/shared/lib/log.sh'
+
+dir='{{ slurm_user_runtime_root }}'/"job-$SLURM_JOB_ID"
+log() { part_log slurm-runtime-dir "$*"; }
+
+case "$SLURM_JOB_ID" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+[ -d "$dir" ] && [ ! -L "$dir" ] || exit 0
+
+if [ -d "$dir/libpod/static" ] && [ -f "$dir/containers.conf" ] && command -v podman >/dev/null; then
+    systemd-run --quiet --collect --wait --unit="podman-job-$SLURM_JOB_ID" \
+        --property=User="$SLURM_JOB_USER" --property=PrivateTmp=yes --property=RuntimeMaxSec=60 \
+        --setenv=XDG_RUNTIME_DIR="$dir" --setenv=CONTAINERS_CONF_OVERRIDE="$dir/containers.conf" \
+        '{{ slurm_config_dir }}/shared/bin/podman-job-clear.sh' \
+        || log "containers of job $SLURM_JOB_ID may be left in the image store of $SLURM_JOB_USER"
+fi
+# Never across a mount. The volumes are here only where /tmp is not each job's own.
+rm -rf --one-file-system -- "$dir" "/tmp/podman-$SLURM_JOB_ID" || log "cannot remove all of $dir"
+exit 0

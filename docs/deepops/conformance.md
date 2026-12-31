@@ -370,9 +370,9 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | package_repos | apt sources, keys and pins (package_repos) | `ubuntu-24.04, ubuntu-26.04` | 3 requirements |  |
 | people | shadow-utils (Rocky Linux package) | `rocky-9, rocky-10` | 5 requirements |  |
 | people | shadow (Ubuntu's passwd package) | `ubuntu-24.04, ubuntu-26.04` | 2 requirements |  |
-| podman | Podman (Ubuntu package) | `ubuntu-24.04` | 10 requirements |  |
-| podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 7 requirements |  |
-| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 10 requirements |  |
+| podman | Podman (Ubuntu package) | `ubuntu-24.04` | 11 requirements |  |
+| podman | Podman (Ubuntu 26.04 package) | `ubuntu-26.04` | 8 requirements |  |
+| podman | Podman (Rocky Linux packages) | `rocky-9, rocky-10` | 11 requirements |  |
 | prometheus | Prometheus | `v3.17.0` | 12 requirements |  |
 | prometheus | Prometheus's and Alertmanager's containers on the host (their volume, SELinux, AppArmor, host firewall) | `ubuntu-24.04, ubuntu-26.04, rocky-9, rocky-10` | 4 requirements |  |
 | pyxis | Pyxis | `0.24.0` | 14 requirements |  |

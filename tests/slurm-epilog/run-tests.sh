@@ -1527,7 +1527,8 @@ for t in epilog.sh epilog.d/40-lastuserjob-processes epilog.d/41-lastuserjob-ssh
          epilog.d/15-all-unkillable-step shared/bin/unkillable-step.sh \
          shared/bin/run-parts.sh shared/lib/epilog-job-scope.sh shared/lib/enroot-paths.sh \
          shared/lib/localusers.sh shared/lib/job-records.sh prolog.sh \
-         prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir; do
+         prolog.d/40-all-runtime-dir prolog.d/50-all-enroot-dirs prolog.d/51-all-podman-dir \
+         epilog.d/50-all-runtime-dir shared/bin/podman-job-clear.sh task-prolog.d/51-podman-state; do
     render "$t" "$work/parse" 2>/dev/null || bad="$bad $t"
 done
 if [ -z "$bad" ]; then
@@ -1623,16 +1624,19 @@ je.kim"
 # cancels the task: only export, unset and print lines may pass, and nothing may fail it.
 echo
 echo "task-prolog.sh and the runtime directory parts"
-tp="$work/tp"; rm -rf "$tp"; mkdir -p "$tp/task-prolog.d" "$tp/runtime"
+tp="$work/tp"; rm -rf "$tp"; mkdir -p "$tp/task-prolog.d" "$tp/runtime" "$tp/bin"
 if render "task-prolog.sh" "$tp/task-prolog.sh" \
    && render "task-prolog.d/50-runtime-dir" "$tp/task-prolog.d/50-runtime-dir" \
-   && render "epilog.d/50-lastuserjob-runtime-dir" "$tp/50-epilog"; then
+   && render "task-prolog.d/51-podman-state" "$tp/task-prolog.d/51-podman-state" \
+   && render "epilog.d/50-all-runtime-dir" "$tp/50-epilog"; then
     sed -i "s#'/etc/slurm'/task-prolog.d#'$tp'/task-prolog.d#" "$tp/task-prolog.sh"
-    sed -i "s#'/run/slurm-users'#'$tp/runtime'#" "$tp/task-prolog.d/50-runtime-dir" "$tp/50-epilog"
+    sed -i "s#'/run/slurm-users'#'$tp/runtime'#" "$tp/task-prolog.d/50-runtime-dir" "$tp/task-prolog.d/51-podman-state" "$tp/50-epilog"
     # Their shell (slurm_task_shell) is the host's static busybox; /bin/sh where none is.
     tp_shell=$(command -v busybox || echo /bin/sh)
     tp_bang=$( [ "$tp_shell" = /bin/sh ] && echo "#!/bin/sh" || echo "#!$tp_shell sh")
-    sed -i "1s|^#!/etc/slurm/libexec/busybox sh\$|$tp_bang|" "$tp/task-prolog.sh" "$tp/task-prolog.d/50-runtime-dir"
+    sed -i "1s|^#!/etc/slurm/libexec/busybox sh\$|$tp_bang|" "$tp/task-prolog.sh" "$tp/task-prolog.d/50-runtime-dir" "$tp/task-prolog.d/51-podman-state"
+    chmod -x "$tp/task-prolog.d/51-podman-state"  # on its own below
+    export SLURM_JOB_ID=4242
     printf '#!/bin/sh\necho "export GOOD=1"\necho "print a word to the user"\necho "noise"\necho "export BAD-NAME=1"\necho "rm -rf /"\n' \
         > "$tp/task-prolog.d/10-mixed"
     printf '#!/bin/sh\necho "export ALSO=1"\nexit 3\n' > "$tp/task-prolog.d/20-fails"
@@ -1654,37 +1658,109 @@ export ALSO=1" ]; then
     else
         no "no runtime directory: XDG_RUNTIME_DIR is left alone" "$out"
     fi
-    mkdir -m 0700 "$tp/runtime/$me"
+    mkdir -m 0700 "$tp/runtime/job-4242"
     out=$("$tp/task-prolog.sh")
-    if [ "$out" = "export XDG_RUNTIME_DIR=$tp/runtime/$me" ]; then
-        ok "the user's own runtime directory becomes XDG_RUNTIME_DIR"
+    if [ "$out" = "export XDG_RUNTIME_DIR=$tp/runtime/job-4242" ]; then
+        ok "the job's own runtime directory becomes XDG_RUNTIME_DIR"
     else
-        no "the user's own runtime directory becomes XDG_RUNTIME_DIR" "$out"
+        no "the job's own runtime directory becomes XDG_RUNTIME_DIR" "$out"
     fi
     # As in a container image with no shell or tools of its own: busybox alone runs both.
     if [ "$tp_shell" != /bin/sh ]; then
-        out=$(env -i PATH=/nonexistent "$tp/task-prolog.sh")
-        if [ "$out" = "export XDG_RUNTIME_DIR=$tp/runtime/$me" ]; then
+        out=$(env -i PATH=/nonexistent SLURM_JOB_ID=4242 "$tp/task-prolog.sh")
+        if [ "$out" = "export XDG_RUNTIME_DIR=$tp/runtime/job-4242" ]; then
             ok "the task prolog runs with its own shell alone, no PATH and no tools"
         else
             no "the task prolog runs with its own shell alone, no PATH and no tools" "$out"
         fi
     fi
     mkdir -p "$tp/elsewhere"; touch "$tp/elsewhere/keep"
-    rmdir "$tp/runtime/$me"; ln -s "$tp/elsewhere" "$tp/runtime/$me"
-    SLURM_JOB_UID=$me "$tp/50-epilog"
+    rmdir "$tp/runtime/job-4242"; ln -s "$tp/elsewhere" "$tp/runtime/job-4242"
+    PATH="$tp/bin:$PATH" SLURM_JOB_USER=somebody "$tp/50-epilog"
     if [ -e "$tp/elsewhere/keep" ]; then
         ok "the epilog never follows a symlink in place of the runtime directory"
     else
         no "the epilog never follows a symlink in place of the runtime directory" "target emptied"
     fi
-    rm -f "$tp/runtime/$me"; mkdir -p "$tp/runtime/$me/containers"; touch "$tp/runtime/$me/containers/x"
-    SLURM_JOB_UID=$me "$tp/50-epilog"
-    if [ ! -e "$tp/runtime/$me" ]; then
-        ok "the epilog of the user's last job removes the runtime directory"
+    rm -f "$tp/runtime/job-4242"; mkdir -p "$tp/runtime/job-4242/containers"; touch "$tp/runtime/job-4242/containers/x"
+    PATH="$tp/bin:$PATH" SLURM_JOB_USER=somebody "$tp/50-epilog"
+    if [ ! -e "$tp/runtime/job-4242" ]; then
+        ok "the epilog removes the job's runtime directory"
     else
-        no "the epilog of the user's last job removes the runtime directory" "still there"
+        no "the epilog removes the job's runtime directory" "still there"
     fi
+    # Another job of the same user keeps its own.
+    mkdir -p "$tp/runtime/job-4242" "$tp/runtime/job-4243/containers" "$tp/runtime/$me"
+    PATH="$tp/bin:$PATH" SLURM_JOB_USER=somebody "$tp/50-epilog"
+    if [ ! -e "$tp/runtime/job-4242" ] && [ -d "$tp/runtime/job-4243/containers" ] && [ -d "$tp/runtime/$me" ]; then
+        ok "the runtime directory of another job stays"
+    else
+        no "the runtime directory of another job stays" "$(command ls "$tp/runtime")"
+    fi
+
+    # Podman's state is the job's: its own containers.conf, and the epilog's clean-up as the user.
+    printf '#!/bin/sh\necho "$*" >> "%s/podman.calls"\n' "$tp" >"$tp/bin/podman"
+    printf '#!/bin/sh\necho "$*" >> "%s/systemd-run.calls"\n' "$tp" >"$tp/bin/systemd-run"
+    chmod +x "$tp/bin/podman" "$tp/bin/systemd-run" "$tp/task-prolog.d/51-podman-state"
+    state() { env -u CONTAINERS_CONF_OVERRIDE "$@" PATH="$tp/bin:$PATH" "$tp/task-prolog.d/51-podman-state"; }
+    dir="$tp/runtime/job-4242"; conf="$dir/containers.conf"
+    out=$(state)
+    if [ -z "$out" ]; then
+        ok "no runtime directory: podman is left as it is"
+    else
+        no "no runtime directory: podman is left as it is" "$out"
+    fi
+    mkdir -m 0700 "$dir"
+    out=$(state); again=$(state)
+    if [ "$out" = "export CONTAINERS_CONF_OVERRIDE=$conf" ] && [ "$again" = "$out" ] \
+       && [ "$(command ls "$dir")" = containers.conf ] && [ "$(cat "$conf")" = "[engine]
+static_dir = \"$dir/libpod/static\"
+volume_path = \"/tmp/podman-4242/volumes\"
+lock_type = \"file\"" ]; then
+        ok "each job's podman has a database, volumes and locks of its own"
+    else
+        no "each job's podman has a database, volumes and locks of its own" "$out: $(cat "$conf")"
+    fi
+    out=$(state CONTAINERS_CONF_OVERRIDE="$tp/runtime/job-1/containers.conf")
+    kept=$(state CONTAINERS_CONF_OVERRIDE=/home/somebody/my.conf)
+    if [ "$out" = "export CONTAINERS_CONF_OVERRIDE=$conf" ] && [ -z "$kept" ]; then
+        ok "a job's settings never pass to a job submitted from it, and a person's own file is kept"
+    else
+        no "a job's settings never pass to a job submitted from it, and a person's own file is kept" "$out / $kept"
+    fi
+    PATH="$tp/bin:$PATH" SLURM_JOB_USER=somebody "$tp/50-epilog"
+    if [ ! -e "$tp/systemd-run.calls" ] && [ ! -e "$dir" ]; then
+        ok "a job that never ran podman costs its epilog no podman"
+    else
+        no "a job that never ran podman costs its epilog no podman" "$(cat "$tp/systemd-run.calls" 2>/dev/null)"
+    fi
+    mkdir -p "$dir/libpod/static"; state >/dev/null
+    PATH="$tp/bin:$PATH" SLURM_JOB_USER=somebody "$tp/50-epilog"
+    if grep -q -- "--property=User=somebody .*--setenv=XDG_RUNTIME_DIR=$dir .*shared/bin/podman-job-clear.sh" "$tp/systemd-run.calls" \
+       && [ ! -e "$dir" ]; then
+        ok "what the job's podman left is cleared as the user before the directory goes"
+    else
+        no "what the job's podman left is cleared as the user before the directory goes" "$(cat "$tp/systemd-run.calls")"
+    fi
+
+    # The clean-up itself: this job's containers, and of the store's own list the ones whose
+    # layer this job had mounted.
+    mkdir -p "$dir/containers/overlay-layers" "$dir/libpod/tmp" "$tp/store/overlay-containers"
+    touch "$dir/libpod/tmp/pause.pid"; : >"$tp/podman.calls"
+    printf '#!/bin/sh\necho "$*" >> "%s/podman.calls"\n[ "$1" != info ] || echo "%s/store"\n' "$tp" "$tp" >"$tp/bin/podman"
+    echo '[{"id":"mine","path":"/m","count":1}]' >"$dir/containers/overlay-layers/mountpoints.json"
+    echo '[{"id":"c-other","layer":"others"}]' >"$tp/store/overlay-containers/containers.json"
+    echo '[{"id":"c-build","layer":"mine"}]' >"$tp/store/overlay-containers/volatile-containers.json"
+    if render "shared/bin/podman-job-clear.sh" "$tp/clear.sh" \
+       && PATH="$tp/bin:$PATH" XDG_RUNTIME_DIR="$dir" CONTAINERS_CONF_OVERRIDE="$conf" bash "$tp/clear.sh" \
+       && [ "$(cat "$tp/podman.calls")" = "rm --all --force --volumes --time 0
+info --format {{.Store.GraphRoot}}
+rm --force --ignore c-build" ] && [ ! -e "$dir/libpod/tmp" ]; then
+        ok "the clean-up takes this job's containers and its killed builds', never another job's"
+    else
+        no "the clean-up takes this job's containers and its killed builds', never another job's" "$(cat "$tp/podman.calls")"
+    fi
+    unset SLURM_JOB_ID
 else
     no "task prolog templates render" "render failed"
 fi

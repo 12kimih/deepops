@@ -1006,8 +1006,8 @@ hpcsdk_install_in_path: false
 #rolling_updates_step_on_calendar: "hourly"
 #rolling_updates_prometheus_url: "{{ prometheus_url }}"
 
-# Each job user's runtime directory on a node, the job's XDG_RUNTIME_DIR (made by the
-# prolog, exported by the task prolog, removed with the user's last job there).
+# Each job's runtime directory on a node (<root>/job-<id>), its XDG_RUNTIME_DIR (made by
+# the prolog, exported by the task prolog, removed with the job).
 #slurm_user_runtime_root: /run/slurm-users
 
 ################################################################################

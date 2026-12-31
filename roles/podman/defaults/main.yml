@@ -48,7 +48,7 @@ podman_runtime: crun
 # the rootless tutorial lets either be chosen, podman 6 has pasta alone). Ubuntu 26.04's
 # passt package confines pasta to namespaces under /run/user/<UID>
 # (/etc/apparmor.d/abstractions/pasta), and a job's podman keeps them under its
-# XDG_RUNTIME_DIR, slurm_user_runtime_root/<UID> (roles/slurm): pasta could open none, and
+# XDG_RUNTIME_DIR, slurm_user_runtime_root/job-<ID> (roles/slurm): pasta could open none, and
 # no container or build would have a network. slirp4netns has the apparmor package's
 # profile that only grants user namespaces, as on 24.04.
 podman_rootless_network_cmd:
