@@ -294,6 +294,14 @@ class APartitionForEachGpuType(unittest.TestCase):
         })  # fmt: skip
         self.assertEqual(shown, ["old", "second", "primary"])
 
+    def test_the_types_of_one_node_stand_by_generation(self):
+        """As in the list of the types themselves, however the node names them."""
+        host = {**node(56), "slurm_cluster_name": "one", "slurm_gres": gres(h100=4, a100=4)}
+        given = {**DEFAULTS, "groups": {"slurm-master": ["n1"], "slurm-node": ["n1"]}, "hostvars": {"n1": host},
+                 "inventory_hostname": "n1", "slurm_partition_per_gpu_type": True}  # fmt: skip
+        self.assertEqual(render("{{ slurm_gpu_types_shown }}", given), ["a100", "h100"])
+        self.assertEqual(render("{{ slurm_partition_names_shown }}", given), ["cpu", "a100", "h100"])
+
     def test_the_sites_policy_goes_over_what_follows(self):
         policy = self.settings(
             "n1", "{{ slurm_submit_policy }}", slurm_job_submit_policy={"default_gpu_type": "b"}

@@ -103,7 +103,7 @@ _accounting_spec = _module_util("slurm_accounting_spec")
 machines = _module_util("deepops_machines").machines
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "roles" / "cluster_tools_lib" / "files"))
-from cluster_tools import pools  # noqa: E402
+from cluster_tools import pools, vocab  # noqa: E402
 from cluster_tools.slurm import TWIN, expand_ranges, hostlist, hostnames, node_gpus, twin_name, twin_of  # noqa: E402
 
 try:
@@ -1314,7 +1314,9 @@ def slurm_partitions_by_gpu_type(hostvars, groups, wanted=True, host=""):
     (slurm_partition_per_gpu_type): CPU_PARTITION of every node, for the jobs
     without GPUs, whose PriorityTier 0 has Slurm look at them after the GPU jobs, then one for
     each GPU type, named as the type, of the nodes that have it: a node of two types stands in
-    both. GPUs without a type name no partition and are refused."""
+    both. The oldest generation is first: partitions of the same nodes are alike to every list,
+    which has them as they stand here (cluster_tools.pools). GPUs without a type name no
+    partition and are refused."""
     if not wanted:
         return []
     clusters = slurm_clusters(machines(groups, "slurm-cluster", "slurm-master", "slurm-node"), hostvars)
@@ -1332,7 +1334,10 @@ def slurm_partitions_by_gpu_type(hostvars, groups, wanted=True, host=""):
             of.setdefault(gpu, []).append(node["name"])
     return [
         {"PartitionName": CPU_PARTITION, "Nodes": "ALL", "PriorityTier": 0},
-        *({"PartitionName": gpu, "Nodes": hostlist(names, names.index)} for gpu, names in of.items()),
+        *(
+            {"PartitionName": gpu, "Nodes": hostlist(names, names.index)}
+            for gpu, names in sorted(of.items(), key=lambda g: vocab.gpu_rank(g[0]))
+        ),
     ]
 
 
