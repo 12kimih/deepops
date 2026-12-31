@@ -172,6 +172,21 @@ class Order(Configs):
         self.order(spec, 'slurm_job_submit_policy:\n  cpu_job_license: ""\n')
         self.assertEqual(cl.check_cpu_caps(), [], "no license marks them: cpu is the one way")
 
+    def test_the_lines_people_copy_name_no_qos_that_is_gone(self):
+        """2026-12-31: with one high for every team, the job examples still told of high_* of
+        each team's: they are data, so no test of the code and no page's check read them."""
+        (self.site / "files/slurm/examples").mkdir(parents=True)
+        (self.site / "files/slurm/accounting.yml").write_text(
+            "accounts: {}\nqos: {low: {}, mid: {}, high: {}}\n"
+        )
+        self.write(site="slurm_job_submit_policy: {renamed_qos: {high_a: {qos: high}, mid: {qos: high}}}\n")
+        (self.site / "files/slurm/examples/1.sbatch").write_text(
+            "#SBATCH --qos=low   # your team's high_* starts sooner\n#SBATCH --qos=high_a\n"
+            "srun --qos=<name> x\nsbatch --qos high,mid a.sh  # sq shows gpu_*\nsbatch --qos=high,low a.sh\n"
+        )
+        at = "qos-names: config/files/slurm/examples/1.sbatch"
+        self.assertEqual(cl.check_qos_names(), [f"{at}:1", f"{at}:2", f"{at}:4"])
+
 
 class ChannelIds(Configs):
     """A channel taken by #name stops working the day it is renamed: a warning, never a

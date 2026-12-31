@@ -73,6 +73,9 @@ cpu-caps   where the submit policy marks each CPU-only job's CPUs with a license
            (cpu_job_license), every QoS caps a person's CPUs by that license: one way of
            counting on the whole ladder, and none that counts GPU jobs' CPUs once they
            may run on the QoS too.
+qos-names  every --qos a site's pages and job examples (files/) show is a QoS its accounting
+           file has, by today's name: none of the submit policy's renamed_qos, nor a pattern
+           (high_*) of those alone. People copy these lines.
 reach      every role default a config's value reads (through other config values too)
            is loaded wherever the setting is read: each role reading the setting has the
            role defining it among its dependencies, all the way down, or deploy_defaults
@@ -1298,6 +1301,39 @@ def check_order():
     return problems
 
 
+QOS_OPTION = re.compile(r"--qos[= ]([A-Za-z][\w,-]*)")
+QOS_PATTERN = re.compile(r"(?<![\w*/.-])([A-Za-z]\w*_)\*")
+
+
+def check_qos_names():
+    problems = []
+    for label, tree, private in configs():
+        policies = [
+            (settings.load(tree.text(rel) or "") or {}).get("slurm_job_submit_policy") or {}
+            for rel in tree.files()
+            if rel.startswith("group_vars/")
+        ]
+        old = {name for policy in policies for name in policy.get("renamed_qos") or {}}
+        known = {name for _, spec in accounting_files(tree) for name in spec["qos"]} - old
+        for rel in tree.files() if known else ():
+            if not (
+                rel.endswith(".md")
+                or (rel.startswith("files/") and rel.endswith((".sbatch", ".slurm", ".sh")))
+            ):
+                continue
+            for number, line in enumerate((tree.text(rel) or "").splitlines(), 1):
+                named = {name for m in QOS_OPTION.findall(line) for name in m.split(",") if name}
+                gone = sorted(named - known) + [
+                    f"{start}*"
+                    for start in QOS_PATTERN.findall(line)
+                    if any(n.startswith(start) for n in old) and not any(n.startswith(start) for n in known)
+                ]
+                if gone:
+                    what = f"{', '.join(gone)}: no QoS of the site by that name (now)"
+                    problems.append(found("qos-names", f"{label}/{rel}", number, what, private))
+    return problems
+
+
 CPU_JOB_LICENSE = re.compile(r"(?m)^[^#\n]*\bcpu_job_license: *[\"']?(\w+)")
 
 
@@ -1679,6 +1715,7 @@ CHECKS = {
     "mapping-keys": check_mapping_keys,
     "order": check_order,
     "cpu-caps": check_cpu_caps,
+    "qos-names": check_qos_names,
     "reach": check_reach,
     "shadow": check_shadow,
     "copies": check_copies,
