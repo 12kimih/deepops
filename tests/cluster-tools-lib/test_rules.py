@@ -455,10 +455,10 @@ class Agreement(unittest.TestCase):
             rules.io_report_only({"cancel_jobs": "report", "end_processes": "report"}), ("job", "process")
         )
 
-    def test_io_says_a_cancel_ahead_for_logins_the_report_names_by_process(self):
+    def test_io_says_a_cancel_ahead_for_logins_whose_node_ends_processes(self):
         """Login processes are cancelled like jobs. `usage io` cannot
-        name them (another account, another node), so a login on a node the report names
-        processes on (login_hosts) counts as one the cancel will take."""
+        name them (another account, another node), so a login on a node that ends
+        processes (login_hosts) counts as one the cancel will take."""
         people = [{"user": "kim", "mount": "/home", "share": 0.3, "seconds": 0.3, "held": 1800, "now": True,
                    "jobs": [], "logins": [("srv", 0.3)]}]  # fmt: skip
         data = {"minutes": 15, "window": 10800, "people": people,

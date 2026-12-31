@@ -13,7 +13,7 @@ import sys
 import stub
 from cases import disk_report, idle, io_report, person_alerts, site_usage, usage_bill
 from cluster import Cluster
-from hosts import MOUNTS, Host, mountinfo
+from hosts import Host
 from judge import NOW, ROOT, Case
 from slack_stub import Fault, message
 
@@ -33,6 +33,8 @@ CONFIG = {
 }  # fmt: skip
 USERS = {"bob@example.org": "UBOB", "eve@example.org": "UEVE"}
 MASKS = ((r"PID \d+", "PID N", "a process's own number"),)
+# How the nodes are asked that end the processes of their logins; n1 is the one the report runs on.
+WAY = {"argv": ["io-logins", "/etc/io.json", "serve"], "key": "k", "user": "u", "known_hosts": "kh", "hosts": {"n1": ""}}  # fmt: skip
 
 
 def node(name, gpus=2, state=("MIXED",), **more):
@@ -87,7 +89,10 @@ class Cases:
             on.spec["beside"] = True
             more = on.case(env=env or {})
             made, env = {**more.pop("files"), **made}, more.pop("env")
-            more = {"through": more["through"], "prepare": a_disk_there, "host": on_a_disk}
+            more = {
+                "through": more["through"],
+                "host": more["host"] if "host" in more else ["?path\t/etc/slurm\t{dir}/etc-slurm"],
+            }
         if stopped is not None:
             abrupt = "the run is killed between two people"
             # What it was writing has a name of chance.
@@ -95,16 +100,6 @@ class Cases:
             more["host"] = [*more["host"], f"at\trename\t{stopped[0]}\t{stopped[1]}\trun\t{left_}"]
         self.found.append(Case(name, "usage_report", ("--config", "{dir}/config.json", *args), fakes="cluster", server=here, files=made, abrupt=abrupt, says=says, masks=MASKS, **more,
                                env={**here.env, "CLUSTER_TOOLS_SITE": "{dir}/site.json", "CLUSTER_TOOLS_USAGE_CONFIG": "{dir}/rules.json", **(env or {})}))  # fmt: skip
-
-
-def a_disk_there(directory):
-    """The case's /run/disk is made, for the next to say it is on a disk of its own."""
-    (directory / "run/disk").mkdir(parents=True, exist_ok=True)
-
-
-def on_a_disk(directory):
-    disk = (directory / "run/disk").stat().st_ino
-    return ["?path\t/etc/slurm\t{dir}/etc-slurm", f"?device\t{disk}\t8:16"]
 
 
 def left(*jobs):
@@ -398,6 +393,7 @@ def configs(add):
         "a medium": {"notify_medium": "mail"}, "a cancel after the window": {"io_cancel_after_hours": 4}, "a window of days": {"io_cancel_window_hours": 25}, "a mode": {"idle_cancel": "yes"}, "a mode that is not off": {"gpu_per_node": "off"},
         "mounts of no path": {"io_mounts": ["home"]}, "mounts in a map": {"io_mounts": {"/home": {}}}, "a mode of true": {"unrunnable": True}, "no reports named": {"reports": None}, "mounts of a number": {"io_mounts": 5}, "a bill": {"bill": {"x": 1}}, "sources": {"sources": [{"name": "a"}]},
         "a pattern of mounts": {"disk_mounts": "/(home"}, "what a cleanup removed": {"scratch_removed": {"record": "x"}}, "whole days": {"stale_days": 1.5},
+        "logins asked of no way": {"io_logins": {"hosts": {"n1": ""}}}, "logins at an address of a number": {"io_logins": {**WAY, "hosts": {"n1": 5}}}, "logins asked by a text": {"io_logins": {**WAY, "argv": "x"}},
     }.items():  # fmt: skip
         add(f"config: {name}", ("--dry-run",), config=change, slurm={"jobs": []})
     add("config: none", ("--config", "{dir}/none.json"))
@@ -1505,7 +1501,6 @@ def shared(add):
                     "old": {"t": NOW - 7200},
                     "odd": 5,
                 },
-                "procs": {"ann /home": {"bytes": {}, "slice": 5}},
             }
         },
     )
@@ -1525,89 +1520,92 @@ def shared(add):
             config={"notify_medium": medium, "dm_log_channel": log, "slack_token": token},
         )
     login = [("login", at("n1", "ann"), 0.5), *rows(jobs=())]
-    run("a login on a host this is not", login, config={"io_login_host": "login1"})
-    run("a login here, of nobody known", login, config={"io_login_host": "n1"})
+    run("a login on a node that ends none", login, config={"io_logins": {**WAY, "hosts": {"login1": ""}}})
+    run("a login of nobody known here", login, config={"io_logins": WAY})
 
 
 def logins(add):
-    """The login processes of this host that hold a disk: named by what they moved there since the
-    last run, and ended as a job is cancelled. Each runs on a host of its own, with real processes."""
-    G, at = 2**30, io_report.at
+    """The logins that hold a disk: their node is asked, here by its command or over the key, and what
+    it says it ended is told as a cancelled job is."""
+    at, mount = io_report.at, "/data"
+    whose, both = at(user="user1", mount=mount), ("n1", "n2")
 
-    def host(slice_=4 * G, **what):
-        h = Host()
-        pid = h.real(
-            what.pop("term", "die"),
-            what.pop("end", "gone"),
-            **{"comm": "rsync", "cwd": "/run/disk", "io": 3 * G, **what},
-        )
-        h.put("proc/self/mountinfo", mountinfo(MOUNTS))
-        h.put("sys/devices/block/sdb/dev", "8:16\n")
-        h.link("sys/dev/block/8:16", "../../devices/block/sdb")
-        if slice_ is not None:
-            h.put(
-                "sys/fs/cgroup/user.slice/user-2001.slice/io.stat",
-                f"8:0 rbytes={99 * G} wbytes=0\n8:16 rbytes={slice_} wbytes=0\n",
-            )
-        return h, h.key(pid)
-
-    rows = [("login", at("n1", "user1", "/run/disk"), 0.7), ("share", at(user="user1", mount="/run/disk"), 0.7), ("held", at(user="user1", mount="/run/disk"), 7200), ("lately", at(user="user1", mount="/run/disk"), 60),
-            ("total", at(mount="/run/disk"), 0.9), ("busy", at(mount="/run/disk"), 0.97), *(("slow", at(h, mount="/run/disk", operation="READ"), 0.3) for h in ("n1", "n2"))]  # fmt: skip
-    series = {"max(deepops_io_heavy_share)": [stub.sample("0.4")], **io_report.series_of(rows, window=10800)}
-
-    def run(name, made=None, args=(), seen=0, config=None, slice_before=0, series=series, slurm=None):
-        h, key = made or host()
-        before = (
-            {"procs": {"user1 /run/disk": {"bytes": {key: seen}, "slice": slice_before}}}
-            if seen is not None
-            else {}
-        )
-        rule = {
-            "io_mounts": ["/run/disk"],
-            "io_cancel_after_hours": 1,
-            "io_cancel_window_hours": 3,
-            "io_login_host": "n1",
-            "user_map": {"user1": "U1"},
-            **(config or {}),
+    def held_by(*sources, share=0.7, user="user1"):
+        of = at(user=user, mount=mount)
+        rows = [*sources, ("share", of, share), ("held", of, 7200), ("lately", of, 60), ("total", at(mount=mount), 0.9), ("busy", at(mount=mount), 0.97),
+                *(("slow", at(h, mount=mount, operation="READ"), 0.3) for h in both)]  # fmt: skip
+        return {
+            "max(deepops_io_heavy_share)": [stub.sample("0.4")],
+            **io_report.series_of(rows, window=10800),
         }
-        add(
-            f"io: a login process, {name}",
-            ("--io", *args),
-            config=rule,
-            series=series,
-            state={"io": before},
-            slurm=slurm,
-            on=h,
-        )
 
-    # Its job goes after it: what the state then holds of the process is seen at the scancel.
-    job = at("n1", "user1", "/run/disk", job_id="7")
-    whose = at(user="user1", mount="/run/disk")
-    parts = (("login", at("n1", "user1", "/run/disk"), 0.6), ("job", job, 0.4), ("proven", job, 0.4))
-    beside = [*parts, ("share", whose, 1.0), *rows[2:]]
+    def does(value, *hosts, measure="disk", user="user1"):
+        pick = f'user="{user}",mountpoint="{mount}"'
+        query = f"host_user_mount:login_read_bytes:rate5m{{{pick}}} + host_user_mount:login_write_bytes:rate5m{{{pick}}}" if measure == "disk" else f'host_user_mount_measure:fs_login_load:rate5m{{{pick},measure="{measure}"}}'  # fmt: skip
+        return {query: [stub.sample(str(value), host=h) for h in hosts]}
+
+    def row(pid=70, comm="rsync", part=0.9, done="ended"):
+        return {"pid": pid, "comm": comm, "part": part, "done": done}
+
+    def run(
+        name,
+        *rows,
+        why="",
+        args=(),
+        config=None,
+        series=None,
+        slurm=None,
+        says=None,
+        over="",
+        before=None,
+        load=5e6,
+    ):
+        """ROWS: what the node answers, or SAYS, a script in its place; OVER the same over the key."""
+        h = Host()
+        answer = json.dumps({"mode": "enforce", "rows": list(rows), "why": why})
+        for program, script in (("io-logins", says or f"echo '{answer}'"), ("ssh", over)):
+            if script:
+                h.program(program, f'echo "$SSH_ORIGINAL_COMMAND" >> asked-{program}\n{script}\n')
+        # Of two asked at once either may be first: this host's is then no call the judge writes down.
+        h.put("n1.sh", f"echo \"$SSH_ORIGINAL_COMMAND\" >> asked-n1\necho '{answer}'\n")
+        rule = {"io_mounts": [mount], "io_cancel_after_hours": 1, "io_cancel_window_hours": 3, "io_logins": WAY, "user_map": {"user1": "U1"}, **(config or {})}  # fmt: skip
+        one = held_by(("login", at("n1", "user1", mount), 0.7))
+        add(f"io: a login, {name}", ("--io", *args), config=rule, series={**(series or one), **does(load, "n1", "n2")},
+            state={"io": before or {}}, slurm=slurm, on=h)  # fmt: skip
+
+    job = at("n1", "user1", mount, job_id="7")
+    parts = (("login", at("n1", "user1", mount), 0.6), ("job", job, 0.4), ("proven", job, 0.4))
     run(
-        "that goes, and a job after it",
-        series={**series, **io_report.series_of(beside, window=10800)},
-        slurm={"jobs": [idle.job(7, "user1")]},
+        "and a job after it", row(), series=held_by(*parts, share=1.0), slurm={"jobs": [idle.job(7, "user1")]}
     )
-    run("that goes")
-    run("that ignores SIGTERM", host(term="ignore"))
-    run("no signal ends", host(end="stay"))
-    run("on report", config={"io_end_processes": "report"})
+    run("one process ended", row())
+    run("two processes ended", row(part=0.5), row(71, "`<!here>`_x_", 0.4))
+    run("one still there", row(done="still there after SIGKILL"))
+    run("one ended, one not", row(part=0.5), row(71, "cp", 0.4, "not ended: Permission denied"))
+    run("on report", row(done="would"), config={"io_end_processes": "report"})
+    said = {"n1 process 70 user1 /data": {"t": NOW - 60, "user": "user1", "mount": mount, "share": 0.5, "what": "x"}}  # fmt: skip
+    run("on report, said before", row(done="would"), config={"io_end_processes": "report"}, before={"would": said, "would_day": {"day": "2026-12-26"}})  # fmt: skip
+    run("nothing material", why="no login process does a material part of it now")
+    run("not measured", why="not measured: this host runs no filesystem probe (roles/fs_usage)")
+    run("that does nothing any more", row(), load=0)
+    for name, says in {"no answer": "echo; echo 'no: x' >&2; echo >&2; exit 2", "a silent failure": "exit 3", "a list": "echo '[1]'", "no rows": "echo '{}'", "no JSON": "echo '{'"}.items():  # fmt: skip
+        run(name, says=says)
     for args in (("--dry-run",), ("--to", "#admin")):
-        run(f"a preview {args}", args=args)
-    run("first seen", seen=None)
-    run("on another host than the one that loads it", config={"io_login_host": "n9"})
-    run("that moved nothing since", seen=3 * G)
-    run("whose slice moved nothing", slice_before=4 * G)
-    run("a small part of it", host(io=G // 100))
-    run("whose slice is not read", host(slice_=None))
-    run(
-        "unread beside one read",
-        (lambda made: (made[0].process(50, comm="unread", cwd="/run/disk", io=None), made)[1])(host()),
-    )
-    run("with no file there", host(cwd="/dev"))
-    run("an editor's or a shell", host(session=2, tty=34816))
+        run(f"a preview {args}", row(), args=args)
+    two = held_by(*(("login", at(h, "user1", mount), 0.5) for h in both), share=1.0)
+    far = {"io_logins": {**WAY, "argv": ["/bin/sh", "{dir}/n1.sh"], "hosts": {"n1": "", "n2": "192.0.2.2"}}}
+    there = json.dumps({"mode": "enforce", "rows": [row(80, "tar")], "why": ""})
+    run("on two nodes", row(), series=two, config=far, over=f"echo '{there}'")
+    run("on two nodes, one away", row(), series=two, config=far, over="echo 'ssh: no route' >&2; exit 255")
+    run("on two nodes, one that ends none", row(), series=two)
+    for ago in (600, 1200):
+        gone = {
+            "n1 login user1 /data": {"t": NOW - ago, "user": "user1", "label": "logins on n1", "login": True}
+        }
+        run(f"ended {ago} s ago", row(), before={"cancelled": gone})
+    for measure in ("bytes", "meta"):
+        judged = {"user_mount_measure:fs_share:judged": [stub.sample("1", measure=measure, **whose)]}
+        run(f"by {measure}", row(), series={**held_by(("login", at("n1", "user1", mount), 0.7)), **judged, **does(9000, "n1", measure=measure)})  # fmt: skip
 
 
 def sites(add):
@@ -1837,11 +1835,11 @@ BREAKS = [
     (U, 'late = {} if preview else left_over(begun, now, failures)', 'late = {}'),
     (U, '        cancelled[key] = {"t": int(r["t"]), "user"', '        cancelled[key] = {"t": int(now), "user"'),
     (U, '        cancels.setdefault(r["user"], []).append((r["said"], [key]))\n', '        pass\n'),
-    (U, '                **({} if "job" in j else {"process": True}),\n', ''),
-    (U, '            save()\n            done = io_cancel(', '            done = io_cancel('),
+    (U, '            **({} if "job" in j else {"process": True}),\n', ''),
+    (U, '                save()\n                done = io_cancel(', '                done = io_cancel('),
     (U, '                begun[one]["went"] = True\n', ''),
-    (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            save()\n'),
-    (U, '            elif done is False:\n                del begun[one]\n            save()\n', '            else:\n                del begun[one]\n            save()\n'),
+    (U, '                elif done is False:\n                    del begun[one]\n', ''),
+    (U, '                elif done is False:\n                    del begun[one]\n', '                else:\n                    del begun[one]\n'),
     (U, '            del begun[key]\n        save()\n', '            del begun[key]\n'),
     (U, '        failures.append(f"the level of {rule}: {e}")\n', '        raise\n'),
     (U, '    save()\n    gone = ladder.cancel(', '    gone = ladder.cancel('),
@@ -1893,12 +1891,16 @@ BREAKS = [
     (U, '        asked.clear()\n', '        pass\n'),
     (U, '            elif len(failures) > before:\n                out.append(item)', '            elif False:\n                out.append(item)'),
     (U, 'if isinstance(v, dict) and now - v.get("t", 0) < RECENT_HOURS * 3600}  # fmt: skip\n    failures', 'if isinstance(v, dict)}\n    failures'),
-    (U, '        if login_procs.end(source["proc"], item["uid"]):\n            return True\n', '        return True\n'),
-    (U, 'if not host or key in seen or all(h != host for h, _ in item["logins"]):', 'if not host or key in seen:'),
-    (U, 'item["uid"], item["procs"] = seen[key]', 'item["uid"], item["procs"] = seen[key][0], []'),
-    (U, 'login_procs.slice_bytes(uid, disk=disk)', 'login_procs.slice_bytes(uid)'),
-    (U, '    if enforcement.acts(cfg["io_end_processes"]):\n        for key, passed in unmeasured', '    if False:\n        for key, passed in unmeasured'),
-    (U, '    for key in set(kept) - set(seen):\n        del kept[key]\n', ''),
+    (U, '        if load <= 0:\n', '        if load < 0:\n'),
+    (U, '    if answer.get("why", "").startswith(io_logins.UNMEASURED):', '    if False:'),
+    (U, '        if r["done"] not in (io_logins.ENDED, io_logins.WOULD):', '        if False:'),
+    (U, ' or item.get("login")):', '):'),
+    (U, 'if not v.get("login") or now - v.get("t", 0)', 'if now - v.get("t", 0)'),
+    (U, 'logins=cfg["io_logins"].get("hosts", ())', 'logins=()'),
+    (U, '                failures += wrong\n', ''),
+    (U, '                only += listed\n', ''),
+    (U, '                if there:\n                    cancelled[one] = {', '                if False:\n                    cancelled[one] = {'),
+    ("bot_serve", "[-1][:200]", "[0][:200]"),
     (U, '    if not cfg["ssh_rate"]:\n', '    if False:\n'),
     (U, 'sorted(starts.items(), key=lambda r: (order.host(r[0][0]), r[0][1]))', 'sorted(starts.items())'),
     (U, 'due = set(notices.due(keys, told, now, clear=0))', 'due = set(notices.due(keys, told, now))'),
@@ -1910,7 +1912,7 @@ BREAKS = [
     (U, 'if day.get("date") and day["date"] != today:', 'if False:'),
     (U, 'if jid not in recorded and isinstance(item, dict)', 'if isinstance(item, dict)'),
     (U, '    for jid in [k for k in recorded if k not in cancelled]:\n        del recorded[jid]\n', ''),
-    (U, 'in person_alerts.QUIET:\n            continue', 'in ():\n            continue'),
+    (U, 'item.get("rule") in person_alerts.QUIET or', 'False or'),
     (U, 'and item.get("t", 0) >= since and item.get("mount")', 'and item.get("mount")'),
     (U, 'sorted(cancelled.items())', 'cancelled.items()'),
     (U, 'key=lambda kv: -kv[1]["gpus"]', 'key=lambda kv: kv[1]["gpus"]'),
@@ -1966,8 +1968,8 @@ BREAKS = [
     (U, '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n            cancels = False\n', '            failures.append(f"asking Slurm which jobs run, so nothing was cancelled: {e}")\n'),
     (U, 'due = {k for k, r in records.items() if jobs[k] and ladder.cancel_due(r, now, after)}', 'due = {k for k, r in records.items() if jobs[k]}'),
     (U, 'going = set() if preview else due', 'going = due'),
-    (U, 'for j in filter(enforced, jobs[key]):', 'for j in jobs[key]:'),
-    (U, '            if not enforced(j) and io_report.source_id(j) not in would:', '            if not enforced(j):'),
+    (U, '            if "job" in j and not enforced(j):\n                continue\n', ''),
+    (U, '            if io_report.source_id(j) not in would:', '            if True:'),
     (U, 'isinstance(v, dict) and io_day(v) >= today}', 'isinstance(v, dict)}'),
     (U, '                today = said_day  # the next run tries again\n', ''),
     (U, 'if missing:  # drawn again with these once they answer (complete)', 'if False:'),

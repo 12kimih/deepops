@@ -286,7 +286,6 @@ name = "ct-reports"
 version = "0.0.0"
 dependencies = [
  "ct-cli",
- "ct-hosts",
  "ct-notify",
  "ct-prom",
  "ct-site",

@@ -207,7 +207,7 @@ import time
 from collections import Counter
 from datetime import datetime, timezone
 
-from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, job_cgroup,
+from . import (accounts, boots, config, dates, docker_containers, enforcement, forbidden, gres_topology, io_logins, job_cgroup,
                login_leftovers, login_load, path_placement, proc, prom, unit_guard)  # fmt: skip
 from .accounts import name_of
 from .cleanup import unescape_mount
@@ -220,7 +220,7 @@ from .procfs import uid as uid_of
 CONFIG_KEYS = {"proc_root": str, "cgroup_root": str, "textfile": str, "nvidia_smi": str, "systemctl": str}
 CONFIG_OPTIONAL = {"jobs_only": str, "subuid": str, "journalctl": str, "journal": str, "machine_id": str, "ipmitool": str, "ipmi_device": str, "run": str,
                    "nft": str, "resolv_conf": str, "gpu_outside_mode": str, "outside_mode": str, "people_uids": list,
-                   "docker": dict, "site_info": str, "login_leftovers": dict, "login_load": dict, "gres": dict}  # fmt: skip
+                   "docker": dict, "site_info": str, "login_leftovers": dict, "login_load": dict, "io_logins": dict, "gres": dict}  # fmt: skip
 DOCKER_KEYS = {"socket", "label", "mode"}
 # How long a process has run in no job before it is ended: one an SSH session starts
 # is moved into the job's cgroup within the login.
@@ -317,6 +317,8 @@ def load_config(path):
         cfg["login_leftovers"] = login_leftovers.config(cfg["login_leftovers"], path)
     if cfg.get("login_load"):
         cfg["login_load"] = login_load.config(cfg["login_load"], path)
+    if cfg.get("io_logins"):  # another command's, the only one of this file's that acts on request
+        cfg["io_logins"] = io_logins.checked(cfg["io_logins"], path)
     return cfg
 
 

@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 ct-cli.workspace = true
-ct-hosts.workspace = true
 ct-notify.workspace = true
 ct-prom.workspace = true
 ct-site.workspace = true

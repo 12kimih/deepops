@@ -152,6 +152,11 @@ io_fairness_models: {}
 io_shared_filesystems: []
 # The mounts the I/O rule judges, of both kinds: derived, never set.
 io_rule_mounts: "{{ (io_fairness_models | list + io_shared_filesystems) | sort }}"
+# The hosts people log in to, each of which measures and ends the processes there that the I/O
+# rule's cancel takes (roles/host_evidence, cluster_tools.io_logins): derived, never set.
+io_login_hosts: >-
+  {{ (groups | machines('slurm-login') + (groups | machines('slurm-node') if slurm_login_on_compute | bool else []))
+     | unique | sort if io_rule_mounts | length > 0 else [] }}
 # What each NFS server's nfsd does for each person, by export, measured by a bpftrace
 # program on nfsd (roles/nfsd_usage): the I/O rule's measured basis
 # (slurm_usage_report_io_basis). Run playbooks/slurm-cluster/nfsd-usage-probe.yml first.

@@ -867,7 +867,7 @@ class ConfigTests(unittest.TestCase):
             return report.load_config(f"{d}/c.json")
 
     def test_every_key_is_needed(self):
-        for key in self.BASE:
+        for key in set(self.BASE) - set(report.CONFIG_OPTIONAL):
             with self.subTest(key=key), self.assertRaisesRegex(report.ConfigError, f"{key} is missing"):
                 self.load(**{key: None})
 

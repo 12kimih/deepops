@@ -236,7 +236,7 @@ class Locks(unittest.TestCase):
                 ):
                     found.add(path.stem)
         # Those with a limit of their own that a test of theirs asks about, or that wait for nobody.
-        elsewhere = {"home_links", "job_notice", "maintenance_window", "package_mirror"}
+        elsewhere = {"home_links", "io_logins", "job_notice", "maintenance_window", "package_mirror"}
         asked = {owner.__name__.rsplit(".", 1)[-1] for _, _, (owner, _) in LOCKS.values()}
         self.assertEqual(found - elsewhere - asked, {"actions", "notices"}, "add it to LOCKS")
 

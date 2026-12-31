@@ -88,11 +88,11 @@ import argparse
 import functools
 import json
 import os
-import pwd
 import re
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from .i18n import tr
@@ -104,9 +104,9 @@ from . import (
     dates,
     disk_report,
     enforcement,
+    io_logins,
     io_report,
     ladder,
-    login_procs,
     notices,
     order,
     proc,
@@ -1236,19 +1236,21 @@ CONFIG_KEYS = {
     "stale_days": int,
     "notify_medium": str, "success_textfile": str, "dm_log_channel": str, "dm_metrics": str,
     "io_mounts": list, "io_minutes": int, "io_busy": (int, float), "io_cancel_after_hours": (int, float),
-    "io_cancel_window_hours": (int, float), "io_login_host": str, "io_cancel_jobs": str, "io_end_processes": str,
+    "io_cancel_window_hours": (int, float), "io_cancel_jobs": str, "io_end_processes": str,
     "gpu_per_node": str, "unrunnable": str, "idle_cancel": str, "rejudged_textfile": str, "ssh_rate": bool,
     "purge_told_textfile": str, "scratch_removed": dict, "bill": dict,
     "sources": list, "disk_mounts": str, "posts_with": str, "reports": list,
     "actions_file": str, "actions_textfile": str, "actions_days": int,
 }  # fmt: skip
+CONFIG_OPTIONAL = {"io_logins": dict}
 CONFIG_RETIRED = {
     "fs_minutes": "2027-01-01",
     "fs_cancel_jobs": "2027-01-01",
     "fs_end_processes": "2027-01-01",
+    "io_login_host": "2027-01-01",
 }
 # "" is none of what a name or a file is of: no channel that logs the notices (dm_log_channel),
-# no login host whose people's processes are named and ended (io_login_host), no file for a
+# no login host that measures and ends its people's processes (io_logins, {}), no file for a
 # metric. No io_mounts: no I/O rule. io_cancel_after_hours 0: no job is cancelled for its I/O.
 # No scratch_removed: the DM after a scratch cleanup run names no unit (purged_due). No bill:
 # no usage bill is mailed (--bill refuses).
@@ -1269,7 +1271,7 @@ def load_config(path):
     """The config, checked whole before anything runs: a mistake in it is one line naming
     it, at deploy time (the role validates the file, cluster_tools.config) and never a
     traceback part-way through notifying owners."""
-    cfg = config.require(path, CONFIG_KEYS, retired=CONFIG_RETIRED)
+    cfg = config.require(path, CONFIG_KEYS, optional=CONFIG_OPTIONAL, retired=CONFIG_RETIRED)
     if cfg["idle_hours"] <= 0:
         raise ConfigError(f"{path}: idle_hours must be above 0")
     if cfg["io_minutes"] < 5 or not 0 < cfg["io_busy"] <= 1:
@@ -1293,15 +1295,19 @@ def load_config(path):
         re.compile(cfg["disk_mounts"])
     except re.error as e:
         raise ConfigError(f"{path}: disk_mounts is a regex of mount points: {e}") from None
-    removed = cfg["scratch_removed"]
-    if removed and not (
-        all(isinstance(removed.get(k), str) for k in ("record", "key", "user", "known_hosts"))
-        and isinstance(removed.get("hosts"), dict)
-        and all(isinstance(a, str) for a in removed["hosts"].values())
-    ):
-        raise ConfigError(
-            f"{path}: scratch_removed holds record, key, user, known_hosts and hosts {{name: address}}"
-        )
+    cfg.setdefault("io_logins", {})
+    # The two services it asks other hosts for, over its own key (roles/cluster_bot_access).
+    for name, first, kind in (("scratch_removed", "record", str), ("io_logins", "argv", list)):
+        way = cfg[name]
+        if way and not (
+            isinstance(way.get(first), kind)
+            and all(isinstance(way.get(k), str) for k in ("key", "user", "known_hosts"))
+            and isinstance(way.get("hosts"), dict)
+            and all(isinstance(a, str) for a in way["hosts"].values())
+        ):
+            raise ConfigError(
+                f"{path}: {name} holds {first}, key, user, known_hosts and hosts {{name: address}}"
+            )
     return cfg
 
 
@@ -1926,64 +1932,48 @@ def removed_parts(cfg, records, k, entry):
     return parts
 
 
-def name_logins(people, host, kept):
-    """Name the login processes behind the logins on HOST of each of PEOPLE (the I/O
-    rule's holders within its window, by key): their "procs" ([(host, key, pid, comm,
-    part, measured)], io_report.parts) and "uid". HOST is this node's name among Prometheus' series (io_login_host; ""
-    names none): a login's I/O is counted by process only here, where /proc is, from one
-    run to the next (cluster_tools.login_procs: KEPT, {"user mount": the last run's sample},
-    updated; a person first seen has no figure until the next run). An account this node
-    does not know is left as it is."""
-    seen = {}
-    for item in people.values():
-        user, mount = item["user"], item["mount"]
-        key = f"{user} {mount}"
-        if not host or key in seen or all(h != host for h, _ in item["logins"]):
-            continue
-        # By the mount's own disk: only a process with a file there, against what the
-        # slice moved there (cluster_tools.login_procs). A mount on no disk of this node
-        # names none.
-        on = login_procs.devices(mount)
-        try:
-            uid = pwd.getpwnam(user).pw_uid
-        except KeyError:
-            continue
-        if on is None:
-            continue
-        device, disk = on
-        now, slice_now = login_procs.sample(uid, device=device), login_procs.slice_bytes(uid, disk=disk)
-        rows = login_procs.named(now, slice_now, kept[key]) if isinstance(kept.get(key), dict) else []
-        seen[key] = (uid, [(host, r["key"], r["pid"], r["comm"], r["part"], r["measured"]) for r in rows])
-        kept[key] = login_procs.remember(now, slice_now)
-    for key in set(kept) - set(seen):
-        del kept[key]
-    for item in people.values():
-        key = f"{item['user']} {item['mount']}"
-        if key in seen:
-            item["uid"], item["procs"] = seen[key]
-
-
 def io_cancel(source, item, failures, mode):
-    """Cancel SOURCE (io_report.targets) of the person of ITEM under the I/O rule: a job
-    through Slurm, marked first (ladder.cancel); a login process of this node by ending
-    it (login_procs.end). Whether it went; why not is said in FAILURES. Refused unless
-    MODE, the site's for SOURCE's kind, is enforce (cluster_tools.enforcement)."""
+    """Cancel SOURCE (io_report.targets, a job) of the person of ITEM under the I/O rule
+    through Slurm, marked first (ladder.cancel). Whether it went; why not is said in
+    FAILURES. Refused unless MODE is enforce (cluster_tools.enforcement)."""
     enforcement.require(mode, f"cancel {io_report.source_id(source)}")
-    if "job" in source:
-        return ladder.cancel(source["job"], "io-heavy", failures, run, user=item["user"])
-    what = f"{item['user']}'s process {source['pid']} ({source['comm']})"
+    return ladder.cancel(source["job"], "io-heavy", failures, run, user=item["user"])
+
+
+def io_shed(cfg, prom, source, item):
+    """(the processes that ended, the ones that would have on report, failures) of SOURCE, the
+    logins of the person of ITEM on one node (io_report.targets), as sources
+    (io_report.ended): that node measures and ends them itself (cluster_tools.io_logins).
+    What it did not measure, or could not end, is a failure; that nothing there does a
+    material part any more is none."""
+    host = source["login"]
+    who = f"{item['user']}'s logins on {host}"
     try:
-        if login_procs.end(source["proc"], item["uid"]):
-            return True
-        failures.append(f"ending {what}: still there after SIGKILL")
-    except OSError as e:
-        failures.append(f"ending {what}: {e}")
-    return False
+        load = io_report.login_load(prom, item["user"], item["mount"], host, item["measure"])
+        if load <= 0:
+            return [], [], []  # gone since the mean was taken
+        answer = io_logins.ask(cfg["io_logins"], host, item["user"], item["mount"], item["measure"],
+                               source["take"], load, cfg["io_end_processes"])  # fmt: skip
+    except (OSError, ValueError, Error) as e:
+        return [], [], [f"ending processes of {who}: {e}"]
+    failures = []
+    if answer.get("why", "").startswith(io_logins.UNMEASURED):
+        failures.append(f"{who}: {answer['why']}, so none was ended")
+    rows = answer["rows"]
+    for r in rows:
+        if r["done"] not in (io_logins.ENDED, io_logins.WOULD):
+            failures.append(f"{who}: process {r['pid']} ({r['comm']}): {r['done']}")
+    ended, would = (io_report.ended(source, [r for r in rows if r["done"] == done])
+                    for done in (io_logins.ENDED, io_logins.WOULD))  # fmt: skip
+    return ended, would, failures
 
 
 def source_label(source):
-    """What SOURCE (io_report.targets) is called in a record: a job's id, a process's name."""
-    return source["job"] if "job" in source else f"process {source['comm']}"
+    """What SOURCE (io_report.targets, ended) is called in a record: a job's id, a process's
+    name, or the logins of a node."""
+    if "job" in source:
+        return source["job"]
+    return f"process {source['comm']}" if "proc" in source else f"logins on {source['login']}"
 
 
 def io(cfg, args):
@@ -1994,10 +1984,9 @@ def io(cfg, args):
     clients are slow) is tracked; the run that finds they held it io_cancel_after_hours
     within the last io_cancel_window_hours, added up, cancels the jobs that take them under
     the share (io_report.targets; cluster_tools.ladder) and tells them by DM after. Their
-    login processes on this node are sources like their jobs (name_logins: named by
-    process where io_login_host says which node this is) and are ended the same way
-    (io_cancel; a rule that only told people who load the disk from a
-    login taught them to). What of a login no process is named for is never cancelled.
+    logins are sources like their jobs, whichever node they are on: that node measures
+    which processes do it and ends them (io_shed; a rule that only told people who load
+    the disk from a login taught them to), and only what it says it ended is told.
     The people who held it io_minutes or more, with their shares, and each disk busy past
     io_busy with nobody holding it, are recorded (io.json "recent", RECENT_HOURS) for the
     hour's line in the status channel's day message (record_day), the cancelled jobs for
@@ -2028,12 +2017,11 @@ def io(cfg, args):
     path, state = side_state(cfg, "io.json")
     cache = state.get("users", {})
     holders, cancelled = state.get("holders", {}), state.get("cancelled", {})
-    procs = state.get("procs") if isinstance(state.get("procs"), dict) else {}
     for jid in [k for k, v in cancelled.items() if now - v.get("t", 0) >= RECENT_HOURS * 3600]:
         del cancelled[jid]
     begun = begun_of(state)
     kept = {"users": cache, "recent": state.get("recent", {}), "holders": holders, "cancelled": cancelled,
-            "begun": begun, "procs": procs, "would": state.get("would", {}),
+            "begun": begun, "would": state.get("would", {}),
             "would_day": state.get("would_day", {})}  # fmt: skip
 
     def save():
@@ -2044,10 +2032,6 @@ def io(cfg, args):
     for key, r in late.items():
         cancelled[key] = {"t": int(r["t"]), "user": r["user"], "label": r["label"]}
     now_held = {io_report.user_key(p): p for p in report["people"] if p["now"]}
-    # Everyone who held a mount within the window, not only now: the state comes and
-    # goes, and a holder first sampled in the run of their cancel would have no figure in it.
-    name_logins({io_report.user_key(p): p for p in report["people"] if p["now"] or p["held"] > 0},
-                cfg["io_login_host"], procs)  # fmt: skip
     records = ladder.track(now_held, holders, now, forget=window, stale=window,
                            held={k: p["held"] for k, p in now_held.items()})  # fmt: skip
     # Each holder's jobs the cancel would take (none while it is off). A job that ended
@@ -2069,8 +2053,11 @@ def io(cfg, args):
     if cancels and not report["proven_known"] and any(p["jobs"] for p in now_held.values()):
         failures.append("Prometheus records no proven part of any job (job_mount:disk_seconds_proven:rate5m), "
                         "its rules are older than this tool, so no job was cancelled: deploy the monitoring")  # fmt: skip
-    unmeasured, unproven = {k: [] for k in now_held}, {k: [] for k in now_held}
-    jobs = {k: io_report.targets(p, share, set(cancelled) | ended, unmeasured=unmeasured[k],
+    # A login whose processes went counts as gone while the share's mean still holds them.
+    went = {k for k, v in cancelled.items()
+            if not v.get("login") or now - v.get("t", 0) < io_report.OVER_MINUTES * 60}  # fmt: skip
+    unproven = {k: [] for k in now_held}
+    jobs = {k: io_report.targets(p, share, went | ended, logins=cfg["io_logins"].get("hosts", ()),
                                  unproven=unproven[k]) if cancels else []
             for k, p in now_held.items()}  # fmt: skip
     # The jobs the estimate alone would take are neither named nor cancelled; the
@@ -2080,19 +2067,12 @@ def io(cfg, args):
             print(f"usage-report: {now_held[key]['user']}'s jobs {', '.join(j['job'] for j in passed)} are not cancelled: "
                   "their part of nodes shared with others is an estimate their own fetches do not bear out",
                   file=sys.stderr)  # fmt: skip
-    # A login process the cancel would take but whose part rests on a figure not read is
-    # neither named nor ended, and the run says so (the unit's failure is alerted).
-    if enforcement.acts(cfg["io_end_processes"]):
-        for key, passed in unmeasured.items():
-            for p in passed:
-                failures.append(f"{now_held[key]['user']}'s process {p['pid']} ({p['comm']}) on {p['hosts'][0]} "
-                                "is not ended: its I/O was not measured (a /proc/<pid>/io or the user slice's io.stat unread)")  # fmt: skip
 
     def slow(item):
         return report["mounts"][item["mount"]]["slow"]
 
     def mode_of(source):
-        """The site's mode for the cancel of SOURCE's kind (a job's, a login process's)."""
+        """The site's mode for the cancel of SOURCE's kind (a job's, a login's processes')."""
         return cfg["io_cancel_jobs" if "job" in source else "io_end_processes"]
 
     def enforced(source):
@@ -2108,38 +2088,74 @@ def io(cfg, args):
                 to_channel(slack, args.to, "", said, cls="report")
         return
     going = set() if preview else due
+
+    def begin(key, j):
+        """Write down that J is about to go, before it does (left_over)."""
+        item = now_held[key]
+        begun[io_report.source_id(j)] = {
+            "t": int(now), "user": item["user"], "rule": "io-heavy", "label": source_label(j),
+            "said": io_report.cancelled_text(item, [j], share, slow(item), window, after),
+            **({} if "job" in j else {"process": True}),
+        }  # fmt: skip
+
+    # The nodes measure for half a minute each: asked side by side, one that hangs keeps none
+    # of the others, nor the jobs below, longer than its own limit (io_logins.TIMEOUT).
+    logins = [(key, j) for key in sorted(going) for j in jobs[key] if "login" in j]
+    for key, j in logins:
+        begin(key, j)
+    if logins:
+        save()
+    with ThreadPoolExecutor(max(1, min(8, len(logins)))) as pool:
+        answers = pool.map(lambda one: io_shed(cfg, prom, one[1], now_held[one[0]]), logins)
+        shed = dict(zip(((key, j["login"]) for key, j in logins), answers))
     would = kept["would"]
     cancels = {}  # {user: [(the cancelled_text of each export, the keys of what went)]}
     for key, r in late.items():
         cancels.setdefault(r["user"], []).append((r["said"], [key]))
     for key in sorted(going):
         item = now_held[key]
+        gone, only = [], [j for j in jobs[key] if "job" in j and not enforced(j)]
+        for j in jobs[key]:
+            if "job" in j and not enforced(j):
+                continue
+            one = io_report.source_id(j)
+            if "job" in j:
+                begin(key, j)
+                save()
+                done = io_cancel(j, item, failures, mode_of(j))
+                if done:
+                    begun[one]["went"] = True
+                    gone.append(j)
+                elif done is False:
+                    del begun[one]
+            else:
+                # What went is known by its node's answer alone: each process then stands for itself.
+                there, listed, wrong = shed[(key, j["login"])]
+                del begun[one]
+                only += listed
+                failures += wrong
+                for p in there:
+                    begin(key, p)
+                    begun[io_report.source_id(p)]["went"] = True
+                if there:
+                    cancelled[one] = {
+                        "t": int(now),
+                        "user": item["user"],
+                        "label": source_label(j),
+                        "login": True,
+                    }
+                gone += there
+            save()
         # On report only: worked out, recorded once for the administrators' day list,
         # and nothing done; nobody is sent a DM of it.
-        for j in jobs[key]:
-            if not enforced(j) and io_report.source_id(j) not in would:
+        for j in only:
+            if io_report.source_id(j) not in would:
                 would[io_report.source_id(j)] = {
                     "t": int(now), "user": item["user"], "mount": item["mount"], "share": round(j["share"], 4),
                     "what": f"job {j['job']}" if "job" in j else f"process {j['comm']} (PID {j['pid']}) on {j['hosts'][0]}",
                 }  # fmt: skip
                 journal(f"would have cancelled {would[io_report.source_id(j)]['what']} of {item['user']} "
                         f"(io-heavy, on report only): {io_report.percent(j['share'])} of {item['mount']}")  # fmt: skip
-        gone = []
-        for j in filter(enforced, jobs[key]):
-            one = io_report.source_id(j)
-            begun[one] = {
-                "t": int(now), "user": item["user"], "rule": "io-heavy", "label": source_label(j),
-                "said": io_report.cancelled_text(item, [j], share, slow(item), window, after),
-                **({} if "job" in j else {"process": True}),
-            }  # fmt: skip
-            save()
-            done = io_cancel(j, item, failures, mode_of(j))
-            if done:
-                begun[one]["went"] = True
-                gone.append(j)
-            elif done is False:
-                del begun[one]
-            save()
         if not gone:
             continue
         del holders[key]
@@ -2237,7 +2253,8 @@ def rule_cancelled(cfg, recorded):
         del recorded[jid]
     out = []
     for jid, item in sorted(cancelled.items()):
-        if isinstance(item, dict) and item.get("rule") in person_alerts.QUIET:
+        # A node's logins stand beside the processes of theirs that went, which are listed.
+        if isinstance(item, dict) and (item.get("rule") in person_alerts.QUIET or item.get("login")):
             continue
         if jid not in recorded and isinstance(item, dict) and item.get("user"):
             recorded[jid] = item.get("t", 0)

@@ -146,7 +146,7 @@ import sys
 import time
 from collections import defaultdict
 
-from . import bot_serve, cleanup, config, enforcement, proc, shares, slurm, vocab
+from . import bot_serve, cleanup, config, enforcement, shares, slurm, vocab
 from .cleanup import dir_use, last_use
 from .cli import run_main
 from .exits import CANNOT_RUN
@@ -1011,19 +1011,7 @@ def removed_record(where, host, timeout=REMOVED_TIMEOUT):
         return record
     argv = bot_serve.client_argv(address, where["key"], where["user"], where["known_hosts"],
                                  f"{SERVICE} {REMOVED}")  # fmt: skip
-    try:
-        done = proc.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
-    except proc.TimeoutExpired:
-        raise OSError(f"{host} did not answer within {timeout} s") from None
-    if done.returncode != 0:
-        last = ([line for line in done.stderr.splitlines() if line.strip()] or [f"exit {done.returncode}"])[
-            -1
-        ]
-        raise OSError(f"{host}: {last.strip()[:200]}")
-    record = json.loads(done.stdout)
-    if not isinstance(record, dict):
-        raise ValueError(f"{host} answered no record: {done.stdout.strip()[:80]!r}")
-    return record
+    return bot_serve.record(argv, host, timeout)
 
 
 def serve(cfg, original):

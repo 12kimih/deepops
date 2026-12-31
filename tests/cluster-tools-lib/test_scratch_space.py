@@ -1051,7 +1051,7 @@ class Removed(Base):
         where = {"record": self.cfg["removed"], "key": "/k", "user": "cluster-bot", "known_hosts": "/kh",
                  "hosts": {"here": "", "there": "192.0.2.9"}}  # fmt: skip
         self.assertEqual(ss.removed_record(where, "here"), self.record(), "this host: the file itself")
-        with mock.patch.object(ss.proc, "run") as run:
+        with mock.patch.object(ss.bot_serve.proc, "run") as run:
             run.return_value = mock.Mock(returncode=0, stdout=json.dumps(self.record()), stderr="")
             self.assertEqual(ss.removed_record(where, "there"), self.record())
         argv = run.call_args.args[0]
@@ -1066,9 +1066,9 @@ class Removed(Base):
             (mock.Mock(returncode=0, stdout="not json", stderr=""), ValueError),
         ):  # fmt: skip
             with self.subTest(answer=answer.stderr or answer.stdout), \
-                    mock.patch.object(ss.proc, "run", return_value=answer), self.assertRaises(error):  # fmt: skip
+                    mock.patch.object(ss.bot_serve.proc, "run", return_value=answer), self.assertRaises(error):  # fmt: skip
                 ss.removed_record(where, "there")
-        with mock.patch.object(ss.proc, "run", side_effect=ss.proc.TimeoutExpired("ssh", 30)), \
+        with mock.patch.object(ss.bot_serve.proc, "run", side_effect=ss.bot_serve.proc.TimeoutExpired("ssh", 30)), \
                 self.assertRaises(OSError):  # fmt: skip
             ss.removed_record(where, "there")
         with self.assertRaises(ValueError):

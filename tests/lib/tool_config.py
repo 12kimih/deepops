@@ -10,7 +10,7 @@ one that is off.
 REPORT = {
     "channel": "", "notify_medium": "slack", "success_textfile": "", "dm_log_channel": "", "dm_metrics": "", "reports": ["hourly"],
     "io_mounts": [], "io_minutes": 15, "io_busy": 0.9, "io_cancel_after_hours": 0, "io_cancel_window_hours": 3,
-    "io_login_host": "", "io_cancel_jobs": "enforce", "io_end_processes": "enforce",
+    "io_logins": {}, "io_cancel_jobs": "enforce", "io_end_processes": "enforce",
     "gpu_per_node": "report", "unrunnable": "report", "idle_cancel": "report", "rejudged_textfile": "",
     "ssh_rate": False, "purge_told_textfile": "", "scratch_removed": {}, "bill": {},
     "sources": [], "disk_mounts": "/", "posts_with": "",

@@ -104,6 +104,16 @@ _slurm_usage_report_scratch_removed: >-
   {{ {'record': scratch_space_removed_record, 'hosts': _slurm_usage_report_scratch_where,
       'key': _slurm_usage_report_client.key, 'user': cluster_bot_user, 'known_hosts': _slurm_usage_report_known_hosts}
      if _slurm_usage_report_scratch_hosts | length > 0 else {} }}
+# The login hosts, each of which measures and ends the processes the I/O rule's cancel takes
+# there (cluster_tools.io_logins): the same way, in place on this host (address "").
+_slurm_usage_report_io_away: "{{ io_login_hosts | reject('eq', inventory_hostname) | list }}"
+_slurm_usage_report_io_logins: >-
+  {{ {'argv': io_logins_argv, 'key': _slurm_usage_report_client.key, 'user': cluster_bot_user,
+      'known_hosts': _slurm_usage_report_known_hosts,
+      'hosts': dict(io_login_hosts | zip(io_login_hosts | map('extract',
+        {inventory_hostname: ''} | combine(hostvars | cluster_addresses(_slurm_usage_report_io_away, cluster_networks)))))}
+     if io_login_hosts | length > 0 else {} }}
+_slurm_usage_report_away: "{{ (_slurm_usage_report_scratch_away + _slurm_usage_report_io_away) | unique | sort }}"
 
 # What this component installs, for its record (roles/component_record). Its state files
 # (when each job turned idle, whom it notified, each person's weeks) are data and stay.
@@ -122,7 +132,7 @@ slurm_usage_report_items: >-
         if slurm_usage_report_token | length > 0 else [])
      + (['file:' ~ _slurm_usage_report_purge_told] if _slurm_usage_report_tells | bool else [])
      + (['file:' ~ _slurm_usage_report_client.key, 'file:' ~ _slurm_usage_report_client.key ~ '.pub',
-         'file:' ~ _slurm_usage_report_known_hosts] if _slurm_usage_report_scratch_away | length > 0 else []) }}
+         'file:' ~ _slurm_usage_report_known_hosts] if _slurm_usage_report_away | length > 0 else []) }}
 # Each run's last success, {run} its name (cluster_tools.usage_report succeeded): root's
 # textfile directory, the runs being root's.
 _slurm_usage_report_success: "{{ node_exporter_prom_dir }}/slurm-usage-report-{run}.prom"

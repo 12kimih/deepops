@@ -44,6 +44,9 @@
 //   filesystem keeping everyone waiting. Each operation's start is kept by thread and
 //   operation, so an fsync inside an O_SYNC write times both.
 // Nothing is cleared: each print is the total since this program started.
+// $8, a uid, tells that person's processes apart instead (cluster_tools.io_logins, for the
+// seconds the I/O rule needs it): only their operations count, and the first key of @ops
+// and @bytes is the process id. 0: everyone's, by cgroup.
 
 config = {
 	max_map_keys = 8192
@@ -57,7 +60,7 @@ BEGIN
 fentry:vfs_read
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 1] = nsecs;
 	}
 }
@@ -70,9 +73,11 @@ fexit:vfs_read
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 1] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 1] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 1] = sum(retval);
+			@bytes[$who, $d, 1] = sum(retval);
 		}
 		@ns[$d, 1] = sum(nsecs - @start[tid, 1]);
 		delete(@start[tid, 1]);
@@ -82,7 +87,7 @@ fexit:vfs_read
 fentry:vfs_readv
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 1] = nsecs;
 	}
 }
@@ -95,9 +100,11 @@ fexit:vfs_readv
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 1] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 1] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 1] = sum(retval);
+			@bytes[$who, $d, 1] = sum(retval);
 		}
 		@ns[$d, 1] = sum(nsecs - @start[tid, 1]);
 		delete(@start[tid, 1]);
@@ -107,7 +114,7 @@ fexit:vfs_readv
 fentry:splice_file_to_pipe
 {
 	$m = args.in->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 1] = nsecs;
 	}
 }
@@ -120,9 +127,11 @@ fexit:splice_file_to_pipe
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 1] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 1] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 1] = sum(retval);
+			@bytes[$who, $d, 1] = sum(retval);
 		}
 		@ns[$d, 1] = sum(nsecs - @start[tid, 1]);
 		delete(@start[tid, 1]);
@@ -132,7 +141,7 @@ fexit:splice_file_to_pipe
 fentry:splice_direct_to_actor
 {
 	$m = args.in->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 1] = nsecs;
 	}
 }
@@ -145,9 +154,11 @@ fexit:splice_direct_to_actor
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 1] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 1] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 1] = sum(retval);
+			@bytes[$who, $d, 1] = sum(retval);
 		}
 		@ns[$d, 1] = sum(nsecs - @start[tid, 1]);
 		delete(@start[tid, 1]);
@@ -157,7 +168,7 @@ fexit:splice_direct_to_actor
 fentry:vfs_write
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 2] = nsecs;
 	}
 }
@@ -170,9 +181,11 @@ fexit:vfs_write
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 2] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 2] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 2] = sum(retval);
+			@bytes[$who, $d, 2] = sum(retval);
 		}
 		@ns[$d, 2] = sum(nsecs - @start[tid, 2]);
 		delete(@start[tid, 2]);
@@ -182,7 +195,7 @@ fexit:vfs_write
 fentry:vfs_writev
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 2] = nsecs;
 	}
 }
@@ -195,9 +208,11 @@ fexit:vfs_writev
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 2] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 2] = count();
 		if (retval > 0) {
-			@bytes[$cg->kn->id, $d, 2] = sum(retval);
+			@bytes[$who, $d, 2] = sum(retval);
 		}
 		@ns[$d, 2] = sum(nsecs - @start[tid, 2]);
 		delete(@start[tid, 2]);
@@ -207,7 +222,7 @@ fexit:vfs_writev
 fentry:do_dentry_open
 {
 	$m = args.f->f_path.dentry->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && (args.f->f_flags & 0x200000) == 0) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && (args.f->f_flags & 0x200000) == 0 && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 3] = nsecs;
 	}
 }
@@ -220,10 +235,12 @@ fexit:do_dentry_open
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 3] = count();
+			@ops[$who, $d, 3] = count();
 			if (args.f->f_mode & 0x100000) {
-				@ops[$cg->kn->id, $d, 8] = count();
+				@ops[$who, $d, 8] = count();
 			}
 		}
 		@ns[$d, 3] = sum(nsecs - @start[tid, 3]);
@@ -234,7 +251,7 @@ fexit:do_dentry_open
 fentry:filp_close
 {
 	$m = args.filp->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 4] = nsecs;
 	}
 }
@@ -247,7 +264,9 @@ fexit:filp_close
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 4] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 4] = count();
 		@ns[$d, 4] = sum(nsecs - @start[tid, 4]);
 		delete(@start[tid, 4]);
 	}
@@ -256,7 +275,7 @@ fexit:filp_close
 fentry:filp_flush
 {
 	$m = args.filp->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 4] = nsecs;
 	}
 }
@@ -269,7 +288,9 @@ fexit:filp_flush
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 4] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 4] = count();
 		@ns[$d, 4] = sum(nsecs - @start[tid, 4]);
 		delete(@start[tid, 4]);
 	}
@@ -278,7 +299,7 @@ fexit:filp_flush
 fentry:vfs_getattr_nosec
 {
 	$m = args.path->dentry->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 5] = nsecs;
 	}
 }
@@ -291,7 +312,9 @@ fexit:vfs_getattr_nosec
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 5] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 5] = count();
 		@ns[$d, 5] = sum(nsecs - @start[tid, 5]);
 		delete(@start[tid, 5]);
 	}
@@ -300,7 +323,7 @@ fexit:vfs_getattr_nosec
 fentry:iterate_dir
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 6] = nsecs;
 	}
 }
@@ -313,7 +336,9 @@ fexit:iterate_dir
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 6] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 6] = count();
 		@ns[$d, 6] = sum(nsecs - @start[tid, 6]);
 		delete(@start[tid, 6]);
 	}
@@ -322,7 +347,7 @@ fexit:iterate_dir
 fentry:__lookup_slow
 {
 	$m = args.dir->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 7] = nsecs;
 	}
 }
@@ -335,7 +360,9 @@ fexit:__lookup_slow
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 7] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 7] = count();
 		@ns[$d, 7] = sum(nsecs - @start[tid, 7]);
 		delete(@start[tid, 7]);
 	}
@@ -344,7 +371,7 @@ fexit:__lookup_slow
 fentry:vfs_create
 {
 	$m = args.dentry->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 8] = nsecs;
 	}
 }
@@ -357,8 +384,10 @@ fexit:vfs_create
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 8] = count();
+			@ops[$who, $d, 8] = count();
 		}
 		@ns[$d, 8] = sum(nsecs - @start[tid, 8]);
 		delete(@start[tid, 8]);
@@ -368,7 +397,7 @@ fexit:vfs_create
 fentry:vfs_mknod
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 8] = nsecs;
 	}
 }
@@ -381,8 +410,10 @@ fexit:vfs_mknod
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 8] = count();
+			@ops[$who, $d, 8] = count();
 		}
 		@ns[$d, 8] = sum(nsecs - @start[tid, 8]);
 		delete(@start[tid, 8]);
@@ -392,7 +423,7 @@ fexit:vfs_mknod
 fentry:vfs_mkdir
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 8] = nsecs;
 	}
 }
@@ -405,9 +436,11 @@ fexit:vfs_mkdir
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		$r = (int64)retval;
 		if ($r >= 0 || $r < -4095) {
-			@ops[$cg->kn->id, $d, 8] = count();
+			@ops[$who, $d, 8] = count();
 		}
 		@ns[$d, 8] = sum(nsecs - @start[tid, 8]);
 		delete(@start[tid, 8]);
@@ -417,7 +450,7 @@ fexit:vfs_mkdir
 fentry:vfs_symlink
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 8] = nsecs;
 	}
 }
@@ -430,8 +463,10 @@ fexit:vfs_symlink
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 8] = count();
+			@ops[$who, $d, 8] = count();
 		}
 		@ns[$d, 8] = sum(nsecs - @start[tid, 8]);
 		delete(@start[tid, 8]);
@@ -441,7 +476,7 @@ fexit:vfs_symlink
 fentry:vfs_link
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 8] = nsecs;
 	}
 }
@@ -454,8 +489,10 @@ fexit:vfs_link
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 8] = count();
+			@ops[$who, $d, 8] = count();
 		}
 		@ns[$d, 8] = sum(nsecs - @start[tid, 8]);
 		delete(@start[tid, 8]);
@@ -465,7 +502,7 @@ fexit:vfs_link
 fentry:vfs_unlink
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 9] = nsecs;
 	}
 }
@@ -478,8 +515,10 @@ fexit:vfs_unlink
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 9] = count();
+			@ops[$who, $d, 9] = count();
 		}
 		@ns[$d, 9] = sum(nsecs - @start[tid, 9]);
 		delete(@start[tid, 9]);
@@ -489,7 +528,7 @@ fexit:vfs_unlink
 fentry:vfs_rmdir
 {
 	$m = args.dir->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 9] = nsecs;
 	}
 }
@@ -502,8 +541,10 @@ fexit:vfs_rmdir
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 9] = count();
+			@ops[$who, $d, 9] = count();
 		}
 		@ns[$d, 9] = sum(nsecs - @start[tid, 9]);
 		delete(@start[tid, 9]);
@@ -513,7 +554,7 @@ fexit:vfs_rmdir
 fentry:vfs_rename
 {
 	$m = args.rd->old_dentry->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 10] = nsecs;
 	}
 }
@@ -526,8 +567,10 @@ fexit:vfs_rename
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
 		if (retval == 0) {
-			@ops[$cg->kn->id, $d, 10] = count();
+			@ops[$who, $d, 10] = count();
 		}
 		@ns[$d, 10] = sum(nsecs - @start[tid, 10]);
 		delete(@start[tid, 10]);
@@ -537,7 +580,7 @@ fexit:vfs_rename
 fentry:notify_change
 {
 	$m = args.dentry->d_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 11] = nsecs;
 	}
 }
@@ -550,7 +593,9 @@ fexit:notify_change
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 11] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 11] = count();
 		@ns[$d, 11] = sum(nsecs - @start[tid, 11]);
 		delete(@start[tid, 11]);
 	}
@@ -559,7 +604,7 @@ fexit:notify_change
 fentry:vfs_fsync_range
 {
 	$m = args.file->f_inode->i_sb->s_magic;
-	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+	if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 		@start[tid, 12] = nsecs;
 	}
 }
@@ -572,7 +617,9 @@ fexit:vfs_fsync_range
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 12] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 12] = count();
 		@ns[$d, 12] = sum(nsecs - @start[tid, 12]);
 		delete(@start[tid, 12]);
 	}
@@ -587,7 +634,7 @@ tracepoint:syscalls:sys_enter_fdatasync
 		// variable as an index.
 		$f = (struct file *)*(uint64 *)((uint64)$t->fd + (uint64)args.fd * 8);
 		$m = $f->f_inode->i_sb->s_magic;
-		if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7)) {
+		if (($m == $2 || $m == $3 || $m == $4 || $m == $5 || $m == $6 || $m == $7) && ($8 == 0 || (uint64)uid == (uint64)$8)) {
 			@sync[tid] = $f->f_inode->i_sb->s_dev;
 			@start[tid, 12] = nsecs;
 		}
@@ -603,7 +650,9 @@ tracepoint:syscalls:sys_exit_fdatasync
 		$cg = curtask->cgroups->dfl_cgrp;
 		$up = (int64)$cg->level - (int64)$1;
 		unroll(6) { if ($up > 0) { $cg = (struct cgroup *)$cg->self.parent; $up--; } }
-		@ops[$cg->kn->id, $d, 12] = count();
+		$who = (uint64)$cg->kn->id;
+		if ($8) { $who = (uint64)pid; }
+		@ops[$who, $d, 12] = count();
 		@ns[$d, 12] = sum(nsecs - @start[tid, 12]);
 		delete(@start[tid, 12]);
 	}

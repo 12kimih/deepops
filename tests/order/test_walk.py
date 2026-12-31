@@ -290,7 +290,15 @@ class Walk(unittest.TestCase):
         keys = [(h, "/data") for h in reversed(made.order["host"])]
         self.ascends(made, "host", [h for h, _ in sorted(keys, key=disk_report.place_key)], "disks")
         hosts = made.order["host"]
-        item = {"share": 1.0, "seconds": 3.0, "logins": [], "jobs": [(h, "7", 1.0) for h in reversed(hosts)]}
+        item = {
+            "user": "ann",
+            "mount": "/data",
+            "share": 1.0,
+            "seconds": 3.0,
+            "logins": [],
+            "nodes": [],
+            "jobs": [(h, "7", 1.0) for h in reversed(hosts)],
+        }
         self.ascends(made, "host", io_report.parts(item)[0]["hosts"], "a job's nodes")
 
     @each_site

@@ -10,22 +10,20 @@ use indexmap::IndexMap;
 use super::{MATERIAL, Person, largest, percent};
 
 const LOGINS: &str = "로그인 노드 프로세스";
-const REST: &str = "그 외 로그인 노드 프로세스";
 const OUTSIDE: &str = "Slurm 잡 밖 프로세스";
 
 /// What a source of I/O is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum What {
     Job(String),
+    /// A login process its node ended (its answer, [`Source::ended`]).
     Process {
-        key: String,
         pid: i64,
         comm: String,
-        measured: bool,
     },
-    /// What is left of a node's logins; `named` beside processes that are.
+    /// A node's logins; how much of them is to go, for one a cancel takes.
     Login {
-        named: bool,
+        take: f64,
     },
     /// What the server measured from a node the person runs no job on.
     Node,
@@ -39,6 +37,8 @@ pub struct Source {
     pub share: f64,
     /// The part of the share that is proven: of a login all of it, measured on the server.
     pub proven: f64,
+    /// The person and the mount.
+    pub of: String,
 }
 
 impl Source {
@@ -50,9 +50,9 @@ impl Source {
     pub fn id(&self) -> String {
         match &self.what {
             What::Job(job) => job.clone(),
-            What::Process { key, .. } => format!("{} {key}", self.host()),
-            What::Login { .. } => format!("{} login", self.host()),
-            What::Node => format!("{} node", self.host()),
+            What::Process { pid, .. } => format!("{} process {pid} {}", self.host(), self.of),
+            What::Login { .. } => format!("{} login {}", self.host(), self.of),
+            What::Node => format!("{} node {}", self.host(), self.of),
         }
     }
 
@@ -60,11 +60,11 @@ impl Source {
     pub fn name(&self) -> String {
         match &self.what {
             What::Job(job) => format!("잡 `{job}`"),
-            What::Process { comm, pid, .. } => {
+            What::Process { comm, pid } => {
                 format!("프로세스 `{}` (PID {pid})", escape(comm))
             }
             What::Node => OUTSIDE.to_owned(),
-            What::Login { named } => if *named { REST } else { LOGINS }.to_owned(),
+            What::Login { .. } => LOGINS.to_owned(),
         }
     }
 
@@ -75,23 +75,33 @@ impl Source {
         format!("- {hosts} {name}: {share}")
     }
 
-    /// Whether a cancel can end it.
-    fn can_end(&self) -> bool {
-        matches!(self.what, What::Job(_) | What::Process { .. })
+    /// A process of these logins that did such a part of them, as its node says.
+    #[must_use]
+    pub fn ended(&self, pid: i64, comm: &str, part: f64) -> Self {
+        Source {
+            what: What::Process {
+                pid,
+                comm: comm.to_owned(),
+            },
+            hosts: self.hosts.clone(),
+            share: self.share * part,
+            proven: self.proven * part,
+            of: self.of.clone(),
+        }
     }
 }
 
 impl Person {
-    /// Their sources on the mount, the largest first: every job with its nodes summed, every
-    /// process that is named, what is left of each node's logins, and what the server measured
-    /// from a node they run no job on. Those `gone` were cancelled already, though the window
-    /// still holds their I/O.
+    /// Their sources on the mount, the largest first: every job with its nodes summed, their
+    /// logins on each node, and what the server measured from a node they run no job on. Those
+    /// `gone` were cancelled already, though the window still holds their I/O.
     pub fn parts(&self, gone: &BTreeSet<String>, site: &Site) -> Vec<Source> {
         let scale = if self.seconds == 0.0 {
             0.0
         } else {
             self.share / self.seconds
         };
+        let of = format!("{} {}", self.user, self.mount);
         let mut jobs: IndexMap<&str, (f64, f64, BTreeSet<&str>)> = IndexMap::new();
         for time in &self.jobs {
             let (seconds, _, hosts) = jobs.entry(&time.job).or_default();
@@ -111,6 +121,7 @@ impl Person {
                 hosts,
                 share: seconds * scale,
                 proven: proven.min(seconds) * scale,
+                of: of.clone(),
             }
         };
         let mut found: Vec<Source> = jobs.into_iter().map(job).collect();
@@ -119,33 +130,16 @@ impl Person {
             hosts: vec![host.to_owned()],
             share,
             proven: share,
+            of: of.clone(),
         };
-        for (host, seconds) in &self.logins {
-            let named = self
-                .processes
-                .iter()
-                .filter(|process| process.host == *host);
-            let mut left = 0.0;
-            let mut any = false;
-            for process in named {
-                let what = What::Process {
-                    key: process.key.clone(),
-                    pid: process.pid,
-                    comm: process.comm.clone(),
-                    measured: process.measured,
-                };
-                found.push(measured(what, host, seconds * scale * process.part));
-                left += process.part;
-                any = true;
-            }
-            let rest = seconds * scale * (1.0 - left).max(0.0);
-            if rest > 0.0 {
-                found.push(measured(What::Login { named: any }, host, rest));
-            }
-        }
+        let logins = self.logins.iter();
+        found.extend(
+            logins
+                .map(|(host, seconds)| measured(What::Login { take: 1.0 }, host, seconds * scale)),
+        );
         let nodes = self.nodes.iter();
         found.extend(nodes.map(|(host, seconds)| measured(What::Node, host, seconds * scale)));
-        found.retain(|source| !source.can_end() || !gone.contains(&source.id()));
+        found.retain(|source| !gone.contains(&source.id()));
         found.sort_by(|one, other| {
             let place = |source: &Source| match &source.what {
                 What::Job(job) => (false, natural(job), None),
@@ -162,83 +156,58 @@ impl Person {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Targets {
     pub take: Vec<Source>,
-    /// Named processes passed over, whose part is not measured: a cancel never rests on a figure
-    /// nobody read.
-    pub unmeasured: Vec<Source>,
     /// Jobs the estimate alone would have taken.
     pub unproven: Vec<Source>,
 }
 
 impl Targets {
-    /// The sources of a person to cancel, the largest first, until what is left of their share
-    /// is under the rule's, and only those that are a material part of it. The rest of a node's
-    /// logins is no one process and is passed over, but on the nodes of `unnamed`, for a reader
-    /// that cannot name processes. A job counts by its proven part alone.
+    /// The sources of a person to act on, the largest first, until what is left of their share is
+    /// under the rule's, and only those that are a material part of it: the jobs, and the logins
+    /// on the nodes of `logins`, whose processes the node itself measures and ends, each with how
+    /// much of it is to go. A job counts by its proven part alone.
     pub fn of(
         person: &Person,
         share: f64,
         gone: &BTreeSet<String>,
-        unnamed: &BTreeSet<String>,
+        logins: &BTreeSet<String>,
         site: &Site,
     ) -> Self {
-        let mut found = Targets::default();
-        let proven = |source: &Source| source.proven;
-        found.take = picked(
-            person,
-            share,
-            (gone, unnamed, site),
-            proven,
-            &mut found.unmeasured,
-        );
-        let estimated = |source: &Source| source.share;
-        let estimate = picked(
-            person,
-            share,
-            (gone, unnamed, site),
-            estimated,
-            &mut Vec::new(),
-        );
-        let taken: BTreeSet<String> = found.take.iter().map(Source::id).collect();
-        let only =
-            |source: &Source| matches!(source.what, What::Job(_)) && !taken.contains(&source.id());
-        found.unproven = estimate.into_iter().filter(only).collect();
-        found
+        let take = picked(person, share, (gone, logins, site), |source| source.proven);
+        let mut unproven = picked(person, share, (gone, logins, site), |source| source.share);
+        let taken: BTreeSet<String> = take.iter().map(Source::id).collect();
+        unproven
+            .retain(|source| matches!(source.what, What::Job(_)) && !taken.contains(&source.id()));
+        Targets { take, unproven }
     }
 }
 
 fn picked(
     person: &Person,
     share: f64,
-    (gone, unnamed, site): (&BTreeSet<String>, &BTreeSet<String>, &Site),
+    (gone, logins, site): (&BTreeSet<String>, &BTreeSet<String>, &Site),
     of: fn(&Source) -> f64,
-    unmeasured: &mut Vec<Source>,
 ) -> Vec<Source> {
-    let sum = |total: f64, source: &Source| total + of(source);
-    let all = person.parts(&BTreeSet::new(), site);
     // What went already is no part of what is left, though the mean still holds its I/O.
-    let went = all
-        .iter()
-        .filter(|source| !matches!(source.what, What::Login { .. }) && gone.contains(&source.id()));
-    let mut left = all.iter().fold(0.0, sum) - went.fold(0.0, sum);
+    let all = person.parts(gone, site);
+    let mut left = all.iter().fold(0.0, |total, source| total + of(source));
     let mut found = Vec::new();
-    for source in largest(person.parts(gone, site), of) {
+    for mut source in largest(all, of) {
         let own = of(&source);
         if left < share || own < MATERIAL * share {
             break;
         }
-        let take = match &source.what {
-            What::Process { measured, .. } if !measured => {
-                unmeasured.push(source);
-                continue;
+        let ends = logins.contains(source.host());
+        let part = match &mut source.what {
+            What::Job(_) => 1.0,
+            What::Login { take } if ends => {
+                // Under the share is under it: the least more than what is over it.
+                *take = ((left - share) / own + 0.01).min(1.0);
+                *take
             }
-            What::Job(_) | What::Process { .. } => true,
-            What::Login { .. } => unnamed.contains(source.host()),
-            What::Node => false,
+            _ => continue,
         };
-        if take {
-            found.push(source);
-            left -= own;
-        }
+        left -= own * part;
+        found.push(source);
     }
     found
 }

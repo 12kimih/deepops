@@ -7,8 +7,8 @@ use ct_text::Json;
 use ct_text::i18n::Language;
 use ct_text::json::object;
 use ct_usage::io_report::{
-    Cancelled, JobTime, Judged, Person, Process, Report, Source, Targets, over_words, percent,
-    quoted, slow_words,
+    Cancelled, JobTime, Judged, Person, Report, Source, Targets, What, login_load, over_words,
+    percent, quoted, slow_words,
 };
 use ct_usage::person_alerts::{Kind, collect, rule_of};
 
@@ -43,6 +43,7 @@ fn person(person: &Person) -> Json {
         ("nodes", by_host(&person.nodes)),
         ("held", person.held.into()),
         ("slow_at", person.slow_at.into()),
+        ("measure", person.measure.as_str().into()),
         ("now", person.now.into()),
         ("key", person.key().into()),
     ])
@@ -108,14 +109,6 @@ fn read(given: &Json) -> Person {
         let rows = given.get(name).items().iter();
         rows.map(|row| (text(row, 0), float(row, 1))).collect()
     };
-    let processes = given.get("procs").items().iter().map(|row| Process {
-        host: text(row, 0),
-        key: text(row, 1),
-        pid: row.items().get(2).and_then(Json::as_int).unwrap_or(0),
-        comm: text(row, 3),
-        part: float(row, 4),
-        measured: row.items().get(5).is_some_and(Json::truthy),
-    });
     Person {
         user: given.get("user").text().to_owned(),
         mount: given.get("mount").text().to_owned(),
@@ -126,7 +119,7 @@ fn read(given: &Json) -> Person {
         logins: hosts("logins"),
         nodes: hosts("nodes"),
         slow_at: given.get("slow_at").as_float(),
-        processes: processes.collect(),
+        measure: given.get("measure").text().to_owned(),
         ..Person::default()
     }
 }
@@ -137,7 +130,17 @@ fn source(source: &Source) -> Json {
         source.line().into(),
         source.share.into(),
         source.proven.into(),
+        match source.what {
+            What::Login { take } => take.into(),
+            _ => Json::Null,
+        },
     ])
+}
+
+/// What a person's logins on a node do on a mount.
+fn load(call: &Call<'_>) -> Answer {
+    let load = login_load(&call.prometheus(0), &read(call.at(1)), call.text(2));
+    load.map(Json::from).map_err(|why| why.0)
 }
 
 /// What a cancel would take of a person, and what they are told of it.
@@ -147,18 +150,27 @@ fn cancel(call: &Call<'_>) -> Json {
         items.map(|item| item.text().to_owned()).collect()
     };
     let person = read(call.at(0));
-    let (share, gone, unnamed) = (call.float(1), set(2), set(3));
+    let (share, gone, logins) = (call.float(1), set(2), set(3));
     let site = Site::load();
-    let targets = Targets::of(&person, share, &gone, &unnamed, &site);
+    let targets = Targets::of(&person, share, &gone, &logins, &site);
     let slow: Vec<String> = call
         .at(4)
         .items()
         .iter()
         .map(|host| host.text().to_owned())
         .collect();
+    // What a login's node answers it ended, in the message of a cancel that took it.
+    let took: Vec<Source> = targets
+        .take
+        .iter()
+        .map(|source| match source.what {
+            What::Login { .. } => source.ended(7, "rsync", 0.5),
+            _ => source.clone(),
+        })
+        .collect();
     let cancelled = Cancelled {
         person: &person,
-        jobs: &targets.take,
+        jobs: &took,
         share,
         slow: &slow,
         window: 86_400,
@@ -168,7 +180,6 @@ fn cancel(call: &Call<'_>) -> Json {
         list(&person.parts(&BTreeSet::new(), &site), source),
         list(&person.parts(&gone, &site), source),
         list(&targets.take, source),
-        list(&targets.unmeasured, source),
         list(&targets.unproven, source),
         cancelled.message().into(),
     ])
@@ -239,6 +250,7 @@ pub(super) fn answer(name: &str, call: &Call<'_>) -> Option<Answer> {
     Some(match name {
         "io" => report(call),
         "cancel" => Ok(cancel(call)),
+        "login_load" => load(call),
         "io_words" => Ok(words(call)),
         "quoted" => Ok(quoted(call.text(0)).into()),
         "judged" => Judged::read(&call.prometheus(0))

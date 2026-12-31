@@ -59,6 +59,26 @@
     written: "{{ host_evidence_units is changed }}"
     daemon_reload: due
 
+- name: Install what measures and ends the logins the I/O rule takes
+  ansible.builtin.include_role:
+    name: cluster_tools_lib
+    tasks_from: command
+  vars:
+    cluster_tools_lib_command:
+      dest: "{{ io_logins_argv[0] }}"
+      module: cluster_tools.io_logins
+  when: _host_evidence_ends_io | bool
+
+# The report's requests reach it alone (roles/cluster_bot_access); its key is authorized
+# again after the report made it (playbooks/slurm-cluster/slurm-usage-report.yml).
+- name: Offer it to the usage report on another host
+  ansible.builtin.include_role:
+    name: cluster_bot_access
+    public: true
+  vars:
+    cluster_bot_access_service: "{{ _host_evidence_io_service }}"
+  when: _host_evidence_io_offers | bool
+
 - name: Record the component as present
   ansible.builtin.include_role:
     name: component_record

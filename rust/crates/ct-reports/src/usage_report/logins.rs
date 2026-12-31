@@ -1,91 +1,122 @@
-//! The login processes of this host, as the rule on a disk sees them: which of a person's did how
-//! much there, and the end of one.
-//!
-//! The kernel counts no I/O of a process by its disk. So one counts only with a file on the
-//! filesystem, against what the person's slice moved on the disk under it, from one sample to the
-//! next.
+//! A person's logins on a node, for the rule on a disk: the node itself measures which of their
+//! processes load the mount and ends the largest (`cluster_tools.io_logins`), asked over its key.
 
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::time::Duration;
 
-use ct_hosts::login_procs::{self, Before};
+use ct_prom::api::Prometheus;
+use ct_site::enforcement::Mode;
+use ct_storage::bot_serve;
 use ct_sys::accounts;
+use ct_sys::proc::Call;
 use ct_text::Json;
-use ct_text::json::{Map, object};
-use ct_usage::io_report::{Person, Process};
+use ct_usage::io_report::{Person, Source, What, login_load};
 
-const PROC: &str = "/proc";
-const SYS: &str = "/sys";
-const CGROUPS: &str = "/sys/fs/cgroup";
+const SERVICE: &str = "io-logins";
+/// How long the node may take: the measure, and an end with its grace for each of a few processes.
+const TIMEOUT: u64 = 180;
+/// How the node says a process went, and how its reason begins where nothing could be measured.
+const ENDED: &str = "ended";
+const WOULD: &str = "would";
+const UNMEASURED: &str = "not measured";
 
-/// The number of an account of this host.
-pub(super) fn uid_of(user: &str) -> Option<i64> {
-    accounts::by_name(user).map(|user| i64::from(user.uid.as_raw()))
+/// What a node answered of a person's logins there.
+#[derive(Debug, Default)]
+pub(super) struct Shed {
+    /// The processes that ended.
+    pub ended: Vec<Source>,
+    /// Those that would have, on report only.
+    pub would: Vec<Source>,
+    pub failures: Vec<String>,
 }
 
-/// Ends a person's login process; whether it is gone, or why it was not ended.
-pub(super) fn end(key: &str, uid: i64) -> Result<bool, String> {
-    login_procs::end(key, uid, Path::new(PROC)).map_err(|why| why.to_string())
-}
-
-/// A sample as the state keeps it.
-fn read(before: &Json) -> Option<Before> {
-    let Json::Map(_) = before else {
-        return None;
+/// Asks a node (`way`, as the report's config says it is reached) to end such a part of a person's
+/// logins there: its command run here where its address is "", else over the key.
+fn ask(
+    way: &Json,
+    host: &str,
+    person: &Person,
+    (take, load): (f64, f64),
+    mode: Mode,
+) -> Result<Json, String> {
+    let Some(address) = way.get("hosts").find(host) else {
+        return Err(format!("{host} offers no {SERVICE}"));
     };
-    let bytes = before.get("bytes").as_map().into_iter().flat_map(Map::iter);
-    Some(Before {
-        bytes: bytes
-            .map(|(key, bytes)| (key.to_string(), bytes.as_int()))
-            .collect(),
-        slice: before.get("slice").as_int(),
-    })
-}
-
-fn write(before: &Before) -> Json {
-    let bytes = before.bytes.iter();
-    let bytes = bytes.map(|(key, bytes)| (key.as_str(), bytes.map_or(Json::Null, Json::from)));
-    object([
-        ("bytes", Json::Map(bytes.collect())),
-        ("slice", before.slice.map_or(Json::Null, Json::from)),
-    ])
-}
-
-/// Names the login processes behind the logins on this host (its name among Prometheus' series;
-/// "" names none) of each person: a login's I/O is counted by process only here, from one run to
-/// the next, so one first seen has no figure until then. An account this host does not know, and a
-/// mount on no disk of it, name none.
-pub(super) fn name(people: &mut [Person], here: &str, kept: &mut Map) {
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let concerned = |person: &&mut Person| person.now || person.held > 0.0;
-    for person in people.iter_mut().filter(concerned) {
-        let key = format!("{} {}", person.user, person.mount);
-        let is_here = person.logins.iter().any(|(host, _)| host == here);
-        if here.is_empty() || !is_here || seen.contains(&key) {
-            continue;
-        }
-        let on = login_procs::devices(Path::new(&person.mount), Path::new(SYS));
-        let (Some(uid), Some((device, disk))) = (uid_of(&person.user), on) else {
-            continue;
-        };
-        let now = login_procs::sample(uid, Path::new(PROC), Some(device));
-        let slice = login_procs::slice_bytes(uid, Path::new(CGROUPS), Some(&disk));
-        let before = kept.get(&key).and_then(read);
-        let named = before.map(|before| login_procs::named(&now, slice, &before));
-        person.processes = named
-            .unwrap_or_default()
-            .into_iter()
-            .map(|named| Process {
-                host: here.to_owned(),
-                key: named.key,
-                pid: named.pid.into(),
-                comm: named.comm,
-                part: named.part,
-                measured: named.measured,
-            })
-            .collect();
-        kept.insert(key.as_str(), write(&login_procs::remember(&now, slice)));
-        seen.insert(key);
+    let Some(user) = accounts::by_name(&person.user) else {
+        return Err(format!("{} has no account here", person.user));
+    };
+    let request = format!(
+        "end {} {} {} {take:.4} {load:.1} {mode}",
+        user.uid, person.mount, person.measure
+    );
+    let setting = |name: &str| way.get(name).text();
+    let wait = Duration::from_secs(TIMEOUT);
+    let call = if address.text().is_empty() {
+        let argv = way.get("argv").items().iter();
+        Call::new(argv.map(|word| word.text().to_owned()), wait)
+            .env("SSH_ORIGINAL_COMMAND", &request)
+    } else {
+        let argv = bot_serve::client_argv(
+            address.text(),
+            setting("key"),
+            setting("user"),
+            setting("known_hosts"),
+            &format!("{SERVICE} {request}"),
+        );
+        Call::new(argv, wait)
+    };
+    let answer = bot_serve::record(call, host, TIMEOUT)?;
+    if matches!(answer.get("rows"), Json::List(_)) {
+        Ok(answer)
+    } else {
+        Err(format!("{host} answered no processes"))
     }
-    kept.retain(|key, _| seen.contains(key));
+}
+
+/// Has the node of a login source end what is to go of it. That nothing there does a material part
+/// any more is no failure.
+pub(super) fn shed(
+    way: &Json,
+    prometheus: &Prometheus,
+    source: &Source,
+    person: &Person,
+    mode: Mode,
+) -> Shed {
+    let host = source.hosts.first().map_or("", String::as_str);
+    let who = format!("{}'s logins on {host}", person.user);
+    let take = match source.what {
+        What::Login { take } => take,
+        _ => 1.0,
+    };
+    let asked = match login_load(prometheus, person, host) {
+        // Gone since the mean was taken.
+        Ok(load) if load <= 0.0 => return Shed::default(),
+        Ok(load) => ask(way, host, person, (take, load), mode),
+        Err(why) => Err(why.to_string()),
+    };
+    let mut shed = Shed::default();
+    let answer = match asked {
+        Ok(answer) => answer,
+        Err(why) => {
+            shed.failures
+                .push(format!("ending processes of {who}: {why}"));
+            return shed;
+        }
+    };
+    let why = answer.get("why").text();
+    if why.starts_with(UNMEASURED) {
+        shed.failures
+            .push(format!("{who}: {why}, so none was ended"));
+    }
+    for row in answer.get("rows").items() {
+        let (pid, comm) = (row.get("pid").as_int().unwrap_or(0), row.get("comm").text());
+        let one = source.ended(pid, comm, row.get("part").as_float().unwrap_or(0.0));
+        match row.get("done").text() {
+            ENDED => shed.ended.push(one),
+            WOULD => shed.would.push(one),
+            why => shed
+                .failures
+                .push(format!("{who}: process {pid} ({comm}): {why}")),
+        }
+    }
+    shed
 }

@@ -4,7 +4,6 @@
 use ct_notify::cards::{self, Said, Severity};
 use ct_notify::slack::text::escape;
 use ct_notify::slack::{Class, Post, Slack};
-use ct_site::enforcement::Mode;
 use ct_sys::exits::Failure;
 use ct_sys::time;
 use ct_text::Json;
@@ -62,40 +61,34 @@ fn would_text(would: &Map, day: &str) -> Option<(String, Vec<Json>)> {
     Some(cards::call(Severity::Info, &what, &said))
 }
 
-impl Reports<'_> {
-    /// Notes once what a cancel on report only would have taken: for the administrators' list.
-    pub(super) fn note_reports(
-        &self,
-        sources: &[Source],
-        person: &Person,
-        would: &mut Map,
-        now: f64,
-    ) {
-        for source in sources {
-            if self.mode_of_source(source) == Mode::Enforce || would.contains_key(&source.id()) {
-                continue;
-            }
-            let what = match source.what {
-                What::Job(_) => named(source),
-                _ => format!("{} on {}", named(source), host(source)),
-            };
-            journal(&format!(
-                "would have cancelled {what} of {} ({RULE}, on report only): {} of {}",
-                person.user,
-                percent(source.share),
-                person.mount
-            ));
-            let record = object([
-                ("t", truncate(now).into()),
-                ("user", person.user.as_str().into()),
-                ("mount", person.mount.as_str().into()),
-                ("share", round_to(source.share, 4).into()),
-                ("what", what.into()),
-            ]);
-            would.insert(source.id(), record);
+/// Notes once what a cancel on report only would have taken: for the administrators' list.
+pub(super) fn note_reports(sources: &[Source], person: &Person, would: &mut Map, now: f64) {
+    for source in sources {
+        if would.contains_key(&source.id()) {
+            continue;
         }
+        let what = match source.what {
+            What::Job(_) => named(source),
+            _ => format!("{} on {}", named(source), host(source)),
+        };
+        journal(&format!(
+            "would have cancelled {what} of {} ({RULE}, on report only): {} of {}",
+            person.user,
+            percent(source.share),
+            person.mount
+        ));
+        let record = object([
+            ("t", truncate(now).into()),
+            ("user", person.user.as_str().into()),
+            ("mount", person.mount.as_str().into()),
+            ("share", round_to(source.share, 4).into()),
+            ("what", what.into()),
+        ]);
+        would.insert(source.id(), record);
     }
+}
 
+impl Reports<'_> {
     /// Posts the day before's list of what a cancel on report only would have done, at the first run
     /// of a day; the day the state is of from then on.
     pub(super) fn list_would(

@@ -65,14 +65,18 @@ cluster_bot_authorized_keys: "{{ cluster_bot_key | dirname }}/authorized_keys"
 # (the dispatcher's forced command names them, cluster_tools.bot_serve), from those
 # hosts' cluster addresses (roles/cluster_bot_access). usage-report: the DM after a
 # scratch cleanup run lists what it removed, from the record the cleanup keeps on its host
-# (roles/scratch_space's service scratch-cleanup), wherever the usage report tells people.
+# (roles/scratch_space's service scratch-cleanup), wherever the usage report tells people;
+# and the I/O rule has a login host measure and end the processes there that load the shared
+# storage (roles/host_evidence's io_logins_service), wherever there is one.
+io_logins_service: io-logins
+io_logins_argv: [/usr/local/libexec/io-logins, /etc/cluster-tools/host-evidence.json, serve]
 cluster_bot_access_clients:
   - name: usage-report
     hosts: >-
       {{ deepops_component_registry | component_hosts(groups, 'slurm_usage_report', clusters=slurm_clusters)
-         if cluster_person_notices | bool else [] }}
+         if cluster_person_notices | bool or io_login_hosts | length > 0 else [] }}
     key: /var/lib/slurm-usage-report/ssh/id_ed25519
-    services: [scratch-cleanup]
+    services: [scratch-cleanup, "{{ io_logins_service }}"]
 # The account that way in logs in as, wherever the bot runs or another client uses a
 # service: a host that lets in only accounts it lists (roles/slurm, /etc/localusers on a
 # compute node; roles/sshd, sshd_admins_only) lists it too. Its keys are good for the dispatcher alone.

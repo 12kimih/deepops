@@ -40,6 +40,7 @@ class Prom:
     than the guard, which record no proven part at all."""
 
     HELD = {("alice", "/home"): 1800, ("carol", "/home"): 1200}
+    load = 5e6
 
     # The jobs Slurm says are running (squeue), and the share Prometheus' rule judges by
     # (None: the tool's own, set by the run).
@@ -57,8 +58,10 @@ class Prom:
         self.asked.append(expr)
         if io_report.JUDGED in expr:
             return [] if self.judged is False else [sample(self.judged)]
-        if self.quiet:
+        if self.quiet or expr.startswith(io_report.MEASURE):  # /home is a disk's
             return []
+        if "login_read_bytes" in expr:  # what a login does a second there
+            return [sample(self.load, host="srv")]
         rest = expr.split("(", 1)[1]
         record = rest.split("{", 1)[0].split("[", 1)[0]
         span = rest.split("[", 1)[1].split("]", 1)[0]
@@ -216,7 +219,7 @@ class Collect(unittest.TestCase):
     def test_a_job_that_hardly_touches_the_mount_is_not_cancelled(self):
         """A person at the share by their logins on the server (27 %) also ran
         jobs that hardly wrote there; cancelling those would take nothing off the disk."""
-        person = {"share": 0.30, "seconds": 0.30,
+        person = {"user": "bob", "mount": "/home", "share": 0.30, "seconds": 0.30,
                   "jobs": [("n1", "7", 0.01), ("n2", "8", 0.02)], "logins": [("srv", 0.27)]}  # fmt: skip
         person["proven"] = person["jobs"]
         self.assertEqual(io_report.targets(person, 0.25), [])
@@ -279,14 +282,14 @@ class Collect(unittest.TestCase):
     def test_the_sources_are_each_job_the_largest_first(self):
         """One list for the cancel and its DM (parts): a job on several nodes is one
         source."""
-        person = {"mount": "/home", "share": 0.8, "seconds": 0.8, "held": 1800, "logins": [("srv", 0.1)],
+        person = {"user": "alice", "mount": "/home", "share": 0.8, "seconds": 0.8, "held": 1800, "logins": [("srv", 0.1)],
                   "jobs": [("n1", "1", 0.2), ("n2", "1", 0.1), *[("n3", str(j), 0.05) for j in range(2, 10)]]}  # fmt: skip
         parts = io_report.parts(person)
         self.assertEqual(
             (parts[0]["job"], parts[0]["hosts"], round(parts[0]["share"], 2)), ("1", ["n1", "n2"], 0.3)
         )
         self.assertEqual(
-            parts[1], {"login": "srv", "named": False, "hosts": ["srv"], "share": 0.1, "proven": 0.1}
+            parts[1], {"login": "srv", "of": "alice /home", "hosts": ["srv"], "share": 0.1, "proven": 0.1}
         )
         self.assertEqual(
             [io_report.source_line(r) for r in parts[:2]],
@@ -332,7 +335,7 @@ class Run(unittest.TestCase):
                user_map={"alice": "UALICE", "bob": "UBOB", "carol": "UCAROL"},
                admin_channel="#admins", admin_mention="", io_mounts=MOUNTS, io_share=0.2, io_minutes=15,
                io_busy=0.9, io_cancel_after_hours=0, io_cancel_window_hours=3,
-               io_login_host="", io_cancel_jobs="enforce",
+               io_logins={}, io_cancel_jobs="enforce",
                io_end_processes="enforce")  # fmt: skip
 
     def run_io(self, prom, state, now=NOW, to=None, fail=(), **cfg):
@@ -637,10 +640,12 @@ class IoCancel(unittest.TestCase):
         """On the measured basis a person's NFS I/O from a node they run no job on (a
         process outside Slurm) is their own source: in their share, never a cancel's
         target."""
-        person = {"mount": "/home", "share": 0.5, "seconds": 0.5, "logins": [], "held": 1800,
+        person = {"user": "bob", "mount": "/home", "share": 0.5, "seconds": 0.5, "logins": [], "held": 1800,
                   "jobs": [("n1", "7", 0.1)], "proven": [("n1", "7", 0.1)], "nodes": [("n2", 0.4)]}  # fmt: skip
         rows = io_report.parts(person)
-        self.assertEqual(rows[0], {"node": "n2", "hosts": ["n2"], "share": 0.4, "proven": 0.4})
+        self.assertEqual(
+            rows[0], {"node": "n2", "of": "bob /home", "hosts": ["n2"], "share": 0.4, "proven": 0.4}
+        )
         self.assertEqual(io_report.source_name(rows[0]), "Slurm 잡 밖 프로세스")
         self.assertEqual(
             [s["job"] for s in io_report.targets(person, 0.25)], ["7"], "the job, never the node's own"
@@ -674,139 +679,105 @@ class IoCancel(unittest.TestCase):
             posted, _, _ = self.run_io(self.held(60, judged=0.3), d, NOW, io_share=0.2)
             self.assertTrue(posted and all("30%" in t for _, t in posted), posted)
 
-    def test_logins_no_process_is_named_for_are_never_cancelled(self):
-        """Where this node is not the one the logins are on (no io_login_host), a login is
-        one source without a name: nothing to end, so nothing is said to the person."""
+    def test_logins_on_a_node_that_ends_none_are_never_cancelled(self):
         with tempfile.TemporaryDirectory() as d:
             prom = Prom(held={("carol", "/home"): 7200})
             posted, calls, saved = self.run_io(prom, d, NOW, io_share=0.2)
             self.assertEqual((posted, calls, saved["cancelled"]), ([], [], {}))
             self.assertIn("io carol /home", saved["recent"])
 
-    def logins(self, d, minutes, now, samples, ended, slice_read=True, gone=True):
-        """A run with carol holding /home from srv, this node: SAMPLES[0] is what her
-        login processes had moved by now ({key: (comm, bytes, keep)}). SLICE_READ: her
-        slice's io.stat is there; GONE: a process ended is gone (not one stuck in D)."""
-        procs = {key: {"pid": int(key.split(":")[0]), "comm": comm, "bytes": moved, "keep": keep}
-                 for key, (comm, moved, keep) in samples.pop(0).items()}  # fmt: skip
+    WAY = {
+        "argv": ["/io-logins"],
+        "hosts": {"srv": "10.0.0.5"},
+        "key": "k",
+        "user": "bot",
+        "known_hosts": "h",
+    }
 
-        def end(key, uid):
-            ended.append((key, uid))
-            return gone
+    def logins(self, d, minutes, now, answer, load=5e6, **cfg):
+        """A run with carol holding /home from srv, whose node gives ANSWER ({"rows", "why"},
+        or an error): what was posted, asked of that node, and the state."""
+        asked, prom = [], Prom(held={("carol", "/home"): minutes * 60})
+        prom.load = load
 
-        with (
-            mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-            mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
-            mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
-            mock.patch.object(
-                report.login_procs,
-                "slice_bytes",
-                lambda uid, disk=None: sum(p["bytes"] or 0 for p in procs.values()) if slice_read else None,
-            ),
-            mock.patch.object(report.login_procs, "end", end),
-        ):
-            return self.run_io(Prom(held={("carol", "/home"): minutes * 60}), d, now, io_share=0.2,
-                               io_login_host="srv")  # fmt: skip
+        def ask(where, host, *request):
+            asked.append((host, *request))
+            if isinstance(answer, Exception):
+                raise answer
+            return {"mode": "enforce", "why": "", **answer}
 
-    def test_a_login_process_is_a_source_like_a_job_and_is_ended_the_same_way(self):
-        """A rule that only told people who load the disk from a login
-        taught them to. carol's logins on srv take 24 % of /home: rsync moved nine tenths
-        of it between the runs, her shell (a session's leader) the rest. An hour held,
-        rsync is ended and named in the DM after: the shell never."""
-        G = 2**30
-        samples = [{"51234:9": ("rsync", 1 * G, False), "400:1": ("bash", 0, True)},
-                   {"51234:9": ("rsync", 10 * G, False), "400:1": ("bash", 1 * G, True)},
-                   {"51234:9": ("rsync", 19 * G, False), "400:1": ("bash", 2 * G, True)}]  # fmt: skip
-        ended = []
+        with mock.patch.object(report.io_logins, "ask", ask):
+            posted, calls, saved = self.run_io(prom, d, now, io_share=0.2, io_logins=self.WAY, **cfg)
+        self.assertEqual(calls, [], "nothing asked of Slurm but which jobs run")
+        return posted, asked, saved
+
+    RSYNC = {"pid": 51234, "comm": "rsync", "part": 0.9}
+
+    def test_a_login_is_a_source_like_a_job_and_its_node_ends_the_processes(self):
+        """A rule that only told people who load the disk from a login taught them to.
+        carol's logins on srv take 24 % of /home: an hour held, srv is asked for as much as
+        is over the rule's share, and what it ended is named in the DM after. The share's
+        mean holds that I/O for a while more: srv is not asked again until it does not."""
+        answer = {"rows": [{**self.RSYNC, "done": "ended"}]}
         with tempfile.TemporaryDirectory() as d:
-            posted, calls, saved = self.logins(d, 10, NOW, samples, ended)
-            self.assertEqual((posted, ended), ([], []), "the first sample: no figure yet, nothing said")
-            self.assertEqual(sorted(saved["procs"]["carol /home"]["bytes"]), ["400:1", "51234:9"])
-            posted, calls, saved = self.logins(d, 15, NOW + 300, samples, ended)
-            self.assertEqual((posted, ended), ([], []), "not ended yet, nothing said")
-            posted, calls, saved = self.logins(d, 60, NOW + 2100, samples, ended)
-            self.assertEqual((ended, calls), ([("51234:9", 1003)], []), "ended here, nothing asked of Slurm")
+            posted, asked, _ = self.logins(d, 30, NOW, answer)
+            self.assertEqual((posted, asked), ([], []), "not its time yet")
+            posted, asked, saved = self.logins(d, 60, NOW + 1800, answer)
+            self.assertEqual(len(asked), 1)
+            host, user, mount, measure, fraction, load, mode = asked[0]
+            self.assertEqual((host, user, mount, measure, load, mode),
+                             ("srv", "carol", "/home", "disk", 5e6, "enforce"))  # fmt: skip
+            self.assertAlmostEqual(fraction, (0.3 / 1.26 - 0.2) / (0.3 / 1.26) + 0.01, 3)
             self.assertIn("취소:\n- `srv` 프로세스 `rsync` (PID 51234): 21%", posted[0][1])
             self.assertTrue(posted[0][1].endswith("남은 내 I/O 점유율: 2%"))
+            self.assertEqual(saved["cancelled"]["srv process 51234 carol /home"]["label"], "process rsync")
+            self.assertTrue(saved["cancelled"]["srv login carol /home"]["login"])
+            self.assertEqual(saved["begun"], {})
+            named = report.rule_cancelled(dict(self.CFG, state_file=f"{d}/state.json"), {})
+            self.assertEqual([r["label"] for r in named], ["process rsync"], "the hour's record: what went")
+            _, asked, _ = self.logins(d, 60, NOW + 1800 + 300, answer)
+            self.assertEqual(asked, [], "its I/O is still in the mean")
+            _, asked, _ = self.logins(d, 60, NOW + 1800 + io_report.OVER_MINUTES * 60, answer)
+            self.assertEqual(len(asked), 1, "loading it again")
+
+    def test_a_login_that_stopped_by_itself_is_no_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            for answer, load in (({"rows": [], "why": "they do 0 a second now"}, 5e6), ({"rows": []}, 0)):
+                posted, asked, saved = self.logins(d, 60, NOW, answer, load)
+                self.assertEqual((posted, saved["cancelled"], len(asked)), ([], {}, int(load > 0)))
+
+    def test_what_its_node_did_not_end_is_not_said_gone_and_fails_the_run(self):
+        """A process in uninterruptible sleep takes no signal until its I/O returns, one figure
+        behind the parts may be unread, and the node may not answer: each fails the run."""
+        for answer in ({"rows": [{**self.RSYNC, "done": "still there after SIGKILL"}]},
+                       {"rows": [], "why": "not measured: bpftrace printed nothing for 90 s"},
+                       OSError("srv did not answer within 180 s"), ValueError("carol has no account here")):  # fmt: skip
+            with self.subTest(answer=answer), tempfile.TemporaryDirectory() as d:
+                with self.assertRaisesRegex(AssertionError, "only a failed DM"):
+                    self.logins(d, 60, NOW, answer)
+                saved = json.loads(Path(f"{d}/io.json").read_text())
+                self.assertEqual((saved["cancelled"], saved["begun"]), ({}, {}))
+
+    def test_logins_on_report_only_are_listed_and_nobody_is_told(self):
+        answer = {"rows": [{**self.RSYNC, "done": "would"}]}
+        with tempfile.TemporaryDirectory() as d:
+            posted, asked, saved = self.logins(d, 60, NOW, answer, io_end_processes="report")
+            self.assertEqual((posted, saved["cancelled"], asked[0][-1]), ([], {}, "report"))
             self.assertEqual(
-                saved["cancelled"]["srv 51234:9"]["label"], "process rsync", "recorded like a job"
+                [w["what"] for w in saved["would"].values()], ["process rsync (PID 51234) on srv"]
             )
 
-    def test_a_process_still_there_after_sigkill_is_not_said_gone_and_fails_the_run(self):
-        """A process in uninterruptible sleep takes no signal until its I/O returns: a
-        sent SIGKILL is not an ended process (login_procs.end says whether it went)."""
-        G = 2**30
-        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}, {"7:1": ("tar", 9 * G, False)}]
-        ended = []
-        with tempfile.TemporaryDirectory() as d:
-            self.logins(d, 25, NOW, samples, ended)
-            self.logins(d, 30, NOW + 300, samples, ended)
-            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
-                self.logins(d, 60, NOW + 2100, samples, ended, gone=False)
-            saved = json.loads(Path(f"{d}/io.json").read_text())
-        self.assertEqual(ended, [("7:1", 1003)], "it was signalled")
-        self.assertEqual(saved["cancelled"], {}, "and is not recorded as ended")
-
-    def test_a_process_whose_io_was_not_measured_is_said_and_never_ended(self):
-        """Without the slice's io.stat a process's part is its bytes on every disk: an
-        estimate on an unread figure. It is still named among the sources; the cancel
-        neither names it nor ends it, and the run says so."""
-        G = 2**30
-        samples = [{"51234:9": ("rsync", 1 * G, False)}, {"51234:9": ("rsync", 10 * G, False)},
-                   {"51234:9": ("rsync", 19 * G, False)}]  # fmt: skip
-        ended = []
-        with tempfile.TemporaryDirectory() as d:
-            self.logins(d, 25, NOW, samples, ended, slice_read=False)
-            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
-                self.logins(d, 30, NOW + 300, samples, ended, slice_read=False)
-            with self.assertRaisesRegex(AssertionError, "only a failed DM"):
-                self.logins(d, 60, NOW + 2100, samples, ended, slice_read=False)
-            saved = json.loads(Path(f"{d}/io.json").read_text())
-        self.assertEqual((ended, saved["cancelled"]), ([], {}))
-
-    def test_a_holder_whose_state_came_and_went_is_still_sampled(self):
-        """The state comes and goes with the stalls: a person who held the mount within
-        the window keeps a fresh sample while it does not hold, so the cancel of the run
-        it holds again names their processes."""
-        G = 2**30
-        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}]
-        with tempfile.TemporaryDirectory() as d:
-            procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 0, "keep": False}}
-            with (
-                mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-                mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
-                mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
-                mock.patch.object(report.login_procs, "slice_bytes", lambda uid, disk=None: 0),
-            ):
-                lull = Prom(held={("carol", "/home"): 1500}, now=())
-                posted, _, saved = self.run_io(lull, d, NOW, io_share=0.2, io_login_host="srv")
-            self.assertEqual(
-                (posted, sorted(saved["procs"])), ([], ["carol /home"]), "not holding now: sampled"
-            )
-            ended = []
-            posted, _, _ = self.logins(d, 60, NOW + 300, samples[1:], ended)
-            self.assertEqual(ended, [("7:1", 1003)])
-            self.assertIn("취소:\n- `srv` 프로세스 `tar` (PID 7): 24%", posted[0][1])
-
-    def test_a_process_that_cannot_be_ended_fails_the_run_and_is_not_said_gone(self):
-        G = 2**30
-        samples = [{"7:1": ("tar", 0, False)}, {"7:1": ("tar", 5 * G, False)}, {"7:1": ("tar", 9 * G, False)}]
-        with tempfile.TemporaryDirectory() as d:
-            self.logins(d, 25, NOW, samples, [])
-            self.logins(d, 30, NOW + 300, samples, [])
-            with mock.patch.object(report.login_procs, "end", side_effect=PermissionError("not theirs")):
-                procs = {"7:1": {"pid": 7, "comm": "tar", "bytes": 9 * G, "keep": False}}
-                with (
-                    mock.patch.object(report.pwd, "getpwnam", lambda user: mock.Mock(pw_uid=1003)),
-                    mock.patch.object(report.login_procs, "sample", lambda uid, device=None: procs),
-                    mock.patch.object(report.login_procs, "devices", lambda mount: (2065, "8:16")),
-                    mock.patch.object(report.login_procs, "slice_bytes", lambda uid, disk=None: 9 * G),
-                    self.assertRaisesRegex(AssertionError, "only a failed DM"),
-                ):
-                    self.run_io(Prom(held={("carol", "/home"): 3600}), d, NOW + 2100, io_share=0.2,
-                                io_login_host="srv")  # fmt: skip
-            saved = json.loads(Path(f"{d}/io.json").read_text())
-            self.assertEqual(saved["cancelled"], {})
+    def test_the_fraction_asked_is_what_is_over_the_share(self):
+        """The largest first, whichever kind: a job goes whole, a login by as much as is left."""
+        person = {"user": "carol", "mount": "/home", "share": 0.8, "seconds": 0.8, "held": 1, "nodes": [("n9", 0.1)],
+                  "jobs": [("n1", "1", 0.3)], "proven": [("n1", "1", 0.3)], "logins": [("srv", 0.35), ("l2", 0.05)]}  # fmt: skip
+        got = io_report.targets(person, 0.4, logins=["srv", "l2"])
+        self.assertEqual(
+            [(s.get("login") or s["job"], s.get("take")) for s in got], [("srv", 1.0), ("1", None)]
+        )
+        got = io_report.targets(person, 0.6, logins=["srv"])
+        self.assertEqual([(s["login"], round(s["take"], 2)) for s in got], [("srv", 0.58)])
+        self.assertEqual([s["job"] for s in io_report.targets(person, 0.6)], ["1"], "no node ends them there")
 
     def stopped(self, d, now, ctld, at=None, minutes=60):
         """(DMs, whether it ended) of a run against CTLD that is killed AT: "the scancel", before

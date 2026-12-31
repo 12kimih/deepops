@@ -4,6 +4,7 @@ use ct_site::config::{Error, Keys, Kind, require};
 use ct_site::enforcement::{Allowed, Mode};
 use ct_sys::exits::Failure;
 use ct_text::Json;
+use ct_text::json::Map;
 
 use crate::boots;
 use crate::docker::Docker;
@@ -36,6 +37,7 @@ const KEYS: Keys<'_> = Keys {
         ("site_info", Kind::Text),
         ("login_leftovers", Kind::Map),
         ("login_load", Kind::Map),
+        ("io_logins", Kind::Map),
         ("gres", Kind::Map),
     ],
     retired: &[],
@@ -149,6 +151,9 @@ impl Config {
         let login_leftovers = login_leftovers.transpose()?;
         let login_load = section("login_load").map(|own| load::Config::read(own, path));
         let login_load = login_load.transpose()?;
+        if let Some(own) = section("io_logins") {
+            io_logins(own, path)?;
+        }
         let gres = match section("gres") {
             None => None,
             Some(gres) => {
@@ -185,6 +190,32 @@ impl Config {
             gres,
         })
     }
+}
+
+/// The part of the command that ends what the I/O rule takes of the logins here
+/// (`cluster_tools.io_logins`, which no program of these is): checked with the rest of the file.
+fn io_logins(own: &Map, path: &str) -> Result<(), Failure> {
+    let wrong = |what: &str| -> Failure {
+        let error = Error::Wrong {
+            path: path.to_owned(),
+            what: what.to_owned(),
+        };
+        error.into()
+    };
+    let text = |key: &str| own.get(key).and_then(Json::as_str);
+    let mounts = own
+        .get("mounts")
+        .filter(|mounts| matches!(mounts, Json::List(_)));
+    let (Some(mounts), Some(_), Some(_), 3) = (mounts, text("mode"), text("fs_usage"), own.len())
+    else {
+        return Err(wrong("io_logins holds mounts, mode, fs_usage"));
+    };
+    let is_mount = |mount: &Json| mount.as_str().is_some_and(|mount| mount.starts_with('/'));
+    if !mounts.items().iter().all(is_mount) {
+        return Err(wrong("io_logins.mounts must be a list of mount points"));
+    }
+    let mode = own.get("mode").unwrap_or(&Json::Null);
+    Mode::read(mode, "io_logins.mode", path, Allowed::On).map(drop)
 }
 
 #[cfg(test)]

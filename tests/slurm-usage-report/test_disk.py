@@ -678,7 +678,7 @@ class RunTests(unittest.TestCase):
                 },
             )
             try:
-                with mock.patch.object(report.scratch_space.proc, "run") as ssh:
+                with mock.patch.object(report.scratch_space.bot_serve.proc, "run") as ssh:
                     posted, error, _ = self.run_limits(self.removed_site(), state=d, now=NOW + 300)
                 ssh.assert_not_called()
                 [told] = [t for c, t in posted if c == "UALICE"]
@@ -708,7 +708,7 @@ class RunTests(unittest.TestCase):
             )
             err = io.StringIO()
             try:
-                with mock.patch.object(report.scratch_space.proc, "run", return_value=failed) as ssh, \
+                with mock.patch.object(report.scratch_space.bot_serve.proc, "run", return_value=failed) as ssh, \
                         contextlib.redirect_stderr(err):  # fmt: skip
                     posted, error, _ = self.run_limits(self.removed_site(), state=d, now=NOW + 300)
             finally:

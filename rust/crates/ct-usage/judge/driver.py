@@ -166,16 +166,26 @@ def io(url, mounts, minutes, window, user, seconds, busy):
 
 
 def source(s):
-    return [io_report.source_id(s), io_report.source_line(s), float(s["share"]), float(s["proven"])]
+    """TAKE of a login: all of it where no cancel says how much."""
+    take = float(s.get("take", 1)) if "login" in s else None
+    return [io_report.source_id(s), io_report.source_line(s), float(s["share"]), float(s["proven"]), take]
 
 
-def cancel(person, share, gone, unnamed, slow):
-    """What a cancel would take of PERSON, and what they are told of it."""
-    unmeasured, unproven = [], []
-    took = io_report.targets(person, share, set(gone), set(unnamed), unmeasured, unproven)
-    text = io_report.cancelled_text(person, took, share, slow, 86400, 7260)
-    lists = (io_report.parts(person), io_report.parts(person, set(gone)), took, unmeasured, unproven)
+def cancel(person, share, gone, logins, slow):
+    """What a cancel would take of PERSON, and what they are told of it, each login by the
+    process its node ended."""
+    unproven = []
+    took = io_report.targets(person, share, set(gone), set(logins), unproven)
+    rows = [{"pid": 7, "comm": "rsync", "part": 0.5}]
+    went = [s for t in took for s in (io_report.ended(t, rows) if "login" in t else [t])]
+    text = io_report.cancelled_text(person, went, share, slow, 86400, 7260)
+    lists = (io_report.parts(person), io_report.parts(person, set(gone)), took, unproven)
     return [*([source(s) for s in found] for found in lists), text]
+
+
+def login_load(url, person, host):
+    prom = Prometheus(url)
+    return float(io_report.login_load(prom, person["user"], person["mount"], host, person["measure"]))
 
 
 def io_words(share, nodes, at, language):
@@ -243,6 +253,7 @@ CALLS = {
     "disk_words": disk_words,
     "io": io,
     "cancel": cancel,
+    "login_load": login_load,
     "io_words": io_words,
     "quoted": io_report.quoted,
     "judged": judged,

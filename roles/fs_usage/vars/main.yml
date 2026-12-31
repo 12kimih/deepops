@@ -1,6 +1,6 @@
 ---
 _fs_usage_command: /usr/local/libexec/fs-usage
-_fs_usage_config: "{{ cluster_tools_lib_config_dir }}/fs-usage.json"
+_fs_usage_config: "{{ cluster_tools_lib_config_dir }}/{{ fs_usage_config_file }}"
 _fs_usage_program: /usr/local/share/fs-usage/fs-usage.bt
 _fs_usage_textfile: "{{ node_exporter_prom_dir }}/fs-usage.prom"
 _fs_usage_state_file: /var/lib/fs-usage/state.json

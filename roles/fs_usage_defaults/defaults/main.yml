@@ -5,3 +5,7 @@
 # The filesystem types counted, as /proc/mounts names them (cluster_tools.fs_usage
 # MAGIC: nfs, nfs4, gpfs, lustre, ceph, cifs, smb3, 9p; six kinds at most).
 fs_usage_filesystems: [nfs, nfs4, gpfs, lustre]
+
+# The probe's configuration, below cluster_tools_lib_config_dir: who else runs the program
+# (roles/host_evidence, for one login's processes) reads the same.
+fs_usage_config_file: fs-usage.json

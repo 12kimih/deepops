@@ -1,5 +1,6 @@
 """Who loads a shared disk, by how much, and which of their sources a cancel takes (io_report)."""
 
+import itertools
 import json
 import random
 
@@ -37,11 +38,11 @@ def at(host=None, user=None, mount="/home", **more):
     return {k: v for k, v in given.items() if v is not None}
 
 
-def person(jobs=(), logins=(), nodes=(), share=0.5, proven=None, procs=(), slow_at=0.1, seconds=None):
+def person(jobs=(), logins=(), nodes=(), share=0.5, proven=None, slow_at=0.1, seconds=None):
     total = sum(j[2] for j in jobs) + sum(s for _, s in (*logins, *nodes)) if seconds is None else seconds
     return {
         "user": "ann", "mount": "/home", "seconds": total, "share": share, "jobs": [list(j) for j in jobs], "proven": [list(j) for j in (jobs if proven is None else proven)],
-        "logins": [list(g) for g in logins], "nodes": [list(g) for g in nodes], "procs": [list(p) for p in procs], "slow_at": slow_at,
+        "logins": [list(g) for g in logins], "nodes": [list(g) for g in nodes], "slow_at": slow_at, "measure": "disk",
     }  # fmt: skip
 
 
@@ -93,6 +94,35 @@ def cases():
     for share, nodes in ((None, None), (0.4, None), (0.4, 3), (None, 3), (0, 0), ("0.35", "2.9")):
         rows = {f"max({name})": [stub.sample(str(v))] if v is not None else [] for name, v in (("deepops_io_heavy_share", share), ("deepops_io_heavy_slow_nodes", nodes))}  # fmt: skip
         add(f"judged by {share} and {nodes} nodes", ["judged", stub.url(f"io-{next(_names)}", series=rows)])
+    for measure, loads in itertools.product(
+        ("disk", "bytes", "meta"), ((), (("n5", 5e6),), (("n6", 2), ("n5", 3.25), ("n5", 1)))
+    ):
+        pick = 'user="ann",mountpoint="/home"'
+        query = f"host_user_mount:login_read_bytes:rate5m{{{pick}}} + host_user_mount:login_write_bytes:rate5m{{{pick}}}" if measure == "disk" else f'host_user_mount_measure:fs_login_load:rate5m{{{pick},measure="{measure}"}}'  # fmt: skip
+        url = stub.url(f"io-{next(_names)}", series={query: [stub.sample(str(v), host=h) for h, v in loads]})
+        add(
+            f"what a login does by {measure}, {len(loads)} rows",
+            ["login_load", url, {**person(), "measure": measure}, "n5"],
+        )
+    judged = {
+        "user_mount_measure:fs_share:judged": [
+            stub.sample("1", user="ann", mountpoint="/home", measure="meta"),
+            stub.sample("1", user="bob", mountpoint="/home"),
+        ]
+    }
+    add(
+        "a parallel filesystem's people",
+        [
+            "io",
+            stub.url(f"io-{next(_names)}", series={**series_of(one + state), **judged}),
+            ["/home"],
+            15,
+            86400,
+            None,
+            900,
+            0.9,
+        ],
+    )
     add("the words of the rule", *(["io_words", s, n, a, lang] for s in (0.4, 0, 1, 0.005, 0.015, 0.125, 1.333) for n in (1, 3) for a in (None, 0, 0.1, 0.25, 2, 1234567) for lang in ("ko", "en")))  # fmt: skip
     add("quoted names", *(["quoted", s] for s in ("ann", "", 'a"b', "a\\b", '\\"', "가\n", "'")))
     cancels(add)
@@ -104,11 +134,10 @@ def cases():
 def cancels(add):
     """Which sources go: the largest, until the share left is under the rule's."""
 
-    def cancel(name, who, gone=(), unnamed=(), slow=("n1",)):
-        add(f"cancel: {name}", *(["cancel", who, share, list(gone), list(unnamed), list(slow)] for share in (0, 0.1, 0.25, 0.4, 0.5, 0.51, 1)))  # fmt: skip
+    def cancel(name, who, gone=(), ends=(), slow=("n1",)):
+        add(f"cancel: {name}", *(["cancel", who, share, list(gone), list(ends), list(slow)] for share in (0, 0.1, 0.25, 0.4, 0.5, 0.51, 1)))  # fmt: skip
 
     two = [("n1", "7", 0.3), ("n2", "7", 0.1), ("n1", "8", 0.1)]
-    procs = [("n5", "70:1", 70, "rsync", 0.5, True), ("n5", "71:1", 71, "`<!here>`_x_", 0.3, False), ("n6", "72:9", 72, "cp", 1.0, True)]  # fmt: skip
     cancel("one job", person([("n1", "7", 0.4)]))
     cancel(
         "a job on nodes whose numbers grow", person([(n, "7", 0.1) for n in ("n10", "n2", "n1", "x", "n9")])
@@ -121,12 +150,11 @@ def cancels(add):
     cancel("a job proven past its time", person(two, proven=[("n1", "7", 5), ("n1", "x", 1)]))
     cancel("nothing proven", person(two, proven=[]))
     cancel("logins alone", person(logins=[("n5", 0.4), ("n6", 0.1)]))
-    cancel("logins nobody can name", person(two, logins=[("n5", 0.4), ("n6", 0.1)]), unnamed=("n5",))
-    cancel("logins and their processes", person(two, logins=[("n5", 0.4), ("n6", 0.1)], procs=procs))
-    cancel("processes of another node", person(logins=[("n9", 0.4)], procs=procs))
-    cancel("processes past all of it", person(logins=[("n5", 0.4)], procs=[*procs, ("n5", "73:1", 73, "x", 0.6, True)]))  # fmt: skip
+    cancel("logins one node ends", person(two, logins=[("n5", 0.4), ("n6", 0.1)]), ends=("n5",))
+    cancel("logins both nodes end", person(two, logins=[("n5", 0.4), ("n6", 0.3)]), ends=("n5", "n6"))
+    cancel("a login alone, a part of it", person(logins=[("n5", 0.4)]), ends=("n5",))
     cancel("a node without a job", person(two, nodes=[("n8", 0.5)]))
-    cancel("one gone already", person(two, logins=[("n5", 0.2)], procs=procs, nodes=[("n8", 0.1)]), gone=("7", "n5 70:1", "n5 login", "n8 node"))  # fmt: skip
+    cancel("one gone already", person(two, logins=[("n5", 0.2)], nodes=[("n8", 0.1)]), gone=("7", "n5 login ann /home", "n8 node ann /home"), ends=("n5",))  # fmt: skip
     cancel("all gone", person(two), gone=("7", "8"))
     cancel("one gone that is not theirs", person(two), gone=("99",))
     cancel("no time at all", person(share=0.6, seconds=0))
@@ -148,9 +176,8 @@ def made_up(report, add, seed, r):
     given = [(r.choice(hosts), r.choice(jobs), r.uniform(0, 0.5)) for _ in range(r.randint(0, 8))]
     who = person(
         given, [(h, r.uniform(0, 0.4)) for h in r.sample(hosts, r.randint(0, 2))], [(h, r.uniform(0, 0.4)) for h in r.sample(hosts, r.randint(0, 2))], r.random(), [(h, j, s * r.choice((0, 0.5, 1, 2))) for h, j, s in given],
-        [(r.choice(hosts), f"{n}:1", n, "x", r.choice((0.1, 0.3, 0.5)), r.random() < 0.7) for n in range(r.randint(0, 5))],
     )  # fmt: skip
-    gone = r.sample(jobs, r.choice((0, 0, 1, 2))) + r.choice(([], [f"{hosts[0]} 0:1"]))
+    gone = r.sample(jobs, r.choice((0, 0, 1, 2))) + r.choice(([], [f"{hosts[0]} login ann /home"]))
     add(f"cancel: made up {seed}", *(["cancel", who, share, gone, r.sample(hosts, 1), ["n1"]] for share in (0.05, 0.2, 0.4)))  # fmt: skip
 
 
@@ -160,11 +187,16 @@ BREAKS = [
     ("io_report", "if left < share or source[by]", "if left <= share or source[by]"),
     ("io_report", "source[by] < MATERIAL * share", "source[by] <= MATERIAL * share"),
     ("io_report", 'min(got["proven"], got["seconds"])', 'got["proven"]'),
-    ("io_report", 'unmeasured, "proven")', 'unmeasured, "share")'),
-    ("io_report", 'if "proc" in source and not source["measured"]:', "if False:"),
-    ("io_report", "- sum(\n        s[by] for s in sources if \"login\" not in s and source_id(s) in gone\n    )", ""),
+    ("io_report", 'logins, "proven")', 'logins, "share")'),
+    ("io_report", "left = sum(s[by] for s in parts(item, gone))", "left = sum(s[by] for s in parts(item))"),
+    ("io_report", "/ source[by] + 0.01)", "/ source[by])"),
+    ("io_report", "left -= source[by] * take", "left -= source[by]"),
+    ("io_report", 'source["share"] * r["part"]', 'source["share"]'),
+    ("io_report", 'by.get((who, mount), DISK)', 'DISK'),
+    ("io_report", 'if host_of(r["metric"]) == host)', ")"),
+    ("io_report", "LOGIN_LOAD.get(measure, LOGIN_FS_LOAD)", "LOGIN_LOAD[DISK]"),
     ("io_report", 'if "job" in s and source_id(s) not in taken)', 'if "job" in s)'),
-    ("io_report", 'or source.get("login") in unnamed', ""),
+    ("io_report", 'elif source.get("login") in logins:', 'elif "login" in source:'),
     ("io_report", 'p["now"] and p["held"] >= seconds', 'p["held"] >= seconds'),
     ("io_report", 'p["now"] and p["held"] >= seconds', 'p["now"] and p["held"] > seconds'),
     ("io_report", 'd["busy"] >= busy and', 'd["busy"] > busy and'),

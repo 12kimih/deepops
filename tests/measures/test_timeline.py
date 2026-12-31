@@ -189,16 +189,18 @@ class SharedDiskIo(Timeline):
         self.assertEqual([t for t in told if t[0] <= after], [(after, "UALICE")])
 
     def test_login_processes(self):
-        rule, ended, told = test_io.IoCancel("steps"), [], []
+        """Their node is asked in that same run, and again only once the share's mean no longer
+        holds what went."""
+        rule, asked, told = test_io.IoCancel("steps"), [], []
         after = rule.CFG["io_cancel_after_hours"] * 60
-        for n, minute in enumerate(range(0, 180, 5)):
-            gone = []
-            sample = {"1:1": ("bash", 0, True), **({} if ended else {"7:1": ("tar", n * 5 * 2**30, False)})}
-            posted, _, _ = rule.logins(self.d, minute, test_io.NOW + minute * MIN, [sample], gone)
+        answer = {"rows": [{**rule.RSYNC, "done": "ended"}]}
+        for minute in range(0, 180, 5):
+            posted, went, _ = rule.logins(self.d, minute, test_io.NOW + minute * MIN, answer)
             told += [minute for _ in posted]
-            ended += [(minute, key) for key, _ in gone]
-        self.assertEqual(ended, [(after, "7:1")], "the process, once; the shell never")
-        self.assertEqual([t for t in told if t <= after], [after])
+            asked += [minute for _ in went]
+        self.assertEqual(asked[0], after)
+        self.assertEqual(told, asked, "told in the run that ended it")
+        self.assertTrue(all(b - a >= test_io.io_report.OVER_MINUTES for a, b in zip(asked, asked[1:])))
 
 
 class Scratch(Timeline):

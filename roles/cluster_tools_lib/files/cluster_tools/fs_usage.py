@@ -5,6 +5,9 @@ and operation, measured in the kernel's VFS.
     fs-usage CONFIG.json            run the probe, write the textfile every print, until stopped
     fs-usage CONFIG.json --once N   run it N seconds and print the totals as JSON
 
+    by_process(cfg, uid, mount)     -> {pid: {"bytes", "meta"}}: what each process of one
+                                       person asks of one filesystem, for PRINT_SECONDS
+
 It runs bpftrace on the role's program (roles/fs_usage files/fs-usage.bt), which counts,
 for files on the filesystems of CONFIG filesystems (their types, as /proc/mounts names
 them), each operation (read, write, open, close, getattr, readdir, lookup, create,
@@ -80,6 +83,11 @@ MAGIC_SLOTS = 6
 OPS = {1: "read", 2: "write", 3: "open", 4: "close", 5: "getattr", 6: "readdir", 7: "lookup", 8: "create",
        9: "remove", 10: "rename", 11: "setattr", 12: "fsync"}  # fmt: skip
 DIRECTIONS = {1: "read", 2: "written"}
+# The operations whose load is their bytes; every other is one of metadata (the rule's two
+# measures, roles/prometheus rules fs-usage.yml).
+DATA_OPS = ("read", "write")
+# The program's interval: how often it prints.
+PRINT_SECONDS = 30
 # The program's max_map_keys, and the share of it past which it is started again.
 MAX_KEYS = 8192
 RESTART_AT = 0.75
@@ -417,6 +425,40 @@ def remove(path):
 def save(cfg, tally):
     os.makedirs(os.path.dirname(os.path.abspath(cfg["state_file"])), exist_ok=True)
     write_atomic(cfg["state_file"], json.dumps(tally.state()), mode=0o600)
+
+
+def by_process(cfg, uid, mount):
+    """{pid: {"bytes": read and written, "meta": the other operations}} of each process of
+    UID that asked anything of the filesystem at MOUNT while the program, a second one
+    beside the service's, ran until its first print (PRINT_SECONDS). OSError when it ended
+    or printed nothing."""
+    watched = magics(cfg["filesystems"])
+    params = [
+        level(cfg.get("cgroup_root", "/sys/fs/cgroup")),
+        *watched,
+        *[0] * (MAGIC_SLOTS - len(watched)),
+        uid,
+    ]
+    argv = [cfg["bpftrace"], "-q", "-B", "line", cfg["program"], *map(str, params)]
+    try:
+        with proc.stream(argv, silence=cfg.get("stall_seconds", STALL)) as (child, lines):
+            maps = next((parse(block) for block in prints(lines)), None)
+            if maps is None:
+                raise OSError(f"bpftrace {proc.ending(child)}")
+    except proc.TimeoutExpired as e:
+        raise OSError(f"bpftrace printed nothing for {e.timeout} s") from None
+    devs = mounts(cfg.get("mountinfo", "/proc/self/mountinfo"), cfg["filesystems"])
+    out = {}
+    for kind in ("ops", "bytes"):
+        for (pid, dev, what), value in maps[kind].items():
+            if devs.get(kernel_device(dev), ("",))[0] != mount:
+                continue
+            row = out.setdefault(pid, {"bytes": 0, "meta": 0})
+            if kind == "bytes":
+                row["bytes"] += value
+            elif OPS.get(what) not in DATA_OPS:
+                row["meta"] += value
+    return out
 
 
 def run(cfg, once=None):

@@ -21,7 +21,8 @@ request for any other is refused and `offers` names only those.
 A service reads its request with request(), the one way to split it: as a shell
 would split words (a quoted reason stays one), never run by one, and only operations
 with the number of arguments the service allows. A client builds its ssh command with
-client_argv(), the bot's (cluster_bot.remote) and every other's alike.
+client_argv(), the bot's (cluster_bot.remote) and every other's alike; record() runs one
+whose answer is a JSON object.
 
 Roles offer and withdraw services through roles/cluster_bot_access, which owns this
 command, its sudo rule and the bot's authorized key. Python 3.9 or newer, standard
@@ -106,6 +107,22 @@ def client_argv(host, key, user, known_hosts, request):
     return ["ssh", "-F", "none", "-T", "-i", key,
             *(w for k, v in options.items() for w in ("-o", f"{k}={v}")),
             f"{user}@{host}", request]  # fmt: skip
+
+
+def record(argv, host, timeout, env=None):
+    """The JSON object ARGV (client_argv(), or a service's own command on this host) answers
+    for HOST; OSError or ValueError with why there is none."""
+    try:
+        done = proc.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+    except proc.TimeoutExpired:
+        raise OSError(f"{host} did not answer within {timeout} s") from None
+    if done.returncode != 0:
+        said = [line.strip() for line in done.stderr.splitlines() if line.strip()]
+        raise OSError(f"{host}: {(said or [f'exit {done.returncode}'])[-1][:200]}")
+    answer = json.loads(done.stdout)
+    if not isinstance(answer, dict):
+        raise ValueError(f"{host} answered no record: {done.stdout.strip()[:80]!r}")
+    return answer
 
 
 def offers(directory, owner=0):

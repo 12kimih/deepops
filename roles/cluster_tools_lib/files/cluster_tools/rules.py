@@ -618,8 +618,8 @@ def io(user, cfg, prom):
     long they held the mount (the share or more while its clients were slow) within the
     rule's window, against the cancel's time of it; held the rule's minutes or more, the
     row warns, as the status channel's hour line names them. Their logins on the nodes
-    the report names processes on (the rule's login_hosts) count toward a cancel ahead
-    like their jobs: which process it will be is the report's to say."""
+    that can end processes (the rule's login_hosts) count toward a cancel ahead like their
+    jobs: which process it will be is that node's to say."""
     from . import io_report
     from .render import span
 
@@ -648,7 +648,7 @@ def io(user, cfg, prom):
             share=f"{tr(IO_SHARE)} {io_report.percent(p['share'])}", held=span(p["held"])
         )
         if p["now"] and p["held"] >= held_minimum:
-            if cancel and io_report.targets(p, share, unnamed=rule.get("login_hosts") or ()):
+            if cancel and io_report.targets(p, share, logins=rule.get("login_hosts") or ()):
                 return Part(mount, figure, limit, "act", tr("자동 취소 대상"))
             return Part(mount, figure, limit, "warn", "")
         return Part(mount, figure, limit, "ok", "")

@@ -4,19 +4,19 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ct_site::enforcement::Mode;
-use ct_sys::proc::{Call, Error as ProcError};
+use ct_sys::proc::Call;
 use ct_sys::time;
 use ct_text::Json;
 use ct_text::json::{self, Map};
 use ct_text::number::{float, parse_float, parse_int, truncate};
-use ct_text::text::{lines, partition, repr, strip, words};
+use ct_text::text::{partition, repr, words};
 use ct_walk::Clock;
 
 use super::lists::{NO_DATE, escape, unescape};
 use super::tree::{Entry, Kind};
 use super::{DAY, REMOVED, SERVICE, read_record};
 use crate::amount::Amount;
-use crate::bot_serve::{client_argv, joined};
+use crate::bot_serve::{self, client_argv, joined};
 use crate::fault::Error;
 use crate::names;
 
@@ -313,33 +313,8 @@ pub fn removed_record(reached: &Json, host: &str) -> Result<Json, Error> {
         setting("known_hosts"),
         &format!("{SERVICE} {REMOVED}"),
     );
-    let failed = |why: String| Error::unnamed(std::io::Error::other(why));
-    let done = match Call::new(argv, Duration::from_secs(TIMEOUT)).run() {
-        Ok(done) => done,
-        Err(ProcError::Timeout(_)) => {
-            return Err(failed(format!("{host} did not answer within {TIMEOUT} s")));
-        }
-        Err(error) => return Err(failed(error.to_string())),
-    };
-    if done.status != 0 {
-        let said = lines(&done.stderr)
-            .into_iter()
-            .rfind(|line| !strip(line).is_empty());
-        let why = said.map_or_else(
-            || format!("exit {}", done.status),
-            |line| strip(line).chars().take(200).collect(),
-        );
-        return Err(failed(format!("{host}: {why}")));
-    }
-    let record = json::parse(&done.stdout).map_err(|error| Error::Broken(error.to_string()))?;
-    if record.as_map().is_some() {
-        return Ok(record);
-    }
-    let said: String = strip(&done.stdout).chars().take(80).collect();
-    Err(Error::Broken(format!(
-        "{host} answered no record: {}",
-        repr(&said)
-    )))
+    let call = Call::new(argv, Duration::from_secs(TIMEOUT));
+    bot_serve::record(call, host, TIMEOUT).map_err(|why| Error::unnamed(std::io::Error::other(why)))
 }
 
 #[cfg(test)]

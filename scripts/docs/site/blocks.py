@@ -766,8 +766,7 @@ def io_figures(data):
     process is never cancelled); notice, the time held from which a person is named in
     the status channel's hourly line and warned by `usage io` (io_minutes); with a cancel the
     window the time is added up over, the cancel's time and what it cancels (targets: the
-    jobs, the login node's processes, as each switch is on enforce and, for the processes,
-    where the rule runs on a login node)."""
+    jobs, the login node's processes, as each switch is on enforce)."""
     v = rule(data, "io-heavy")["values"]
     out = {
         "share": _percent(v["slurm_usage_report_io_share"]),
@@ -788,7 +787,7 @@ def io_figures(data):
         # A switch on report lists without ending anything: not said as cancelled.
         ended = [name for key, name in (("slurm_usage_report_io_cancel_jobs", "잡"),
                                         ("slurm_usage_report_io_end_processes", "로그인 노드 프로세스"))
-                 if v.get(key, "enforce") == "enforce" and (name == "잡" or v.get("io_logins_ended", True))]  # fmt: skip
+                 if v.get(key, "enforce") == "enforce"]  # fmt: skip
         if ended:
             out["targets"] = "내 " + "과 ".join(ended)
     return out

@@ -19,7 +19,7 @@ use ct_sys::files::Identity;
 use ct_sys::{output, proc};
 use ct_text::Json;
 use ct_text::json::{self, Style, dumps, object};
-use ct_text::text::{of_file, shell_words, strip};
+use ct_text::text::{lines, of_file, repr, shell_words, strip};
 use nix::fcntl::OFlag;
 
 pub use crate::fault::Error;
@@ -202,6 +202,34 @@ pub fn client_argv(
     argv.push(format!("{user}@{host}"));
     argv.push(request.to_owned());
     argv
+}
+
+/// The JSON object a call ([`client_argv`], or a service's own command on this host) answers for a
+/// host, or why there is none.
+pub fn record(call: proc::Call, host: &str, seconds: u64) -> Result<Json, String> {
+    let done = match call.run() {
+        Ok(done) => done,
+        Err(proc::Error::Timeout(_)) => {
+            return Err(format!("{host} did not answer within {seconds} s"));
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if done.status != 0 {
+        let said = lines(&done.stderr)
+            .into_iter()
+            .rfind(|line| !strip(line).is_empty());
+        let why = said.map_or_else(
+            || format!("exit {}", done.status),
+            |line| strip(line).chars().take(200).collect(),
+        );
+        return Err(format!("{host}: {why}"));
+    }
+    let answer = json::parse(&done.stdout).map_err(|error| error.to_string())?;
+    if answer.as_map().is_some() {
+        return Ok(answer);
+    }
+    let said: String = strip(&done.stdout).chars().take(80).collect();
+    Err(format!("{host} answered no record: {}", repr(&said)))
 }
 
 /// The services a directory offers: each file a request would start, by name.

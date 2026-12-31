@@ -440,6 +440,7 @@ lists the bot's account in `/etc/localusers` (`roles/slurm`, `cluster_bot_access
 | `shared-data` | `roles/shared_space` (while there is a bot) | `cluster-shared-data <config> serve` | the shared data requests' downloads and cleanup |
 | `quota-increase` | `roles/disk_quota` (on `cluster_quota_increase.host`, while there is a bot) | `disk-quota <config> serve` | the temporary larger disk limits: the list, a request, giving one back |
 | `scratch-cleanup` | `roles/scratch_space` (while the usage report runs on another host) | `scratch-space-purge <config> serve` | `removed`: the record of the cleanup's last run, for the DM after it |
+| `io-logins` | `roles/host_evidence` on the login hosts (while the usage report runs on another host and the I/O rule judges a mount) | `io-logins <config> serve` | `end <uid> <mount> <measure> <fraction> <load> <mode>`: measures a person's login processes there and ends the largest (docs/slurm-cluster/io-fairness.md) |
 
 The same way in serves the cluster's other programs that use a service there
 (`cluster_bot_access_clients` in `roles/slack_defaults/vars`): each makes its own key on
@@ -449,9 +450,10 @@ bot's, forced to `sudo -n /usr/local/sbin/cluster-bot-serve /etc/cluster-bot-acc
 any request for another (and `offers` names only those); the sudo rule allows exactly
 these forced commands. The one client today is the usage report (`usage-report`,
 `roles/slurm_usage_report`): its key `/var/lib/slurm-usage-report/ssh/id_ed25519` on its
-host, made by its role with the scratch server's host key pinned beside it
+host, made by its role with the host keys of the hosts it asks pinned beside it
 (`known_hosts`), reads the scratch cleanup's record of each run with `scratch-cleanup
-removed` (docs/slurm-cluster/scratch.md, When it goes). Its playbook authorizes the key
+removed` (docs/slurm-cluster/scratch.md, When it goes) and has the login hosts end what the
+I/O rule's cancel takes there with `io-logins end`. Its playbook authorizes the key
 on the hosts that offer the service right after making it, as the bot's does.
 
 The shared pieces (dispatcher, sudo rule, authorized key) are items of every role that

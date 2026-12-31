@@ -44,7 +44,6 @@ const KEYS: Keys<'static> = Keys {
         ("io_busy", Kind::Number),
         ("io_cancel_after_hours", Kind::Number),
         ("io_cancel_window_hours", Kind::Number),
-        ("io_login_host", Kind::Text),
         ("io_cancel_jobs", Kind::Text),
         ("io_end_processes", Kind::Text),
         ("gpu_per_node", Kind::Text),
@@ -63,8 +62,13 @@ const KEYS: Keys<'static> = Keys {
         ("actions_textfile", Kind::Text),
         ("actions_days", Kind::Whole),
     ],
-    optional: &[],
-    retired: &["fs_minutes", "fs_cancel_jobs", "fs_end_processes"],
+    optional: &[("io_logins", Kind::Map)],
+    retired: &[
+        "fs_minutes",
+        "fs_cancel_jobs",
+        "fs_end_processes",
+        "io_login_host",
+    ],
 };
 const HOUR: f64 = 3600.0;
 const DAY: f64 = 24.0 * HOUR;
@@ -78,8 +82,8 @@ pub(super) struct Io {
     /// The hours of holding within the window that cancel; 0 never does.
     pub after_hours: f64,
     pub window_hours: f64,
-    /// This host among Prometheus' series: its logins are named by process, and ended.
-    pub login_host: String,
+    /// How the nodes that measure and end the processes of their logins are asked; empty for none.
+    pub logins: Json,
     pub jobs: Mode,
     pub processes: Mode,
 }
@@ -191,10 +195,11 @@ fn pattern_fault(pattern: &str) -> Option<String> {
     ))
 }
 
-fn removed(given: &Json) -> bool {
+/// Whether a setting says how a service of other hosts is asked, over the report's own key.
+fn is_way(given: &Json) -> bool {
     let text = |key: &&str| given.get(key).as_str().is_some();
     let hosts = given.get("hosts").as_map();
-    ["record", "key", "user", "known_hosts"].iter().all(text)
+    ["key", "user", "known_hosts"].iter().all(text)
         && hosts.is_some_and(|hosts| hosts.iter().all(|(_, address)| address.as_str().is_some()))
 }
 
@@ -257,9 +262,17 @@ impl Config {
             )));
         }
         let scratch_removed = get("scratch_removed").clone();
-        if scratch_removed.truthy() && !removed(&scratch_removed) {
+        let record = |way: &Json| way.get("record").as_str().is_some();
+        if scratch_removed.truthy() && !(record(&scratch_removed) && is_way(&scratch_removed)) {
             return Err(wrong(
                 "scratch_removed holds record, key, user, known_hosts and hosts {name: address}",
+            ));
+        }
+        let logins = get("io_logins").clone();
+        let argv = |way: &Json| matches!(way.get("argv"), Json::List(_));
+        if logins.truthy() && !(argv(&logins) && is_way(&logins)) {
+            return Err(wrong(
+                "io_logins holds argv, key, user, known_hosts and hosts {name: address}",
             ));
         }
         let people = get("people").items().iter();
@@ -291,7 +304,7 @@ impl Config {
                 busy,
                 after_hours,
                 window_hours,
-                login_host: text("io_login_host"),
+                logins: if logins.truthy() { logins } else { object([]) },
                 jobs: io_jobs,
                 processes: io_processes,
             },

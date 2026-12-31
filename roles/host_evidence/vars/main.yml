@@ -1,6 +1,6 @@
 ---
 _host_evidence_command: /usr/local/libexec/host-evidence
-_host_evidence_config: "{{ cluster_tools_lib_config_dir }}/host-evidence.json"
+_host_evidence_config: "{{ io_logins_argv[1] }}"
 _host_evidence_textfile: "{{ node_exporter_prom_dir }}/host-evidence.prom"
 _host_evidence_units: [host-evidence.service, host-evidence.timer]
 _host_evidence_cfg:
@@ -60,15 +60,34 @@ _host_evidence_cfg:
         'polling_minutes': login_load_polling_minutes | float,
         'size_seconds': login_load_tree_size_seconds | float}
        if host_evidence_login_load | bool else {} }}
+  io_logins: >-
+    {{ {'mounts': io_rule_mounts, 'mode': slurm_usage_report_io_end_processes,
+        'fs_usage': cluster_tools_lib_config_dir ~ '/' ~ fs_usage_config_file
+                    if deepops_components.fs_usage | default('absent') == 'present' else ''}
+       if _host_evidence_ends_io | bool else {} }}
 # What the login leftovers remember from one run to the next (spans of absence and of no
 # CPU use): the unit's StateDirectory.
 _host_evidence_login_state: /var/lib/host-evidence/login-leftovers.json
 # Since when each program has asked the scheduler too often (cluster_tools.login_load).
 _host_evidence_load_state: "{{ _host_evidence_login_state | dirname }}/login-load.json"
+# The login processes the I/O rule's cancel takes, measured and ended on this host at the
+# usage report's request (cluster_tools.io_logins): in place where the report runs here, else
+# over the restricted way in (roles/cluster_bot_access), offered to it alone.
+_host_evidence_ends_io: "{{ inventory_hostname in io_login_hosts }}"
+_host_evidence_io_service:
+  name: "{{ io_logins_service }}"
+  argv: "{{ io_logins_argv }}"
+_host_evidence_io_offers: >-
+  {{ _host_evidence_ends_io | bool
+     and deepops_component_registry | component_hosts(groups, 'slurm_usage_report', clusters=slurm_clusters)
+         | difference([inventory_hostname]) | length > 0 }}
 # What this component installs, for its record (roles/component_record): the timer and
 # its service before their files. The cluster tools' directory stays (shared).
 host_evidence_items: >-
   {{ ['unit:host-evidence.timer', 'unit:host-evidence.service']
      + _host_evidence_units | map('regex_replace', '^', 'file:/etc/systemd/system/') | list
      + ['file:' ~ _host_evidence_command, 'file:' ~ _host_evidence_config, 'file:' ~ _host_evidence_textfile,
-        'file:' ~ cluster_tools_lib_config_records ~ '/host_evidence.json', 'dir:' ~ (_host_evidence_login_state | dirname)] }}
+        'file:' ~ cluster_tools_lib_config_records ~ '/host_evidence.json', 'dir:' ~ (_host_evidence_login_state | dirname)]
+     + (['file:' ~ io_logins_argv[0]] if _host_evidence_ends_io | bool else [])
+     + ((cluster_bot_access_items + ['file:' ~ cluster_bot_serve_dir ~ '/' ~ io_logins_service ~ '.json'])
+        if _host_evidence_io_offers | bool else []) }}

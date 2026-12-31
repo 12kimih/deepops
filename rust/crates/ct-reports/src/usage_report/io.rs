@@ -1,11 +1,13 @@
 //! The rule on a disk whose clients are slow: who holds it for so long within its window has their
-//! largest jobs there cancelled, and their login processes on this host ended, until what is left
-//! of theirs is under the rule's share. They are told afterwards.
+//! largest jobs there cancelled, and the processes of their logins ended by the nodes those are on,
+//! until what is left of theirs is under the rule's share. They are told afterwards.
 //!
 //! Who holds a disk is Prometheus' judgement, by the share it publishes, and the cancel reads that
 //! same share. A job goes by its proven part alone.
 
 mod would;
+
+use self::would::note_reports;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,17 +21,21 @@ use ct_text::Json;
 use ct_text::i18n::{Language, say};
 use ct_text::json::{Map, object};
 use ct_text::number::truncate;
-use ct_usage::io_report::{Cancelled, Judged, Person, Report, Source, Targets, What, percent};
+use ct_usage::io_report::{
+    Cancelled, Judged, OVER_MINUTES, Person, Report, Source, Targets, What, percent,
+};
 use indexmap::IndexMap;
 
 use super::begun::{self, Begun};
 use super::kept::Kept;
-use super::logins;
+use super::logins::{self, Shed};
 use super::{RECENT, Reports, joined, journal, reached, went_on};
 use crate::ladder::{self, Clock, Memory, Outcome, Target};
 
 const RULE: &str = "io-heavy";
 const HOUR: f64 = 3600.0;
+/// How many nodes are asked at a time.
+const AT_ONCE: usize = 8;
 
 /// What an hour's line says of a disk whose load was heavy: a person's share of it, or how busy it
 /// was where nobody was past the share.
@@ -49,7 +55,7 @@ fn said(user: &str, share: f64) -> String {
 fn named(source: &Source) -> String {
     match &source.what {
         What::Job(job) => format!("job {job}"),
-        What::Process { comm, pid, .. } => format!("process {comm} (PID {pid})"),
+        What::Process { comm, pid } => format!("process {comm} (PID {pid})"),
         What::Login { .. } | What::Node => source.id(),
     }
 }
@@ -59,8 +65,18 @@ fn short(source: &Source) -> String {
     match &source.what {
         What::Job(job) => job.clone(),
         What::Process { comm, .. } => format!("process {comm}"),
-        What::Login { .. } | What::Node => source.id(),
+        What::Login { .. } => format!("logins on {}", host(source)),
+        What::Node => source.id(),
     }
+}
+
+/// A source that went, as the state's list of those has it.
+fn gone_record(source: &Source, person: &Person, now: f64) -> Map {
+    Map::from_iter([
+        ("t", Json::from(truncate(now))),
+        ("user", person.user.as_str().into()),
+        ("label", short(source).into()),
+    ])
 }
 
 fn is_job(source: &Source) -> bool {
@@ -89,8 +105,6 @@ struct State {
     holders: Map,
     cancelled: Map,
     begun: Map,
-    /// What each login process had moved at the last run.
-    processes: Map,
     /// What a cancel on report only would have taken, and the day the list of it is of.
     would: Map,
     day: Map,
@@ -113,7 +127,6 @@ impl State {
             holders: file.map("holders"),
             cancelled: file.map("cancelled"),
             begun: begun::of(&file, &[]),
-            processes: file.map("procs"),
             would: file.map("would"),
             day: file.map("would_day"),
             file,
@@ -128,7 +141,6 @@ impl State {
             ("holders", map(&self.holders)),
             ("cancelled", map(&self.cancelled)),
             ("begun", map(&self.begun)),
-            ("procs", map(&self.processes)),
             ("would", map(&self.would)),
             ("would_day", map(&self.day)),
         ])
@@ -168,7 +180,36 @@ impl Reports<'_> {
         }
     }
 
-    /// Cancels a job, or ends a login process of this host.
+    /// Has the nodes of the logins due end what is to go of each, by each source's id. A node
+    /// measures for half a minute: asked side by side, one that hangs keeps none of the others, nor
+    /// the jobs, longer than its own limit.
+    fn shed(&self, asked: &[(&Person, &Source)]) -> BTreeMap<String, Shed> {
+        let rule = &self.config.io;
+        let one = |(person, source): &(&Person, &Source)| {
+            let prometheus = self.prometheus();
+            let shed = logins::shed(&rule.logins, &prometheus, source, person, rule.processes);
+            (source.id(), shed)
+        };
+        let mut found = BTreeMap::new();
+        for some in asked.chunks(AT_ONCE) {
+            std::thread::scope(|scope| {
+                let running: Vec<_> = some.iter().map(|each| scope.spawn(|| one(each))).collect();
+                for (each, thread) in some.iter().zip(running) {
+                    let (id, shed) = thread.join().unwrap_or_else(|_| {
+                        let shed = Shed {
+                            failures: vec![format!("asking {} failed", host(each.1))],
+                            ..Shed::default()
+                        };
+                        (each.1.id(), shed)
+                    });
+                    found.insert(id, shed);
+                }
+            });
+        }
+        found
+    }
+
+    /// Cancels a job.
     fn take(
         &self,
         source: &Source,
@@ -182,20 +223,7 @@ impl Reports<'_> {
                 let target = Target::of(job, &person.user);
                 ladder::cancel(self.slurm, target, RULE, failures)
             }
-            What::Process { key, pid, comm, .. } => {
-                let what = format!("{}'s process {pid} ({comm})", person.user);
-                let ended = match logins::uid_of(&person.user) {
-                    Some(uid) => logins::end(key, uid),
-                    None => Ok(false),
-                };
-                match ended {
-                    Ok(true) => return Ok(Outcome::Cancelled),
-                    Ok(false) => failures.push(format!("ending {what}: still there after SIGKILL")),
-                    Err(why) => failures.push(format!("ending {what}: {why}")),
-                }
-                Outcome::Left
-            }
-            What::Login { .. } | What::Node => Outcome::Left,
+            _ => Outcome::Left,
         })
     }
 
@@ -230,7 +258,7 @@ impl Reports<'_> {
                     .to_owned(),
             ));
         };
-        let mut report = Report::collect(
+        let report = Report::collect(
             &prometheus,
             &rule.mounts,
             rule.minutes,
@@ -254,10 +282,6 @@ impl Reports<'_> {
             let record = Json::Map(begun::as_cancelled(record));
             state.cancelled.insert(key.as_str(), record);
         }
-        // Everyone who held a mount within the window: a holder first sampled in the run of their
-        // cancel would have no figure in it.
-        logins::name(&mut report.people, &rule.login_host, &mut state.processes);
-        let report = report;
         let holding: Vec<&Person> = report.people.iter().filter(|person| person.now).collect();
         let held: BTreeMap<String, f64> = holding
             .iter()
@@ -268,7 +292,19 @@ impl Reports<'_> {
             stale: window,
         };
         ladder::track(&held, &mut state.holders, now, memory, Clock::AddedUp);
-        let mut gone: BTreeSet<String> = state.cancelled.keys().map(str::to_owned).collect();
+        // A login whose processes went counts as gone while the share's mean still holds them.
+        let mean = ct_text::number::float(OVER_MINUTES) * 60.0;
+        let holds = |record: &Json| {
+            !record.get("login").truthy() || now - record.get("t").as_float().unwrap_or(0.0) < mean
+        };
+        let cancelled = state.cancelled.iter().filter(|(_, record)| holds(record));
+        let mut gone: BTreeSet<String> = cancelled.map(|(id, _)| id.to_string()).collect();
+        let hosts = rule.logins.get("hosts").as_map();
+        let logins: BTreeSet<String> = hosts
+            .into_iter()
+            .flat_map(Map::iter)
+            .map(|(host, _)| host.to_string())
+            .collect();
         let mut cancels = after > 0.0;
         if cancels && !holding.is_empty() {
             match self.ended(&holding) {
@@ -290,10 +326,9 @@ impl Reports<'_> {
         }
         let mut holders: BTreeMap<String, Holder<'_>> = BTreeMap::new();
         let mut unproven = Vec::new();
-        let mut unmeasured = Vec::new();
         for person in &holding {
             let targets = if cancels {
-                Targets::of(person, share, &gone, &BTreeSet::new(), self.site)
+                Targets::of(person, share, &gone, &logins, self.site)
             } else {
                 Targets::default()
             };
@@ -305,7 +340,6 @@ impl Reports<'_> {
             let since = since.as_float().unwrap_or(now);
             let is_due = !targets.take.is_empty() && ladder::is_due(since, now, after);
             unproven.push((person, targets.unproven));
-            unmeasured.push((person, targets.unmeasured));
             let holder = Holder {
                 person,
                 take: targets.take,
@@ -321,20 +355,6 @@ impl Reports<'_> {
                 person.user,
                 jobs.join(", ")
             ));
-        }
-        if rule.processes == Mode::Enforce {
-            for (person, passed) in &unmeasured {
-                for source in passed {
-                    if let What::Process { pid, comm, .. } = &source.what {
-                        failures.push(format!(
-                            "{}'s process {pid} ({comm}) on {} is not ended: its I/O was not measured \
-                             (a /proc/<pid>/io or the user slice's io.stat unread)",
-                            person.user,
-                            host(source)
-                        ));
-                    }
-                }
-            }
         }
         let seen = Seen {
             report: &report,
@@ -358,46 +378,82 @@ impl Reports<'_> {
             let own = told.entry(record.get("user").text()).or_default();
             own.push((said, vec![key.clone()]));
         }
+        let begun = |state: &mut State, source: &Source, person: &Person| {
+            let name = short(source);
+            let begun = Begun {
+                user: &person.user,
+                rule: RULE,
+                label: &name,
+                said: seen.message(person, std::slice::from_ref(source)),
+                key: None,
+                is_told: None,
+                is_process: !is_job(source),
+            };
+            state.begun.insert(source.id().as_str(), begun.record(now));
+        };
+        let going = holders
+            .values()
+            .filter(|holder| holder.is_due && !is_preview);
+        let asked: Vec<(&Person, &Source)> = going
+            .flat_map(|holder| holder.take.iter().map(|source| (holder.person, source)))
+            .filter(|(_, source)| !is_job(source))
+            .collect();
+        for (person, source) in &asked {
+            begun(&mut state, source, person);
+        }
+        if !asked.is_empty() {
+            state.save()?;
+        }
+        let mut shed = self.shed(&asked);
         for (key, holder) in &holders {
             if is_preview || !holder.is_due {
                 continue;
             }
             let person = holder.person;
-            self.note_reports(&holder.take, person, &mut state.would, now);
-            let mut went = Vec::new();
-            for source in self.enforced(&holder.take) {
-                let (id, name) = (source.id(), short(&source));
-                let begun = Begun {
-                    user: &person.user,
-                    rule: RULE,
-                    label: &name,
-                    said: seen.message(person, std::slice::from_ref(&source)),
-                    key: None,
-                    is_told: None,
-                    is_process: !is_job(&source),
-                };
-                state.begun.insert(id.as_str(), begun.record(now));
-                state.save()?;
-                match self.take(&source, person, &mut failures)? {
-                    Outcome::Cancelled => {
-                        begun::went(&mut state.begun, &id);
-                        went.push(source);
+            let (mut went, mut only) = (Vec::new(), Vec::new());
+            for source in &holder.take {
+                let id = source.id();
+                if !is_job(source) {
+                    // What went is known by its node's answer alone: each process then stands for
+                    // itself.
+                    let there = shed.remove(&id).unwrap_or_default();
+                    failures.extend(there.failures);
+                    only.extend(there.would);
+                    drop(state.begun.remove(&id));
+                    for process in &there.ended {
+                        begun(&mut state, process, person);
+                        begun::went(&mut state.begun, &process.id());
                     }
-                    Outcome::Left => drop(state.begun.remove(&id)),
-                    Outcome::Unknown => {}
+                    if !there.ended.is_empty() {
+                        let mut record = gone_record(source, person, now);
+                        record.insert("login", true.into());
+                        state.cancelled.insert(id.as_str(), Json::Map(record));
+                    }
+                    went.extend(there.ended);
+                } else if self.mode_of_source(source) == Mode::Enforce {
+                    begun(&mut state, source, person);
+                    state.save()?;
+                    match self.take(source, person, &mut failures)? {
+                        Outcome::Cancelled => {
+                            begun::went(&mut state.begun, &id);
+                            went.push(source.clone());
+                        }
+                        Outcome::Left => drop(state.begun.remove(&id)),
+                        Outcome::Unknown => {}
+                    }
+                } else {
+                    only.push(source.clone());
+                    continue;
                 }
                 state.save()?;
             }
+            note_reports(&only, person, &mut state.would, now);
             if went.is_empty() {
                 continue;
             }
             state.holders.remove(key);
             for source in &went {
-                let record = object([
-                    ("t", truncate(now).into()),
-                    ("user", person.user.as_str().into()),
-                    ("label", short(source).into()),
-                ]);
+                let record = Json::Map(gone_record(source, person, now));
                 state.cancelled.insert(source.id(), record);
                 journal(&format!(
                     "cancelled {} of {} ({RULE}): {} of {}, held {}",

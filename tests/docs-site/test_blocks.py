@@ -174,17 +174,11 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("DM", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("취소", blocks.body(off, "rule:io-heavy"))
         self.assertNotIn("더해", blocks.body(off, "rule:io-heavy"))
-        gpfs = blocks.body(
-            self.ruled("io-heavy", io_shared_mounts=["/home"], io_logins_ended=False), "rule:io-heavy"
-        )
+        gpfs = blocks.body(self.ruled("io-heavy", io_shared_mounts=["/home"]), "rule:io-heavy")
         self.assertIn(
             "데이터의 양과 파일을 열거나 만드는 등의 작업 횟수 중 내 잡과 로그인 노드 프로세스가", gpfs
         )
         self.assertNotIn("디스크 사용 시간", gpfs)
-        self.assertIn(
-            "되면, 내 잡 중 점유율이", gpfs, "no login node is the rule's host: no process is ended"
-        )
-        self.assertNotIn("tmux", gpfs)
         # The page said login processes were cancelled while their switch
         # was on report; each switch says what is cancelled, none on report names it.
         jobs = self.ruled("io-heavy", slurm_usage_report_io_end_processes="report")

@@ -665,16 +665,6 @@ def has_login_nodes(config):
 LOGIN_HOST = "login"
 
 
-def io_logins_ended(config):
-    """Does the I/O rule end processes on a host people log in to? It does on its own host
-    alone (slurm_usage_report's io_login_host, the slurm-metric host); true where the
-    inventory is unknown."""
-    groups = inventory_groups(config)
-    if groups is None or not groups.get("slurm-login"):
-        return True
-    return bool(set(groups["slurm-login"]) & set(groups.get("slurm-metric") or ()))
-
-
 def rules_active(config):
     """{rule id: bool}: whether this cluster runs each rule on some of its hosts, the
     role's own gates (roles/cluster_tools/vars/main.yml _cluster_tools_usage_active) over
@@ -867,8 +857,7 @@ def rules_table(settings_, config=None, active=None):
          "active": active[r.id], **alerts.get(r.id, {}),
          "values": {**{n: settings_[n] for n in r.settings
                        if isinstance(settings_.get(n), (int, float, str, bool)) and settings_.get(n) != ""},
-                    **registry.figures(r.id, settings_),
-                    **({"io_logins_ended": io_logins_ended(config)} if r.id == "io-heavy" and config else {})}}
+                    **registry.figures(r.id, settings_)}}
         for r in registry.RULES
     ]  # fmt: skip
 

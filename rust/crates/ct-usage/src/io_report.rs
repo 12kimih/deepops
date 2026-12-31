@@ -33,6 +33,10 @@ const LOGIN: &str = "host_user_mount:login_disk_seconds:rate5m";
 const NODE: &str = "host_user_mount:unjobbed_disk_seconds:rate5m";
 const SHARE: &str = "user_mount:disk_share:ratio5m";
 const HEAVY: &str = "user_mount:disk_share:heavy";
+/// Which of the two measures of a parallel filesystem's load each person is judged by there; no row
+/// on a mount judged by its disk's time.
+const MEASURE: &str = "user_mount_measure:fs_share:judged";
+const DISK: &str = "disk";
 const TOTAL: &str = "mount:disk_seconds:rate5m";
 const BUSY: &str = "mount:disk_busy:ratio5m";
 const SLOW: &str = "host_mount:io_slow";
@@ -78,19 +82,6 @@ pub struct JobTime {
     pub seconds: f64,
 }
 
-/// A process of a person's logins on a node, and what part of their I/O there it did.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Process {
-    pub host: String,
-    /// "pid:start time": a number used again is another process.
-    pub key: String,
-    pub pid: i64,
-    pub comm: String,
-    pub part: f64,
-    /// Whether every figure behind the part was read.
-    pub measured: bool,
-}
-
 /// A person on a mount.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Person {
@@ -109,8 +100,9 @@ pub struct Person {
     pub now: bool,
     /// The response time past which a client of the mount is slow, where Prometheus says it.
     pub slow_at: Option<f64>,
-    /// The processes named of their logins, on the node that can end them.
-    pub processes: Vec<Process>,
+    /// What they are judged by there: [`DISK`], or one of the two measures of a parallel
+    /// filesystem's load.
+    pub measure: String,
 }
 
 impl Person {
@@ -255,6 +247,11 @@ impl Report {
             .map(|(sample, share)| (who(sample), *share))
             .collect();
         asked.mounts(&mut mounts, site)?;
+        let judged_by = prometheus.query(&format!("{MEASURE}{}", asked.pick), At::Now)?;
+        let judged_by: HashMap<Who, String> = judged_by
+            .iter()
+            .map(|sample| (who(sample), label(sample, "measure")))
+            .collect();
         let (held, lately) = if window == 0 {
             (HashMap::new(), HashMap::new())
         } else {
@@ -277,6 +274,8 @@ impl Report {
             person.held = held.get(&who).copied().unwrap_or(0.0);
             person.now = lately.get(&who).is_some_and(|seconds| *seconds > 0.0);
             person.slow_at = mounts.get(&who.1).and_then(|mount| mount.slow_at);
+            let measure = judged_by.get(&who).filter(|measure| !measure.is_empty());
+            person.measure = measure.cloned().unwrap_or_else(|| DISK.to_owned());
             (person.user, person.mount) = who;
             rows.push(person);
         }
@@ -396,6 +395,26 @@ pub fn over_words(judged: Judged, at: Option<f64>, language: Language) -> String
     .replace("{nodes}", &judged.slow_nodes.to_string())
 }
 
+/// What a person's logins on a node do on a mount a second, by the measure they are judged by there:
+/// a disk's bytes, or a parallel filesystem's load. 0 for none.
+pub fn login_load(prometheus: &Prometheus, person: &Person, host: &str) -> Result<f64, Error> {
+    let (user, mount) = (quoted(&person.user), quoted(&person.mount));
+    let pick = format!("user={user},mountpoint={mount}");
+    let query = if person.measure == DISK {
+        format!(
+            "host_user_mount:login_read_bytes:rate5m{{{pick}}} + host_user_mount:login_write_bytes:rate5m{{{pick}}}"
+        )
+    } else {
+        let measure = &person.measure;
+        format!("host_user_mount_measure:fs_login_load:rate5m{{{pick},measure=\"{measure}\"}}")
+    };
+    let samples = prometheus.query(&query, At::Now)?;
+    let here = samples
+        .iter()
+        .filter(|sample| host_of(sample.get("metric")) == host);
+    Ok(here.filter_map(value).fold(0.0, |total, load| total + load))
+}
+
 /// A cancel by the I/O rule, as the person is told of it.
 #[derive(Debug, Clone, Copy)]
 pub struct Cancelled<'c> {
@@ -482,9 +501,8 @@ impl Levels<'_> {
 }
 
 /// Where a person stands on each measured mount: their share over the last minutes and how long
-/// they held it within the rule's window. Their logins on the nodes the hourly run names
-/// processes on count toward a cancel as their jobs do: which process it will be is that run's
-/// to say.
+/// they held it within the rule's window. Their logins on the nodes that can end processes count
+/// toward a cancel as their jobs do: which process it will be is that node's to say.
 pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
     let language = asked.language;
     let rule = asked.part("io").filter(|rule| rule.get("mounts").truthy());
@@ -520,7 +538,7 @@ pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
         Some(asked.user),
         asked.site,
     )?;
-    let unnamed: BTreeSet<String> = texts("login_hosts").into_iter().collect();
+    let logins: BTreeSet<String> = texts("login_hosts").into_iter().collect();
     mounts.sort();
     let part = |mount: String| {
         let slow_at = report.mounts.get(&mount).and_then(|state| state.slow_at);
@@ -539,7 +557,7 @@ pub fn measure(asked: &rules::Asked<'_>) -> Result<Row, Unread> {
         }
         let gone = BTreeSet::new();
         let takes = || {
-            !Targets::of(mine, judged.share, &gone, &unnamed, asked.site)
+            !Targets::of(mine, judged.share, &gone, &logins, asked.site)
                 .take
                 .is_empty()
         };

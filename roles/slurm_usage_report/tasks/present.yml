@@ -37,11 +37,11 @@
       dest: "{{ _slurm_usage_report_command }}"
       module: cluster_tools.usage_report
 
-# The key the report reads the scratch cleanup's record with on another host, authorized
-# there for that alone (roles/cluster_bot_access), and those hosts' keys read from each:
-# never trusted on first use.
-- name: Set up the report's way to the scratch hosts
-  when: _slurm_usage_report_scratch_away | length > 0
+# The key the report asks other hosts with, the scratch cleanup's for its record and the login
+# hosts for the I/O rule's cancel there, authorized for those services alone
+# (roles/cluster_bot_access), and those hosts' keys read from each: never trusted on first use.
+- name: Set up the report's way to the hosts it asks
+  when: _slurm_usage_report_away | length > 0
   block:
     - name: Make the directory of the report's SSH key
       ansible.builtin.file:
@@ -57,13 +57,13 @@
                -f, "{{ _slurm_usage_report_client.key }}"]
         creates: "{{ _slurm_usage_report_client.key }}"
 
-    - name: Pin the host keys of the scratch hosts
+    - name: Pin those hosts' keys
       ansible.builtin.include_role:
         name: host_key_pins
       vars:
         host_key_pins_file: "{{ _slurm_usage_report_known_hosts }}"
-        host_key_pins_addresses: "{{ hostvars | cluster_addresses(_slurm_usage_report_scratch_away, cluster_networks) }}"
-        host_key_pins_header: "roles/slurm_usage_report: the scratch hosts the report reads the cleanup's record on."
+        host_key_pins_addresses: "{{ hostvars | cluster_addresses(_slurm_usage_report_away, cluster_networks) }}"
+        host_key_pins_header: "roles/slurm_usage_report: the scratch and login hosts the report asks."
 
 # Holds the bot token, which the bot holds too.
 - name: Install the report config

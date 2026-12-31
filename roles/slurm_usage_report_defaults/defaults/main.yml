@@ -45,7 +45,7 @@ slurm_usage_report_io_busy: 0.9
 # cancelled, the largest first until the rest is under io_share, in the run that finds
 # it, and the person is told after; the same rule as the idle cancel
 # (cluster_tools.ladder: no notice comes before it).
-# Their login processes on the node the report runs on are ended the same way (never a
+# Their login processes on every host of io_login_hosts are ended the same way (never a
 # session's leader); a job or process that hardly touches the mount is left.
 # Announce the policy before enabling.
 slurm_usage_report_io_cancel_after_hours: 0

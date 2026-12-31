@@ -5,8 +5,10 @@ dependencies:
   # slurm_paths, through cluster_tools_lib: slurm_config_dir
   # deepops_paths, through cluster_tools_lib: deepops_jobs_only_file, deepops_container_label, node_exporter_prom_dir
   - role: docker_restart  # docker_api_socket
-  - role: people_defaults  # people, people_uid_min, people_uid_max
-  - role: fs_usage_defaults  # fs_usage_filesystems
+  # people_defaults, through slack_defaults: people, people_uid_min, people_uid_max
+  - role: fs_usage_defaults  # fs_usage_filesystems, fs_usage_config_file
+  - role: slack_defaults  # the restricted way in (cluster_bot_access_items), io_logins_service, io_logins_argv
+  - role: slurm_usage_report_defaults  # slurm_usage_report_io_end_processes
   # deploy_defaults, through cluster_tools_lib: cluster_end_gpu_processes, cluster_end_processes_outside_jobs, cluster_remove_containers
 
 galaxy_info:

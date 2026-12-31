@@ -140,44 +140,47 @@ which a job is never cancelled. The rule's steps count how long that held within
   only with `EnableExtraControllers=io` in `cgroup.conf`) a cold read of a local disk
   counts as a fetch too: the guard then catches what the page cache served, not what a
   local disk read for the first time (`io_usage_job_local_unmeasured`).
-- Login processes are sources like jobs (a rule that only told the
-  people who load the disk from a login taught them to). On the node the report runs
-  on, where those logins are counted (the NFS server that is also the login node), the
-  report names the processes behind a holder's logins (`usage_report.name_logins`,
-  `cluster_tools.login_procs`), lists them among the sources, and at the cancel's step
-  ends the largest like a job: SIGTERM, SIGKILL ten seconds later, through a pidfd
-  after checking it is still that process, that person's, in their user slice and in
-  no job; one still there ten seconds after SIGKILL (a process waiting on the disk takes
-  no signal until that wait ends) is not counted as ended and the run fails saying so. The leader of a session on a terminal (a login shell, a tmux pane's shell)
+- Logins are sources like jobs (a rule that only told the people who load the storage from a
+  login taught them to), on every host people log in to (`io_login_hosts`). Which of their
+  processes do it is known on that host alone, so the report chooses how much of a login's
+  load is to go, with the person's jobs, and the host measures and ends
+  (`cluster_tools.io_logins`, installed by `roles/host_evidence`): over the restricted way in
+  (`roles/cluster_bot_access`, the service `io-logins`, the report's key, that one request),
+  or by the same command where the report runs on that host. What it answers it ended is what
+  the person is told.
+
+  Nothing is counted by process before. At the request the host measures for 30 seconds: on
+  a mount of its own disk, what the person's processes moved against what their user slice
+  did there (`login_procs`); on a network or parallel filesystem, what each process asks of
+  it, by the probe of `roles/fs_usage` run a second time for that person alone
+  (`fs_usage.by_process`), by the measure the rule judged them by. The largest go first,
+  until the share asked for is gone, and none that does less than a fifth of it. Nothing is
+  ended where the logins do less than half of what the rule had judged (the copy is over),
+  where the person's processes there were ended within the last 15 minutes, where a figure
+  was not read, or for a process that began while it was measured. The hour the rule asks
+  for is the reason; the 30 seconds only name the process.
+
+  A process is ended by SIGTERM and, ten seconds later, SIGKILL, through a pidfd after
+  checking it is still that process, that person's, in their user slice and in no job; one
+  still there after that (a process waiting on the disk takes no signal until the wait
+  ends) is not counted as ended, and the run fails saying so, as it does when a host does
+  not answer. The leader of a session on a terminal (a login shell, a tmux pane's shell)
   and what a session stands on (sshd, a tmux server or client, a screen server,
   `systemd --user`, the VS Code CLI `code-*`, by the process's name; the server of an editor
   on somebody's own machine, by the path of its executable below their home, as
   `cluster_tools.editors` lists each editor's: VS Code, VSCodium, Cursor, Windsurf,
-  JetBrains' IDEs, Zed) are never ended: ending one ends the person's session, and the bytes of the
-  commands it ran are in its count. What the editor starts (a terminal's shell, its
-  search) runs its own program and is judged as any other. A person who means to can put either on a
-  process; the rule then names none. What the report cannot name stays a source that
-  is shown and never cancelled, and the login node's per-user limits bound it
-  (`cluster_tools_user_slice_limits`).
+  JetBrains' IDEs, Zed) are never ended: ending one ends the person's session. What the editor
+  starts (a terminal's shell, its search) runs its own program and is judged as any other.
+  What nobody can name stays a source that is shown, and the login node's per-user limits
+  bound it (`cluster_tools_user_slice_limits`).
 
-  What a process's part is, is an estimate, and the texts leave how to the docs. The
-  kernel counts a login's I/O per disk only for the whole user slice (`io.stat`); a
-  process's own count (`/proc/<pid>/io` `read_bytes`, `write_bytes`) is of every disk
-  together. So the estimate is held to what is known of the mount's own disk
-  (`login_procs.devices`): only a process that works in a directory of the mount's
-  filesystem or has a file of it open at the sample can be named; the whole is what
-  the user's slice moved on that disk between two runs, and where it moved nothing
-  nobody is named; a process weighs its bytes, at most what the slice moved there.
-  Where a figure behind the parts was not read (the slice's `io.stat`, or a process's
-  `/proc/<pid>/io`), the processes are still listed, but none is named for or ended,
-  and the run fails saying so.
-  Between two processes that both hold files on the mount, one that moved its bytes
-  on another disk still weighs as much as the slice moved on this one, and a process
-  that opened and closed its files between two runs is not seen. A reaped child's
-  bytes move into its parent's, so a loop of short commands shows as the script
-  running it, and as nothing where an interactive shell runs it. A login on another
-  node than the report's is not named: run the report on the node whose logins are
-  measured, or that login is never ended.
+  On a disk a process's part stays an estimate: the kernel counts a login's I/O per disk
+  only for the whole user slice (`io.stat`), and a process's own count (`/proc/<pid>/io`) is
+  of every disk together. So only a process that works in a directory of the mount's
+  filesystem or has a file of it open can be named, and it weighs its bytes, at most what
+  the slice moved there. A reaped child's bytes move into its parent's, so a loop of short
+  commands shows as the script running it. On a network filesystem the probe counts each
+  operation by its process, whatever became of it.
 
 - Each kind of source has its own mode: `slurm_usage_report_io_cancel_jobs` and
   `slurm_usage_report_io_end_processes`, `enforce` (the default) or `report`

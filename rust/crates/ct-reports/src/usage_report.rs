@@ -282,7 +282,7 @@ impl Reports<'_> {
     }
 
     /// The jobs the other runs' rules cancelled that no hour's record has named yet. One that never
-    /// ran is in the administrators' record alone.
+    /// ran is in the administrators' record alone, and logins are said by the processes that went.
     fn cancelled_elsewhere(&self, recorded: &mut Map) -> Result<Vec<Named>, Failure> {
         let mut cancelled = Map::new();
         for name in ["io.json", "alerts.json"] {
@@ -297,6 +297,7 @@ impl Reports<'_> {
         for (job, item) in jobs {
             let user = item.get("user").text();
             if item.get("rule").text() == "unrunnable-job"
+                || item.get("login").truthy()
                 || user.is_empty()
                 || recorded.contains_key(job)
             {

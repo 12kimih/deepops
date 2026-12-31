@@ -140,7 +140,7 @@ BREAKS = [
     ("io_load", "if mount in totals:", "if totals.setdefault(mount, 1):"),
     ("rules", 'if p["now"] and p["held"] >= held_minimum:', 'if p["now"] and p["held"] > held_minimum:'),
     ("rules", 'if p["now"] and p["held"] >= held_minimum:', 'if p["held"] >= held_minimum:'),
-    ("rules", 'unnamed=rule.get("login_hosts") or ()', "unnamed=()"),
+    ("rules", 'logins=rule.get("login_hosts") or ()', "logins=()"),
     ("rules", 'float(rule.get("cancel_window_hours") or 3)', 'float(rule.get("cancel_window_hours") or 6)'),
     ("rules", "    if not cancel:\n        return over\n", ""),
     ("rules", 'if rule.get(name) == "report")', "if rule.get(name))"),
