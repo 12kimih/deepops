@@ -40,14 +40,15 @@ newer, standard library only.
 
 import argparse
 import concurrent.futures
+import contextlib
 import dataclasses
 import difflib
 import fcntl
 import gzip
 import hashlib
 import importlib
-import json
 import io
+import json
 import multiprocessing
 import os
 import pty
@@ -468,20 +469,25 @@ def readable(source, seconds):
     return bool(watched.poll(seconds * 1000))
 
 
+def ended(child, given=None):
+    """What CHILD, the first of its session, still writes to its end, and how it ends: killed with
+    all it started where that takes longer than LIMIT."""
+    try:
+        return (*child.communicate(given, timeout=LIMIT), child.returncode)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        return (*child.communicate(), "hung")
+
+
 def plainly(argv, env, cwd, case):
     if case.unread:
         return unread(argv, env, cwd)
     with subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as child:  # fmt: skip
         if not case.signal:
-            try:
-                out, err = child.communicate(case.stdin.encode(), timeout=LIMIT)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                out, err = child.communicate()
-                return out, err, "hung"
-            return out, err, child.returncode
+            return ended(child, case.stdin.encode())
         child.stdin.close()
+        child.stdin = None  # communicate() would flush it
         pattern, number = case.signal
         seen, until = b"", time.monotonic() + LIMIT
         while not re.search(pattern.encode(), seen) and time.monotonic() < until:
@@ -491,8 +497,8 @@ def plainly(argv, env, cwd, case):
                     break
                 seen += more
         os.kill(child.pid, number)
-        out, err = child.stdout.read(), child.stderr.read()
-        return seen + out, err, child.wait()
+        out, err, status = ended(child)
+        return seen + out, err, status
 
 
 def on_terminal(argv, env, cwd, case):
@@ -522,7 +528,8 @@ def on_terminal(argv, env, cwd, case):
             else:
                 os.write(ours, typed.encode())
     if status is None:
-        child.kill()
+        with contextlib.suppress(ProcessLookupError):  # ended this moment
+            os.killpg(child.pid, signal.SIGKILL)
         child.wait()
         status = "hung"
     err = child.stderr.read()
@@ -953,6 +960,10 @@ def main(argv=None):
         return 2
     if args.shift:
         shift_seeds(args.shift)
+    # A shell that runs this beside other commands (&) has it ignore Ctrl-C, and so would every
+    # program it runs: a case that ends one so would never end.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
     python = reference()
     if not python:
         print(f"judge: no Python {REFERENCE} here ($JUDGE_PYTHON names one)", file=sys.stderr)
