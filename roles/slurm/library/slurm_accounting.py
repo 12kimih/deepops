@@ -21,8 +21,9 @@ options:
         spec: the table FIELDS in module_utils/slurm_accounting_spec.py, listed with
         sacctmgr's name, unit and default in docs/slurm-cluster/accounting.md. A key the
         table does not hold, or a value of the wrong kind, fails the run. A limit left
-        out of the spec is cleared (sacctmgr's -1); a description, an organization, an
-        account's QoS and default QoS left out are left as they are."
+        out of the spec is cleared (sacctmgr's -1). A description or an organization left
+        out is left as it is. An account's QoS or default QoS left out is the nearest
+        account's above it that the spec gives one, and left as it is where none has one."
       - "C(qos): name -> its settings (priority, preempt, preempt_mode, flags, grp_tres,
         max_tres_per_job, max_tres_per_user, max_submit_jobs_per_user, min_tres_per_job,
         max_wall, grace_time, description, ...). C(grace_time) is in seconds; times are
@@ -456,7 +457,7 @@ def check_removals(going, doomed, cur_accounts, cur_users, limit):
     and accounts, and more than REMOVAL_FLOOR: the users' associations of GOING ({user:
     [account]}) and the accounts of DOOMED. A spec that lost its users or accounts (a
     filter given the wrong input once returned no users, and a run with prune removed every
-    association, 2026-12-17) asks for exactly that, and nothing else checks it."""
+    association) asks for exactly that, and nothing else checks it."""
     if limit is None:
         return
     removed = sum(len(a) for a in going.values()) + len(doomed)

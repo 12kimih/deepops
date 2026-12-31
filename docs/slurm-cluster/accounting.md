@@ -103,9 +103,10 @@ drafts and reports by it too, so a setting it lacks shows there as not expressed
 - A key the table does not hold, or a value of the wrong kind, fails the run (and
   `people.py check`, for a member's options): a typo never passes as no limit.
 - A limit left out is cleared (`-1`, a TRES map one TRES at a time), as is one a
-  later version of the file drops. A description, an organization, an account's QoS
-  and default QoS left out are left as they are; a member without its own QoS or
-  default QoS has its account's, as Slurm resolves them.
+  later version of the file drops. A description or an organization left out is left as
+  it is. A member without its own QoS or default QoS has its account's, and an account
+  the nearest one's above it that has one, as Slurm resolves them: a list the file no
+  longer gives an account goes. Where no account above it has one, it is left as it is.
 - A count is a whole number. A time is a Slurm time (`MM`, `HH:MM:SS`, `D-HH:MM:SS`);
   `grace_time` is seconds. A TRES map is TRES to count (`{gres/gpu: 8, cpu: 64}`);
   memory (`mem`, `gres/gpumem`, a burst buffer) is MiB or carries a unit, `256G`,
@@ -183,7 +184,7 @@ preempted job gets as long to stop as one at its time limit.
 |---|---|---|---|
 | `fairshare` | `Fairshare` | shares | `1` |
 | `priority` | `Priority` | count | none (cleared) |
-| `qos` | `QOS` | names | left as it is |
+| `qos` | `QOS` | names | the account's above it |
 | `max_submit_jobs` | `MaxSubmitJobs` | count | none (cleared) |
 | `grp_jobs` | `GrpJobs` | count | none (cleared) |
 | `grp_jobs_accrue` | `GrpJobsAccrue` | count | none (cleared) |
@@ -198,7 +199,7 @@ preempted job gets as long to stop as one at its time limit.
 | `max_tres_mins_per_job` | `MaxTRESMins` | TRES map | none (cleared) |
 | `max_tres_per_node` | `MaxTRESPerNode` | TRES map | none (cleared) |
 | `max_wall` | `MaxWall` | time (minutes) | none (cleared) |
-| `default_qos` | `DefaultQOS` | name | left as it is |
+| `default_qos` | `DefaultQOS` | name | the account's above it |
 <!-- END GENERATED: accounting-fields:association -->
 
 `max_jobs` counts a user's running jobs in the association, `max_submit_jobs` their

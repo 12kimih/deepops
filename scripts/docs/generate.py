@@ -601,7 +601,9 @@ def gen_accounting_fields(on, _page=None):
         raise SystemExit(f"accounting-fields:{on}: one of {table.QOS}, {table.ASSOC}, {table.ACCOUNT}")
     rows = ["| Key | sacctmgr | Kind | Unset |", "|---|---|---|---|"]
     for f in table.fields(on):
-        if f.keep:
+        if on == table.ASSOC and f.key in table.INHERITED:
+            unset = "the account's above it"
+        elif f.keep:
             unset = "left as it is"
         elif f.default in (None, ()):
             unset = "none (cleared)"

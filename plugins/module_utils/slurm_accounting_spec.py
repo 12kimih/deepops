@@ -380,6 +380,11 @@ IDLE = {
 }
 
 
+# The settings of an association that, left out, are those of the nearest account above that
+# the spec gives one (desired_accounts, desired_users).
+INHERITED = ("qos", "default_qos")
+
+
 def fields(on):
     return tuple(f for f in FIELDS if f.on == on)
 
@@ -809,6 +814,12 @@ def desired_accounts(spec):
             "parent": None if name == ROOT else a.get("parent", ROOT),
             **values(fields(ASSOC) + fields(ACCOUNT), a, f"accounts.{name}", ACCOUNT_KEYS),
         }
+    # An account without its own QoS or default QoS has the nearest one's above it that the
+    # spec gives one, as a member has its account's (desired_users): a list it was given
+    # before and the spec no longer states does not stay. None above it: left as it is.
+    resolved = {name: {key: inherited(name, key, out, {}) for key in INHERITED} for name in out}
+    for name, own in resolved.items():
+        out[name].update(own)
     return out
 
 

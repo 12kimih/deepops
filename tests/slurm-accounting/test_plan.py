@@ -201,7 +201,7 @@ class Plan(unittest.TestCase):
 
     def test_a_partition_s_own_qos_is_no_job_s_so_nothing_preempts_it(self):
         """The GPU partitions' QOS= stood among what the emergency tier preempts, though no
-        association may use it and no job runs on it (2026-12-28)."""
+        association may use it and no job runs on it."""
         s = copy(SPEC)
         s["qos"]["urgent"] = {"priority": 20000, "preempt": "all"}
         s["qos"]["gpu"] = {"max_tres_per_user": {"license/high": 1}}
@@ -352,7 +352,7 @@ class Plan(unittest.TestCase):
         self.assertIn("normal", unmanaged["qos"])  # Converge: when it goes
 
     def test_a_departing_member_goes_before_the_account_takes_its_default(self):
-        # Live, 2026-12-14: a member leaving the account still held its own QoS list
+        # A member leaving the account still held its own QoS list
         # without the account's new default when the account took it, and Slurm refused.
         s = copy(SPEC)
         s["accounts"]["a"]["members"] = ["alice"]
@@ -738,7 +738,7 @@ class EveryField(unittest.TestCase):
                     self.assertEqual([c[-1] for c in gone], [f"{f.name.lower()}={cleared(f)}"] * 2)
 
     def test_members_take_their_qos_before_the_account_takes_its_default(self):
-        # Live, 2026-12-14: the account's new default QoS (low) set before its members,
+        # The account's new default QoS (low) set before its members,
         # who listed their own QoS without it, had it: Slurm refused ("These associations
         # don't have access to their default qos").
         spec = {"qos": {"low": {}, "q": {}},
@@ -805,6 +805,22 @@ class EveryField(unittest.TestCase):
         spec = {"qos": {"low": {}, "q": {}}, "accounts": {"a": {"qos": []}}}
         self.assertEqual(self.plan(spec, assoc=assoc_text()), [])
         self.assertEqual(self.plan(spec, assoc=assoc_text(QOS="low"))[0][-1], "qos=")
+
+    def test_an_account_without_a_qos_of_its_own_has_the_one_above_it(self):
+        # A tier the file no longer names stayed on the accounts that once had it, and with
+        # them the QoS itself, which nothing deletes while an account holds it.
+        spec = {"qos": {"low": {}, "q": {}}, "accounts": {
+            "lab": {"qos": ["low"], "default_qos": "low"}, "a": {"parent": "lab"}}}  # fmt: skip
+        changed = [c for c in self.plan(spec, assoc=assoc_text(QOS="low,q")) if "name=a" in c]
+        self.assertEqual([x for c in changed for x in c if "qos=" in x], ["qos=low", "defaultqos=low"])
+        settled = self.plan(spec, assoc=assoc_text(QOS="low", DefaultQOS="low"))
+        self.assertEqual([x for c in settled if "name=a" in c for x in c if "qos=" in x], [])
+
+    def test_an_account_no_one_gives_a_qos_keeps_what_it_has(self):
+        spec = {"qos": {"low": {}, "q": {}}, "accounts": {"lab": {}, "a": {"parent": "lab"}}}
+        self.assertEqual(
+            [c for c in self.plan(spec, assoc=assoc_text(QOS="low,q")) if any("qos=" in x for x in c)], []
+        )
 
     def test_a_minimum_needs_no_total(self):
         spec = {"qos": {"q": {"min_tres_per_job": {"gres/gpu:x": 1}}}}
@@ -917,7 +933,7 @@ class TiersAndTeams(unittest.TestCase):
 
 class DefaultAccount(unittest.TestCase):
     def test_it_is_set_in_this_cluster_alone(self):
-        """2026-12-08: a new person's was set in every cluster the database holds; one of
+        """A new person's was set in every cluster the database holds; one of
         them, the cluster's old name, refused, and the run ended there."""
         self.assertEqual(acct.default_account("eve", "ops", "c1"),
                          ["modify", "user", "where", "name=eve", "cluster=c1", "set", "defaultaccount=ops"])  # fmt: skip
@@ -1100,7 +1116,7 @@ GONE = ["delete", "qos", "where", "name=normal"]
 
 
 class UndeclaredQos(unittest.TestCase):
-    """2026-12-26: two sites showed people a QoS `normal` that only root's associations held.
+    """Two sites showed people a QoS `normal` that only root's associations held.
     A QoS is every cluster's of the database, and slurmdbd deletes one under a partition or
     another cluster's associations without a word."""
 

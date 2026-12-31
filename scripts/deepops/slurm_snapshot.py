@@ -1128,23 +1128,20 @@ class Draft:
         commands = self.acct.commands(planned, db.defaults, cluster)
         explicit, real = [], []
         for cmd in commands:
-            (explicit if self.only_explicit(cmd, db.users) else real).append(" ".join(cmd))
+            (explicit if self.only_explicit(cmd) else real).append(" ".join(cmd))
         return problems, errors, real, explicit, unmanaged
 
-    def only_explicit(self, cmd, cur_users):
-        """Whether CMD only sets on a member the QoS (or default QoS) it already inherits:
-        the module declares a member's QoS, Slurm resolves an unset one from the account."""
-        if cmd[:2] != ["modify", "user"] or "set" not in cmd:
+    def only_explicit(self, cmd):
+        """Whether CMD only sets on a member or an account the QoS (or default QoS) it already
+        inherits: the module declares it on each, Slurm resolves an unset one from above."""
+        if cmd[:2] not in (["modify", "user"], ["modify", "account"]) or "set" not in cmd:
             return False
         where = dict(x.split("=", 1) for x in cmd[3 : cmd.index("set")] if "=" in x)
+        user, account = (where["name"], where.get("account")) if cmd[1] == "user" else ("", where["name"])
         sets = cmd[cmd.index("set") + 1 :]
         _, rows = table(self.snap / "sacctmgr-assoc.txt")
         for r in rows:
-            if (
-                r.get("User") == where.get("name")
-                and r["Account"] == where.get("account")
-                and not r.get("Partition")
-            ):
+            if (r.get("User") or "") == user and r["Account"] == account and not r.get("Partition"):
                 for item in sets:
                     key, _, value = item.partition("=")
                     if key == "qos" and sorted(value.split(",")) == sorted(

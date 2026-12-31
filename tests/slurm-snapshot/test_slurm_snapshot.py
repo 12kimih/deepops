@@ -299,7 +299,7 @@ class Export(unittest.TestCase):
         self.assertTrue(snap.snapshot_state(self.dir))
 
     def test_a_job_list_cut_short_fails_the_export(self):
-        """2026-12-26: the jobs it did print were taken for all, and none was missing."""
+        """The jobs it did print were taken for all, and none was missing."""
         fake = FakeSlurm()
         fake.listing = (1, "sacct: error: slurmdbd: the connection was lost\n")
         ok, summary = export(self.dir, fake)
@@ -606,9 +606,9 @@ class Config(unittest.TestCase):
         # Only Grace.H's association, added with the login's case: slurmdbd holds grace.h.
         self.assertEqual(self.summary["accounting_commands"], 3, self.report)
         self.assertIn("sacctmgr -i add user Grace.H account=team-b", self.report)
-        # A member's QoS and default QoS Slurm resolves from the account, the module
-        # declares (alice twice, bob's default QoS): nothing changes for jobs.
-        self.assertEqual(self.summary["accounting_explicit_only"], 3, self.report)
+        # The QoS and default QoS Slurm resolves from the account above, the module declares
+        # on each (alice twice, bob's default QoS, both teams): nothing changes for jobs.
+        self.assertEqual(self.summary["accounting_explicit_only"], 5, self.report)
         self.assertEqual(self.spec["qos"]["high"], {"priority": 10000, "preempt": ["low"],
                                                     "grp_tres": {"gres/gpu": 8}, "max_tres_per_job": {"gres/gpu": 4},
                                                     "min_tres_per_job": {"gres/gpu": 1}, "description": "team tier"})  # fmt: skip
