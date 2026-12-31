@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use ct_slurm::order::SiteOrder;
-use ct_term::grid::{Cell, Column, Frame, Grid, Group};
+use ct_term::grid::{Cell, Column, Frame, Grid, Group, Spare};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Style, Theme, piece};
 
@@ -102,7 +102,15 @@ pub(crate) fn show(theme: &Theme, model: &Model, with_teams: bool, order: &SiteO
 
     let mut grid = Grid::new(theme, columns)
         .tailed("SHARE", 15)
-        .grouped(groups);
+        .grouped(groups)
+        .sparing(&[
+            Spare::Column("NODES"),
+            Spare::Column("MEMORY"),
+            Spare::Tail,
+            Spare::Column("TEAM"),
+            Spare::Column("PEND"),
+            Spare::Column("CPU"),
+        ]);
     let cluster = model.pools.cluster.total;
     let whole = if model.has_gres {
         cluster.gres

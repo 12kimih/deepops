@@ -2,7 +2,7 @@
 
 use ct_prom::live::Figures;
 use ct_slurm::states::OUTSIDE_SLURM;
-use ct_term::grid::{Cell, Column, Grid};
+use ct_term::grid::{Cell, Column, Grid, Spare};
 use ct_term::measure::{Clock, duration, size};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Style, Theme, piece};
@@ -161,7 +161,8 @@ impl Table<'_> {
             ]);
             columns.push(Column::left(OUTSIDE_SLURM.to_uppercase()).wrapping());
         }
-        let mut grid = Grid::new(self.theme, columns);
+        let mut grid = Grid::new(self.theme, columns)
+            .sparing(&["POWER", "TEMP", "TYPE", "TIME", "MEM", "JOB"].map(Spare::Column));
         let mut last = None;
         for gpu in &self.rows {
             if last.is_some_and(|last| last != gpu.node) {

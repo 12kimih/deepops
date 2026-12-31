@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use ct_slurm::jobs::array_task_ids;
 use ct_slurm::states::{rank, reason_family};
 use ct_sys::time;
-use ct_term::grid::{Align, Column, Grid};
-use ct_term::measure::{Clock, duration, truncated, width};
+use ct_term::grid::{Column, Grid, Spare};
+use ct_term::measure::{Clock, duration};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Piece, Style, Theme, piece};
 use indexmap::IndexMap;
@@ -180,73 +180,53 @@ fn state_word(code: &str) -> &str {
     }
 }
 
-/// A column and how it gives way to a narrow window.
-struct Wide {
-    header: &'static str,
-    /// Its header where the column is too narrow for that one.
-    short: &'static str,
-    align: Align,
-    most: usize,
-    least: usize,
-    /// 0 for a column always shown, else its turn to be added as room allows.
-    turn: u8,
-    /// Only free text narrows, a lower number first; 0 never.
-    flex: u8,
-    /// The width it narrows to before any goes down to its least.
-    soft: usize,
-}
-
-const fn wide(
-    header: &'static str,
-    align: Align,
-    most: usize,
-    least: usize,
-    turn: u8,
-    flex: u8,
-    soft: usize,
-) -> Wide {
-    Wide {
-        header,
-        short: "",
-        align,
-        most,
-        least,
-        turn,
-        flex,
-        soft,
-    }
-}
+/// What a narrow terminal goes without, the least telling first; names are cut short before.
+const SPARE: [&str; 8] = [
+    "N",
+    "LIMIT",
+    "PRIO",
+    "TEAM",
+    "QOS",
+    "NAME",
+    "CPU",
+    "PARTITION",
+];
 
 /// The one column order, as in every table: who, state, where, resources in Slurm's TRES order,
-/// then time and priority. A clipped job ID says nothing true, so it never narrows.
-fn columns(start: bool) -> [Wide; 14] {
-    use Align::{Left, Right};
+/// then time and priority. A clipped job ID says nothing true, so it never narrows. `counted`: the
+/// header of the GPUs' count, where their partition says their type.
+fn columns(start: bool, counted: Option<String>) -> [Column; 14] {
     [
-        wide("JOBID", Right, 20, 5, 0, 0, 8),
-        wide("NAME", Left, 20, 10, 0, 1, 14),
-        wide("USER", Left, 12, 6, 0, 3, 7),
-        wide("TEAM", Left, 10, 4, 0, 0, 10),
-        wide("ST", Left, 4, 4, 0, 0, 4),
-        wide("PARTITION", Left, 12, 4, 0, 0, 12),
-        wide("QOS", Left, 10, 4, 0, 0, 10),
-        wide("N", Right, 3, 1, 1, 0, 3),
-        wide("CPU", Right, 5, 3, 0, 0, 5),
-        wide("GRES", Left, 14, 4, 0, 0, 14),
-        Wide {
-            short: "NODE",
-            ..wide("NODE(REASON)", Left, 22, 8, 0, 2, 16)
+        Column::right("JOBID").capped(20),
+        Column::left("NAME").capped(20).clipped(10),
+        Column::left("USER").capped(12).clipped(8),
+        Column::left("TEAM").capped(10),
+        Column::left("ST").capped(4),
+        Column::left("PARTITION").capped(12),
+        Column::left("QOS").capped(12),
+        Column::right("N").capped(3),
+        Column::right("CPU").capped(11),
+        match counted {
+            Some(gres) => Column::right(gres).capped(3),
+            None => Column::left("GRES").capped(16),
         },
+        Column::left("NODE(REASON)").capped(22).clipped(14),
         if start {
-            wide("START", Right, 16, 5, 0, 0, 16)
+            Column::right("START").capped(16)
         } else {
-            wide("TIME", Right, 10, 5, 0, 0, 10)
+            Column::right("TIME").capped(10)
         },
-        wide("LIMIT", Right, 10, 5, 2, 0, 10),
-        wide("PRIO", Right, 11, 4, 0, 0, 11),
+        Column::right("LIMIT").capped(10),
+        Column::right("PRIO").capped(11),
     ]
 }
 
-fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String; 14] {
+fn cells(
+    theme: &Theme,
+    &Line { job, task }: &Line<'_>,
+    list: &List,
+    counted: bool,
+) -> [String; 14] {
     let or_none = |text: &str| {
         if text.is_empty() {
             NONE.to_owned()
@@ -288,7 +268,13 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
         } else {
             format!("{}-{}", job.cpus, job.cpus_most)
         },
-        or_none(&job.gres),
+        if counted && job.gres_count == 0 {
+            NONE.to_owned()
+        } else if counted {
+            job.gres_count.to_string()
+        } else {
+            or_none(&job.gres)
+        },
         place,
         when,
         limit,
@@ -297,62 +283,7 @@ fn cells(theme: &Theme, &Line { job, task }: &Line<'_>, list: &List) -> [String;
 }
 
 /// A job and the cells of its line.
-type Drawn<'a> = (&'a Job, Vec<String>);
-
-/// The columns shown and their widths. A wider window only ever adds columns, and no column
-/// shown is taken away: room comes from the free-text ones, down to a comfortable width first.
-fn fit(theme: &Theme, columns: &[Wide], rows: &[Drawn<'_>], teams: bool) -> Vec<(usize, usize)> {
-    let mut widths: Vec<usize> = columns.iter().map(|column| width(column.header)).collect();
-    for (_, cells) in rows {
-        for (widest, cell) in widths.iter_mut().zip(cells) {
-            *widest = (*widest).max(width(cell));
-        }
-    }
-    let mut shown: Vec<(usize, usize)> = widths
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|&(c, _)| {
-            let always = |column: &Wide| column.turn == 0 && (teams || column.header != "TEAM");
-            columns.get(c).is_some_and(always)
-        })
-        .collect();
-    let total =
-        |shown: &[(usize, usize)]| 2 + shown.iter().map(|(_, cols)| cols + 1).sum::<usize>();
-    let mut waiting: Vec<(u8, usize)> = columns
-        .iter()
-        .enumerate()
-        .filter(|(_, column)| column.turn != 0)
-        .map(|(c, column)| (column.turn, c))
-        .collect();
-    waiting.sort_unstable();
-    for (_, c) in waiting {
-        let cols = widths.get(c).copied().unwrap_or(0);
-        if total(&shown) + cols + 1 > theme.cols {
-            break;
-        }
-        shown.push((c, cols));
-    }
-    shown.sort_unstable();
-    while total(&shown) > theme.cols {
-        let narrowest = |least: fn(&Wide) -> usize| {
-            let able = shown.iter().enumerate().filter_map(|(place, &(c, cols))| {
-                let column = columns.get(c)?;
-                (column.flex != 0 && cols > least(column)).then_some((column.flex, place))
-            });
-            able.min()
-        };
-        let Some((_, place)) =
-            narrowest(|column| column.soft).or_else(|| narrowest(|column| column.least))
-        else {
-            break;
-        };
-        if let Some((_, cols)) = shown.get_mut(place) {
-            *cols -= 1;
-        }
-    }
-    shown
-}
+type Drawn<'a> = (&'a Job, [String; 14]);
 
 /// The job list. The sections below it summarise everyone's jobs, whatever it shows.
 pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
@@ -392,33 +323,30 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
         return theme.section("Jobs", 40, &[piece(nobody, Role::Faint)]) + "\n";
     }
 
-    let columns = columns(list.start);
     let names = &model.teams.names;
+    let of_partition = |job: &Job| {
+        let mut kind = job.gres.split(':').skip(1).collect::<Vec<_>>();
+        kind.pop();
+        kind.is_empty() || kind == [job.partition().as_str()]
+    };
+    let counted = model.has_gres && lines.iter().all(|line| of_partition(line.job));
+    let columns = columns(list.start, counted.then(|| model.gres.to_uppercase()));
     let mut rows: Vec<Drawn<'_>> = Vec::with_capacity(lines.len());
     for line in lines {
-        let cells = cells(theme, &line, list);
-        let cut = cells.iter().zip(&columns);
-        let cells = cut.map(|(cell, column)| truncated(cell, column.most).into_owned());
-        let cells = cells.collect();
-        rows.push((line.job, cells));
+        rows.push((line.job, cells(theme, &line, list, counted)));
     }
-    let shown = fit(theme, &columns, &rows, list.teams && !names.is_empty());
-    let head = |&(c, cols): &(usize, usize)| {
-        let column = columns.get(c)?;
-        let header = if width(column.header) > cols && !column.short.is_empty() {
-            column.short
-        } else {
-            column.header
-        };
-        Some(
-            Column {
-                align: column.align,
-                ..Column::left(header)
-            }
-            .capped(cols),
-        )
-    };
-    let mut grid = Grid::new(theme, shown.iter().filter_map(head).collect());
+    let with_teams = list.teams && !names.is_empty();
+    let shown = |column: &Column| with_teams || column.header != "TEAM";
+    let heads: Vec<String> = columns.iter().map(|column| column.header.clone()).collect();
+    let mut grid = Grid::new(
+        theme,
+        columns
+            .iter()
+            .filter(|column| shown(column))
+            .cloned()
+            .collect(),
+    )
+    .sparing(&SPARE.map(Spare::Column));
 
     let mut counts: IndexMap<&str, usize> = IndexMap::new();
     let mut mine = 0;
@@ -441,15 +369,12 @@ pub(crate) fn show(theme: &Theme, model: &Model, list: &List) -> String {
         *counts.entry(&job.state).or_insert(0) += 1;
         let own = job.user == model.me;
         mine += usize::from(own);
-        let styled = shown.iter().filter_map(|&(c, _)| {
-            let (cell, column) = (cells.get(c)?, columns.get(c)?);
-            if column.header == "TEAM" {
-                return Some(team_cell(names, &job.teams));
+        let styled = heads.iter().zip(cells).filter_map(|(header, cell)| {
+            if header == "TEAM" {
+                return with_teams.then(|| team_cell(names, &job.teams));
             }
-            Some(vec![(
-                cell.clone(),
-                cell_style(job, column.header, cell, own),
-            )])
+            let style = cell_style(job, header, cell, own);
+            Some(vec![(cell.clone(), style)])
         });
         grid.framed_row(styled.collect(), framed(theme, own));
     }

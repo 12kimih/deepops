@@ -1,7 +1,4 @@
 ---
-# The login banner's form in cluster_tools_motd_dir: a fragment update-motd runs (the
-# Debian family), or the text pam_motd prints as it stands (the RHEL family).
-_cluster_tools_motd_form: "{{ 'text' if ansible_facts.os_family == 'RedHat' else 'script' }}"
 # The limits everyone's sessions get here: on a login node deepops' defaults under the
 # site's, a null key dropped; elsewhere the site's. What the host keeps for its system is
 # roles/deploy_defaults' (cluster_system_reserve).
@@ -87,7 +84,7 @@ cluster_tools_items: >-
 _cluster_tools_fixed_items:
   - "file:/etc/profile.d/{{ user_environment_files.cluster_tools }}"
   - "file:{{ _cluster_tools_actions_hook }}"
-  - "file:{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
+  - "file:{{ _cluster_tools_banner_hook }}"
   - "file:{{ cluster_tools_user_slice_dir }}/{{ cluster_tools_user_slice_file }}"
   - "dir:{{ cluster_tools_user_slice_dir }}"
   - "file:{{ _cluster_tools_reserve_command }}"
@@ -112,6 +109,8 @@ _cluster_tools_fixed_items:
 # of the environment (user_environment_files, zz-cluster-environment.sh last), and not
 # one of them, since it prints: a shell started without a login never reads it.
 _cluster_tools_actions_hook: /etc/profile.d/zz-cluster-tools-actions.sh
+# The login banner: before those lines, and like them none of the environment's files.
+_cluster_tools_banner_hook: /etc/profile.d/zz-cluster-login-banner.sh
 # The most a login waits on it, in seconds: action_usage's BRIEF_LIMIT and Python's start
 # (0.17 in all on a login node, 2026-12-26).
 _cluster_tools_actions_wait: 0.8

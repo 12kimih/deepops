@@ -30,10 +30,14 @@ by a team (Teams) or by the whole QoS (GrpTRES): a limit on the SUM of their run
 jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpGRES
 while the cluster looks idle.",
     "\
-PARTITIONS appears where a partition takes only some QoS (AllowQos), GPU columns for
-every GPU type some QoS limits, and EXEMPT and GRACE only once a QoS sets them.",
+JOBS appears where a QoS holds CPU jobs (without GPUs) and GPU jobs each to its own
+limits, PARTITIONS where a partition takes only some QoS (AllowQos), CPU/USER and a
+column for a GPU type where a QoS shown limits it, and EXEMPT and GRACE only once a
+QoS sets them. A narrow terminal goes without some: --json has every figure.",
     "\
 Reading the table:
+  CPU/USER is how many CPUs one person's CPU jobs may hold on the QoS at once, a CPU
+  being a hardware thread.
   PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:
   every job there is held to it, and its limits are listed under the table.
   A GPU figure is the QoS's usage against its quota: every job on that QoS that

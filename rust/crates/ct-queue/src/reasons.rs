@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 
 use ct_slurm::states::{REASON_TITLE, word};
-use ct_term::grid::{Cell, Column, Frame, Grid};
+use ct_term::grid::{Cell, Column, Frame, Grid, Spare};
 use ct_term::palette::Role;
 use ct_term::theme::{Piece, Style, Theme, piece};
 use indexmap::IndexMap;
@@ -106,7 +106,8 @@ impl Table<'_> {
                 .then(|| Column::right(self.model.gres.to_uppercase())),
         );
         columns.extend((self.words > 0).then(|| Column::left("DETAIL").capped(self.words)));
-        let mut grid = Grid::new(self.theme, columns);
+        let mut grid =
+            Grid::new(self.theme, columns).sparing(&[Spare::Column("NODES"), Spare::Column("CPU")]);
         let glyphs = self.theme.glyphs;
         let mut add = |(cells, frame): (Vec<Cell>, Frame)| grid.framed_row(cells, frame);
         let all: Vec<&Waiting> = self.model.waiting.iter().collect();

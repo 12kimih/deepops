@@ -62,13 +62,23 @@ fn groups_digits(text: &str, comma: usize) -> bool {
         && !digit(after.next())
 }
 
-/// The pieces a line may be broken between: after a space, a comma or a slash; a link whole.
+/// Whether the slash there follows a name of a path (/home/): not its root, nor within I/O.
+fn ends_name(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default().chars().rev().take(2);
+    before.filter(|c| !matches!(c, ' ' | ',' | '/')).count() == 2
+}
+
+/// The pieces a line may be broken between: after a space, a comma or a name of a path; a link
+/// whole.
 fn pieces(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
-        let breaks = |&(i, c): &(usize, char)| {
-            c == ' ' || c == '/' || (c == ',' && !groups_digits(text, at + i))
+        let breaks = |&(i, c): &(usize, char)| match c {
+            ' ' => true,
+            ',' => !groups_digits(text, at + i),
+            '/' => ends_name(text, at + i),
+            _ => false,
         };
         let length = link(rest).unwrap_or_else(|| {
             rest.char_indices()
@@ -82,7 +92,7 @@ fn pieces(text: &str) -> Vec<&str> {
 }
 
 /// The text as lines of at most so many columns, broken after a space, a comma (not one within
-/// a number) or a slash; a longer word is cut where the line ends, but a link stays whole.
+/// a number) or the slash after a name of a path; a longer word is cut where the line ends, but a link stays whole.
 pub fn wrap(text: &str, limit: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -111,12 +121,19 @@ pub fn wrap(text: &str, limit: usize) -> Vec<String> {
     lines
 }
 
-/// The text wrapped, then at the narrowest width that takes no more lines, so no word is left
-/// alone on the last.
+/// The width of the longest piece no line is broken within.
+pub fn longest_word(text: &str) -> usize {
+    let words = pieces(text).into_iter().map(|piece| width(rstrip(piece)));
+    words.max().unwrap_or(0)
+}
+
+/// The text wrapped, then at the narrowest width that takes no more lines and cuts no more words,
+/// so no word is left alone on the last.
 pub fn balanced(text: &str, limit: usize) -> Vec<String> {
     let mut lines = wrap(text, limit);
     let mut limit = limit;
-    while limit > 1 {
+    let least = longest_word(text).max(1);
+    while limit > least {
         let narrower = wrap(text, limit - 1);
         if narrower.len() != lines.len() {
             break;

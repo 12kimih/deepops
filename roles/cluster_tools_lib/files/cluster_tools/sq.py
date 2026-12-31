@@ -25,7 +25,7 @@ from .pools import ORDERS as POOL_ORDERS
 from .pools import ordered as pools_ordered
 from .pools import without_gpus
 from .cli import Command, Opt, opt_all, opt_json, opt_me, opt_user, run_main
-from .render import Grid, width
+from .render import Grid
 
 MAX_BACKOFF = 60  # the longest wait while Slurm fails or does not answer
 NAME_MAX = 30  # cap for pool and node names
@@ -869,21 +869,22 @@ def show_jobs(
     if tasks:
         jobs = _tasks_apart(jobs)
     jobs = _sorted(jobs, group, sort)
-    # The one column order (as every table: who, state, where, resources in Slurm's TRES
-    # order, then time and priority): header, align, max width (a clipped job ID says
-    # nothing true), min width, want (0 always shown; else added by rank as room allows),
-    # flex (only free text narrows, lower first; 0 never), soft width, short header.
+    # A partition that is a GPU type says it already: GPU is then their count alone.
+    named = model["has_gres"] and all(j["gres"].split(":")[1:-1] in ([], [j["partition"]]) for j in jobs)
+    # The one column order (as every table: who, state, where, resources in Slurm's TRES order,
+    # then time and priority): (header, align, width cap).
     columns = [
-        ("JOBID", "r", 20, 5, 0, 0, 8, ""), ("NAME", "l", 20, 10, 0, 1, 14, ""),
-        ("USER", "l", 12, 6, 0, 3, 7, ""), ("TEAM", "l", 10, 4, 0, 0, 10, ""), ("ST", "l", 4, 4, 0, 0, 4, ""),
-        ("PARTITION", "l", 12, 4, 0, 0, 12, ""), ("QOS", "l", 10, 4, 0, 0, 10, ""),
-        ("N", "r", 3, 1, 1, 0, 3, ""), ("CPU", "r", 5, 3, 0, 0, 5, ""), ("GRES", "l", 14, 4, 0, 0, 14, ""),
-        ("NODE(REASON)", "l", 22, 8, 0, 2, 16, "NODE"),
-        ("START", "r", 16, 5, 0, 0, 16, "") if start else ("TIME", "r", 10, 5, 0, 0, 10, ""),
-        ("LIMIT", "r", 10, 5, 2, 0, 10, ""), ("PRIO", "r", 11, 4, 0, 0, 11, ""),
+        ("JOBID", "r", 20), ("NAME", "l", 20), ("USER", "l", 12), ("TEAM", "l", 10), ("ST", "l", 4),
+        ("PARTITION", "l", 12), ("QOS", "l", 12), ("N", "r", 3), ("CPU", "r", 11),
+        (model["gres"].upper(), "r", 3) if named else ("GRES", "l", 16), ("NODE(REASON)", "l", 22),
+        ("START", "r", 16) if start else ("TIME", "r", 10), ("LIMIT", "r", 10), ("PRIO", "r", 11),
     ]  # fmt: skip
-    heads, align, maxw, minw, want, flex, softw, shorts = (list(x) for x in zip(*columns))
-    short = {i: x for i, x in enumerate(shorts) if x}
+    if not (with_teams and model["team_names"]):
+        columns = [c for c in columns if c[0] != "TEAM"]
+    heads = [c[0] for c in columns]
+    # What a narrow terminal goes without, the least telling first; names are cut short before.
+    drop = ("N", "LIMIT", "PRIO", "TEAM", "QOS", "NAME", "CPU", "PARTITION")
+    clip = {heads.index("NAME"): 10, heads.index("USER"): 8, heads.index("NODE(REASON)"): 14}
 
     rows = []
     for j in jobs:
@@ -902,41 +903,19 @@ def show_jobs(
             if j["limit_unlimited"]
             else (render.duration(j["limit_minutes"] * 60) if j["limit_minutes"] else dot)
         )
-        cells = [
-            j["label"], j["name"], j["user"], ",".join(j["teams"]) or dot, f"{ascii_mark if t.ascii else mark} {j['state']}",
-            j["partition"] or dot, j["qos"] or dot, str(j["node_count"]),
-            str(j["cpus"]) if j["cpus"] == j["cpus_most"] else f"{j['cpus']}-{j['cpus_most']}", j["gres"] or dot, where,
-            (dates.minute(j["expected_start"]) if j["expected_start"] else dot) if start
-            else (render.duration(j["elapsed"]) if j["holds"] and j["elapsed"] else dot),
-            limit, str(j["priority"]),
-        ]  # fmt: skip
-        rows.append(
-            (j, [render.trunc(c, maxw[i], t.g["ell"]) for i, c in enumerate(cells)], role, reason_role)
-        )
+        cells = {
+            "JOBID": j["label"], "NAME": j["name"], "USER": j["user"], "TEAM": ",".join(j["teams"]) or dot,
+            "ST": f"{ascii_mark if t.ascii else mark} {j['state']}", "PARTITION": j["partition"] or dot,
+            "QOS": j["qos"] or dot, "N": str(j["node_count"]),
+            "CPU": str(j["cpus"]) if j["cpus"] == j["cpus_most"] else f"{j['cpus']}-{j['cpus_most']}",
+            "GRES": j["gres"] or dot, model["gres"].upper(): str(j["gres_count"] or dot), "NODE(REASON)": where,
+            "START": dates.minute(j["expected_start"]) if j["expected_start"] else dot,
+            "TIME": render.duration(j["elapsed"]) if j["holds"] and j["elapsed"] else dot,
+            "LIMIT": limit, "PRIO": str(j["priority"]),
+        }  # fmt: skip
+        rows.append((j, [cells[h] for h in heads], role, reason_role))
 
-    w = [max([width(h)] + [width(r[1][c]) for r in rows]) for c, h in enumerate(heads)]
-    show = [x == 0 for x in want]
-    show[heads.index("TEAM")] = with_teams and bool(model["team_names"])
-    # Room permitting, add the optional columns at natural width, cheapest first, and stop
-    # at the first that does not fit: a wider window only ever adds columns.
-    for rank in sorted({x for x in want if x}):
-        c = want.index(rank)
-        if 2 + sum(w[i] + 1 for i in range(len(w)) if show[i]) + w[c] + 1 > t.cols:
-            break
-        show[c] = True
-    # No shown column is taken away: room comes from the free-text ones, the comfortable
-    # floor first, then the hard one. Past that the table is what it is.
-    while 2 + sum(w[i] + 1 for i in range(len(w)) if show[i]) > t.cols:
-        cands = [c for c in range(len(w)) if show[c] and flex[c] and w[c] > softw[c]] or [
-            c for c in range(len(w)) if show[c] and flex[c] and w[c] > minw[c]
-        ]
-        if not cands:
-            break
-        w[min(cands, key=lambda c: flex[c])] -= 1
-
-    cols = [c for c in range(len(heads)) if show[c]]
-    headers = [short.get(c, heads[c]) if width(heads[c]) > w[c] else heads[c] for c in cols]
-    g = Grid(t, headers, align=[align[c] for c in cols], maxw=[w[c] for c in cols])
+    g = Grid(t, heads, align=[c[1] for c in columns], maxw=[c[2] for c in columns], clip=clip, drop=drop)
     counts, codes_seen, mine_count = {}, [], 0
     prev = None
     for j, cells, role, reason_role in rows:
@@ -954,8 +933,7 @@ def show_jobs(
         step = (0 if own else 1) + (rank == 0)
         base, dim = t.tone(step), t.tone(step + 1)
         styled = []
-        for c in cols:
-            text, h = cells[c], heads[c]
+        for h, text in zip(heads, cells):
             if text == t.g["dot"]:
                 style = "faint"  # a placeholder is the absence of a value
             elif h == "ST":
@@ -1063,7 +1041,8 @@ def show_users(t, model, with_teams=True):
                          lambda k=k, side=side: (str(sum(held(u, k, side) for u in users)), s)))  # fmt: skip
 
     g = Grid(t, [c[0] for c in cols], align=[c[1] for c in cols], maxw=[c[2] for c in cols], tail_header="SHARE",
-             tail_width=15, groups=groups)  # fmt: skip
+             tail_width=15, groups=groups,
+             drop=("NODES", "MEMORY", Grid.TAIL, "TEAM", "PEND", "CPU"))  # fmt: skip
     cap = model["pools"]["cluster"]["gres_total" if model["has_gres"] else "cpu_total"]
     for u in users:
         own = u["user"] == model["mine"]
@@ -1107,7 +1086,8 @@ def show_why(t, model, detail=False):
         )
         heads += ["DETAIL"] if detail_width else []
         g = Grid(t, heads, align=["l"] + (["l"] if detail else []) + ["r"] * len(figures) + ["l"],
-                 maxw=([34, 16] if detail else [34]) + [0] * len(figures) + [detail_width])  # fmt: skip
+                 maxw=([34, 16] if detail else [34]) + [0] * len(figures) + [detail_width],
+                 drop=("NODES", "CPU"))  # fmt: skip
 
         def row(prefix, label, label_style, figs, num_style, user="", user_style="", note=""):
             cells = [(label, label_style)] + ([(user, user_style)] if detail else [])
@@ -1226,7 +1206,8 @@ def show_gpus(t, model, detail=False):
         align += ["l", "l", "r", "r", "l"]
 
     def grid(barw):
-        g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=(len(headers) - 1,) if live else ())
+        g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=(len(headers) - 1,) if live else (),
+                 drop=("POWER", "TEMP", "TYPE", "TIME", "MEM", "JOB"))  # fmt: skip
         last = None
         for r in rows:
             if last is not None and r["node"] != last:
@@ -1318,7 +1299,7 @@ def show_resources(t, model, view="grouped", split=False, detail=False, cpu_node
         heads = ["NAME", "STATE", "IDLE", "OFF", "CPU", "MEMORY"] + ([gl] if has_gres else []) + free
         groups = [("FREE", len(heads) - 2, len(heads) - 1)] if has_gres else []
         g = Grid(t, heads, align=["l", "l", "r", "r", "l", "l"] + (["l"] if has_gres else []) + ["r"] * len(free),
-                 maxw=[NAME_MAX, STATE_MAX], groups=groups)  # fmt: skip
+                 maxw=[NAME_MAX, STATE_MAX], groups=groups, drop=("OFF", "IDLE", "MEMORY", "STATE"))  # fmt: skip
         for item in rows:
             if item is None:
                 g.rule()

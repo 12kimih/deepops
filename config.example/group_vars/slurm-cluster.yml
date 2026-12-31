@@ -864,7 +864,7 @@ hpcsdk_install_in_path: false
 ################################################################################
 #slurm_install_cluster_tools: true
 # roles/cluster_tools publishes your own commands into PATH on every node, shell
-# defaults through /etc/profile.d, and a login banner through update-motd.d. Prefer
+# defaults and a login banner through /etc/profile.d. Prefer
 # all three to aliases in /etc/bash.bashrc: an alias exists only inside an interactive
 # bash, so a job script and `ssh <node> <cmd>` never see it, and /etc/bash.bashrc
 # belongs to the bash package so local edits there collide with every upgrade.

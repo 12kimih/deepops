@@ -226,6 +226,52 @@ class FitTests(unittest.TestCase):
         self.assertEqual(render.wrap("high_t1,high_t2,low", 9), ["high_t1,", "high_t2,", "low"])
         self.assertEqual(render.wrap("/home/kim/runs", 6), ["/home/", "kim/", "runs"])
         self.assertEqual(render.wrap("abcdefghij", 4), ["abcd", "efgh", "ij"])
+        self.assertEqual(render.wrap("60 days, /scratch", 10), ["60 days,", "/scratch"], "nor at its root")
+        self.assertEqual(render.wrap("storage I/O share", 10), ["storage", "I/O share"])
+
+    def test_balanced_cuts_no_word_that_fits(self):
+        """2026-12-31: "medium," in eight columns became "medium" and ",high", as many lines."""
+        self.assertEqual(render.balanced("low,medium,high", 8), ["low,", "medium,", "high"])
+
+    def priced(self, cols):
+        """A table with a column to cut, one to go without, a group and a tail."""
+        g = render.Grid(render.Theme(color=False, cols=cols, ascii=True), ["ID", "NAME", "SPARE", "USED", "PLACE(WHY)"],
+                        align="llrrl", clip={1: 6, 4: 5}, drop=("SPARE", render.Grid.TAIL, "USED", "GONE"),
+                        groups=[("LOAD", 2, 3)], tail_header="SHARE", tail_width=5)  # fmt: skip
+        g.row([(x, "") for x in ("17", "a-long-name", "22", "333", "(Dependency)")], tail="##### ")
+        return [x.rstrip() for x in g.render("t").splitlines()]
+
+    def test_a_narrower_table_cuts_names_then_goes_without_columns(self):
+        """What a wider window shows, it shows beside all a narrower one did."""
+        seen = set()
+        for cols in range(26, 70):
+            lines = self.priced(cols)
+            self.assertLessEqual(max(map(len, lines)), cols, lines)
+            if lines[1].strip().startswith("17"):  # a record
+                self.assertFalse(seen, "never once a table fitted")
+                continue
+            head = next(x for x in lines if x.strip().startswith("ID"))
+            now = set(head.replace("PLACE(WHY)", "PLACE").split())
+            self.assertLessEqual(seen, now, cols)
+            seen = now
+        self.assertEqual(seen, {"ID", "NAME", "SPARE", "USED", "PLACE", "SHARE"})
+        whole = self.priced(69)
+        self.assertIn("a-long-name", whole[-1])
+        self.assertIn("PLACE(WHY)", whole[2])
+        cut = self.priced(42)
+        self.assertIn("(Dependency)", cut[-1], "the first of CLIP is cut first")
+        self.assertRegex(cut[-1], r"a-\S+~ ")
+
+    def test_room_goes_where_it_saves_lines(self):
+        """Each column gives what its text can spare, not each the same share."""
+        g = render.Grid(render.Theme(color=False, cols=60, ascii=True), ["A", "B", "C"], wrap=(0, 1, 2))
+        for a in ("one two", "three four five"):
+            g.row(
+                [(x, "") for x in (a, "ok", "a text of a few words that goes on for more than a line of it")]
+            )
+        lines = g.render("t").splitlines()
+        self.assertEqual(len(lines), 3 + 2 * 2, lines)
+        self.assertTrue(any("three four five" in x for x in lines), lines)
 
     def test_a_number_is_never_broken_at_its_commas(self):
         self.assertEqual(render.wrap("43/4,096, CPU 1", 8), ["43/", "4,096,", "CPU 1"])

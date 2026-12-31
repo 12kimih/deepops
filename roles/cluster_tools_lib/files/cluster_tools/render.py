@@ -274,13 +274,15 @@ URL = r"[a-z][a-z0-9+.-]*://\S+ ?"
 # A comma that groups a number's digits (4,096), which never ends a line: the number
 # broken there read as two (2026-12-16: "43/4," and "096" on the next line of `usage`).
 GROUPING = r"(?<=\d),(?=\d{3}(?!\d))"
-_PART = rf"(?:[^ ,/]|{GROUPING})"
-_WORDS = re.compile(rf"{URL}|{_PART}*(?:(?!{GROUPING}),|/)|{_PART}+ ?|[ ]")
+# A slash ends a line only after a name of a path (/home/), not at its root nor within I/O.
+_SLASH = r"(?<=[^ ,/]{2})/"
+_PART = rf"(?:[^ ,/]|{GROUPING}|(?!{_SLASH})/)"
+_WORDS = re.compile(rf"{URL}|{_PART}*(?:(?!{GROUPING}),|{_SLASH})|{_PART}+ ?|[ ]")
 
 
 def wrap(text, cols):
     """TEXT as lines of at most COLS columns, broken after a space, a comma (not one
-    within a number, GROUPING) or a slash (a path); a word longer than a line is cut where the line ends, but a link (URL),
+    within a number, GROUPING) or the slash after a name of a path; a word longer than a line is cut where the line ends, but a link (URL),
     which stays whole on a line of its own."""
     words, lines, line = _WORDS.findall(text), [], ""
     for word in words:
@@ -301,11 +303,16 @@ def wrap(text, cols):
     return lines
 
 
+def longest_word(text):
+    """The width of the longest piece of TEXT no line is broken within (wrap)."""
+    return max((width(w.rstrip()) for w in _WORDS.findall(text)), default=0)
+
+
 def balanced(text, cols):
     """TEXT wrapped at COLS (wrap) and then at the narrowest width that takes no more
-    lines, so no word is left alone on the last."""
-    lines = wrap(text, cols)
-    while cols > 1 and len(wrap(text, cols - 1)) == len(lines):
+    lines and cuts no more words, so no word is left alone on the last."""
+    lines, word = wrap(text, cols), longest_word(text)
+    while cols > max(1, word) and len(wrap(text, cols - 1)) == len(lines):
         cols -= 1
     return wrap(text, cols)
 
@@ -598,10 +605,14 @@ class Grid:
     Only single-piece cells are capped by maxw.
     The table fits the theme's width (render()): WRAP names the columns of free text that
     may narrow, their text then running on over more lines, each no narrower than its
-    header, WRAP_MIN columns or its longest word (up to WORD_MAX), the one narrowed
-    first that adds the fewest lines. A table too wide even so, or whose rows would wrap
-    to more than TALL lines on average, shows each row as a record instead: its first cell, then a line for each other
-    column's header and value; a row whose first cell is empty goes on with the record above. So no table runs past the width, however narrow.
+    header, WRAP_MIN columns or its longest word (up to WORD_MAX), at the widths that take the
+    fewest lines. CLIP, {column: the fewest columns}, are those whose text is cut
+    short instead, one after another in that order, a header over them losing what it has in parentheses.
+    Too wide even so, or its rows wrapped to more than TALL lines on average, a table goes without
+    the columns whose headers DROP names, one after another in that order (TAIL is the tail): a wider window only
+    ever adds columns. With all of them gone CLIP's go down to WRAP_MIN; still no room, each row is a record: its first
+    cell, then a line for each other column's header and value; a row whose first cell is empty
+    goes on with the record above. So no table runs past the width, however narrow.
     GROUPS, [(label, first column, last column)], puts a line above the headers naming
     each run of columns that share a meaning (── A10 ── over its HIGH and LOW), so the
     headers below stay short words; a group is never narrower than its label.
@@ -610,11 +621,17 @@ class Grid:
     # A wrapping column narrows to no fewer than WRAP_MIN columns (WORD_MAX keeps a long
     # word from holding it wide); rows that wrap to more than TALL lines on average read
     # better as records.
-    WRAP_MIN, WORD_MAX, TALL = 8, 20, 2
+    WRAP_MIN, WORD_MAX, TALL = 8, 20, 3
+    TAIL = "tail"
 
     def __init__(self, theme, headers, align=None, maxw=None, tail_header="", tail_width=0, groups=(),
-                 wrap=()):  # fmt: skip
+                 wrap=(), clip=None, drop=()):  # fmt: skip
         self.t, self.headers = theme, list(headers)
+        self.clip = dict(clip or {})
+        # DROP by header, those of it the table has; every column of a group's header alike.
+        self.drop = [
+            c for h in drop for c in ([h] if h == self.TAIL else [i for i, x in enumerate(headers) if x == h])
+        ]
         self.wrap = sorted(set(wrap))
         self.groups = [(label, a, b) for label, a, b in groups]
         self.align = list(align or [])
@@ -702,55 +719,127 @@ class Grid:
 
     def _floor(self, c, natural):
         """The narrowest wrapping column C goes."""
-        words = [
-            width(w)
-            for r in self.rows
-            if r[0] == "row"
-            for x, _ in self._cells(r)[c]
-            for w in re.split(r"[ ,/]", x)
-        ]
+        words = [longest_word(x) for r in self.rows if r[0] == "row" for x, _ in self._cells(r)[c]]
         word = min(max(words, default=0), self.WORD_MAX)
         return min(natural, max(width(self.headers[c]), self.WRAP_MIN, word))
 
+    def _without(self, gone):
+        """This table without the columns GONE (indices, TAIL)."""
+        kept = [c for c in range(len(self.headers)) if c not in gone]
+        at = {c: i for i, c in enumerate(kept)}
+        groups = [(label, [at[c] for c in range(a, b + 1) if c in at]) for label, a, b in self.groups]
+        tail = self.TAIL not in gone
+        out = Grid(
+            self.t,
+            [self.headers[c] for c in kept],
+            align=[self._align(c) for c in kept],
+            maxw=[self.maxw[c] if c < len(self.maxw) else 0 for c in kept],
+            tail_header=self.tail_header if tail else "",
+            tail_width=self.tail_width if tail else 0,
+            groups=[(label, on[0], on[-1]) for label, on in groups if on],
+            wrap=[at[c] for c in self.wrap if c in at],
+            clip={at[c]: least for c, least in self.clip.items() if c in at},
+        )
+        for r in self.rows:
+            if r[0] == "row":
+                cells = [r[1][c] if c < len(r[1]) else ("", "") for c in kept]
+                r = ("row", cells, r[2], r[3], r[4] if tail else "")
+            out.rows.append(r)
+        return out
+
+    def _fit(self):
+        """(the table with as many of its columns as fit, their widths); None where none does."""
+        rows = sum(1 for r in self.rows if r[0] == "row")
+        for n in range(len(self.drop) + 2):
+            grid = self._without(self.drop[:n]) if n else self
+            if n > len(self.drop):  # none is left to go without
+                grid.clip = {c: min(cols, self.WRAP_MIN) for c, cols in grid.clip.items()}
+            widths = grid.fitted()
+            if widths and grid._cost({c: widths[c] for c in grid.wrap}, {})[0] <= self.TALL * rows:
+                return grid, widths
+        return None
+
     def fitted(self):
-        """The column widths that fit the theme's width, the wrapping columns narrowed
-        widest first; None where even their narrowest does not fit."""
+        """The column widths that fit the theme's width, the clipped columns narrowed, then the
+        wrapping ones; None where even their narrowest does not fit."""
         widths = self.widths()
-        floors = {c: self._floor(c, widths[c]) for c in self.wrap if c < len(widths)}
         while self._total(widths) > self.t.cols:
-            cands = [c for c in floors if widths[c] > floors[c]]
-            if not cands:
-                return None
-            # The column whose narrowing adds the fewest lines; of those, the one with the
-            # most room to give.
-            widths[min(cands, key=lambda c: (self._lines(c, widths[c] - 1), floors[c] - widths[c]))] -= 1
-        return widths
+            narrowed = next((c for c, least in self.clip.items() if widths[c] > least), None)
+            if narrowed is None:
+                break
+            widths[narrowed] -= 1
+        floors = {c: self._floor(c, widths[c]) for c in self.wrap if c < len(widths)}
+        over = self._total(widths) - self.t.cols
+        if over <= 0:
+            return widths
+        if over > sum(widths[c] - least for c, least in floors.items()):
+            return None
+        natural = {c: widths[c] for c in floors}
+        for _ in range(over):  # what is over, off the column with the most room to give
+            widths[max(floors, key=lambda c: widths[c] - floors[c])] -= 1
+        # Then room goes from one column to another as long as it makes the rows shorter.
+        seen = {}
+        best = self._cost({c: widths[c] for c in floors}, seen)
+        while True:
+            moves = [
+                (
+                    self._cost({c: widths[c] for c in floors} | {a: widths[a] - n, b: widths[b] + n}, seen),
+                    n,
+                    a,
+                    b,
+                )
+                for a in floors
+                for b in floors
+                if a != b
+                for n in range(1, min(widths[a] - floors[a], natural[b] - widths[b]) + 1)
+            ]
+            cost, n, a, b = min(moves, default=(best, 0, 0, 0))
+            if cost >= best:
+                return widths
+            best = cost
+            widths[a] -= n
+            widths[b] += n
 
     def _wrapped(self, c, pieces, room):
         """A cell as the lines it takes: a wrapping column's text over as many as it
-        needs, any other cell on one."""
+        needs, any other cell on one, a clipped column's cut to the room."""
+        if c in self.clip and len(pieces) == 1:
+            return [[(trunc(pieces[0][0], room, self.t.g["ell"]), pieces[0][1])]]
         if c in self.wrap and len(pieces) == 1 and width(pieces[0][0]) > room:
             text, style = pieces[0]
             under = " " * (len(text) - len(text.lstrip()))  # a row under another keeps its indent
             return [[(under + line, style)] for line in balanced(text.lstrip(), max(1, room - len(under)))]
         return [pieces]
 
-    def _lines(self, c, cols):
-        """The lines column C's cells take, all rows together, at COLS columns."""
-        return sum(
-            len(self._wrapped(c, self._cells(r)[c], cols - (width(r[3]) if c == 0 else 0)))
-            for r in self.rows
-            if r[0] == "row"
-        )
+    def _stack(self, c, cols, seen):
+        """The lines each row's cell of column C takes at COLS columns, kept in SEEN."""
+        if (c, cols) not in seen:
+            seen[c, cols] = [
+                len(self._wrapped(c, self._cells(r)[c], cols - (width(r[3]) if c == 0 else 0)))
+                for r in self.rows
+                if r[0] == "row"
+            ]
+        return seen[c, cols]
+
+    def _cost(self, widths, seen):
+        """(the lines the rows take with the wrapping columns at WIDTHS, {column: columns}; how
+        unevenly, the sum of their squares; the lines of the cells themselves)."""
+        stacks = [self._stack(c, cols, seen) for c, cols in widths.items()]
+        rows = [max(row) for row in zip(*stacks)]
+        return sum(rows), sum(n * n for n in rows), sum(map(sum, stacks))
 
     def render(self, title, tally=()):
-        t, widths = self.t, self.fitted()
-        rows = sum(1 for r in self.rows if r[0] == "row")
-        if (
-            widths is None
-            or max((self._lines(c, widths[c]) for c in self.wrap), default=0) > self.TALL * rows
-        ):
-            return self._records(title, tally)
+        fit = self._fit()
+        return fit[0]._table(title, tally, fit[1]) if fit else self._records(title, tally)
+
+    def _header(self, c, room):
+        """The header of column C in ROOM columns: a clipped one's without its parentheses
+        where they have no room (NODE(REASON), NODE)."""
+        h = self.headers[c]
+        return trunc(h.partition("(")[0], room, self.t.g["ell"]) if width(h) > room else h
+
+    def _table(self, title, tally, widths):
+        t = self.t
         # A narrow table still leaves its heading's title and tally apart; past the width
         # the tally goes under the title (Theme.section), and the rule spans what is drawn.
         plain = "   ".join(x for x, _ in tally)
@@ -763,7 +852,7 @@ class Grid:
         out = [t.section(title, total, tally)]
         if self.groups:
             out.append(self._group_line(widths))
-        head = "  " + " ".join(pad(h, widths[c], self._align(c)) for c, h in enumerate(self.headers))
+        head = "  " + " ".join(pad(self._header(c, w), w, self._align(c)) for c, w in enumerate(widths))
         if self.tail_header:
             head += " " + self.tail_header
         out.append(t.paint("head", head.rstrip()))

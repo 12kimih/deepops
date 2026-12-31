@@ -1,9 +1,14 @@
 """Unit tests for cluster_tools.banner (roles/cluster_tools_lib): the login banner."""
 
+import fcntl
 import io
 import json
+import os
+import pty
 import re
-import subprocess
+import struct
+import tempfile
+import termios
 import sys
 import unittest
 from unittest import mock
@@ -17,9 +22,38 @@ COMMANDS = [{"name": "sq", "text": "queue and node usage"}, {"name": "qos", "tex
 LINKS = [{"name": "guide", "text": "https://example.org/docs/"}]
 
 
-def shown(script):
-    """What a login prints: the fragment run by sh."""
-    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout
+def shown(script, columns=80, ssh=True, home="/nonexistent"):
+    """What a login shell on a terminal of so many columns prints, SSH having opened it or not."""
+    with tempfile.NamedTemporaryFile("w", suffix=".sh") as hook:
+        hook.write(script)
+        hook.flush()
+        main, side = pty.openpty()
+        try:
+            fcntl.ioctl(main, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+            pid = os.fork()
+            if not pid:
+                os.setsid()
+                fcntl.ioctl(side, termios.TIOCSCTTY, 0)
+                for fd in (0, 1, 2):
+                    os.dup2(side, fd)
+                env = {"PATH": os.environ["PATH"], "HOME": home}
+                env |= {"SSH_TTY": os.ttyname(side)} if ssh else {}
+                # Read twice, as a shell started from a login reads it again.
+                os.execvpe("sh", ["sh", "-ic", f". {hook.name}; . {hook.name}"], env)
+        finally:
+            os.close(side)
+        out = b""
+        while True:
+            try:
+                got = os.read(main, 65536)
+            except OSError:  # the shell has ended
+                break
+            if not got:
+                break
+            out += got
+        os.close(main)
+        os.waitpid(pid, 0)
+    return out.decode().replace("\r\n", "\n")
 
 
 class BannerTests(unittest.TestCase):
@@ -59,7 +93,7 @@ class BannerTests(unittest.TestCase):
             ("[]", "-: not a JSON object"),
             ("{}", "-: title is missing or not a str"),
             ({"title": "t", "colour": True}, "-: colour: not a setting of this tool"),
-            ({"title": "t", "form": "html"}, "form is one of script, text, not 'html'"),
+            ({"title": "t", "form": "text"}, "-: form: not a setting of this tool"),
             ({"title": "t", "flavour": "solarized"}, "unknown flavour 'solarized'; choose one of mocha"),
             ({"title": "a\nb"}, "banner title: 'a\\nb' holds a control character"),
             ({"title": "t", "commands": ["render"]}, "banner: no command 'render'"),
@@ -86,25 +120,32 @@ class BannerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "control character"):
                 banner.script(color=False, **kw)
 
-    def test_the_text_is_what_the_fragment_prints(self):
-        """pam_motd (the RHEL family) prints the text as it stands; update-motd (Debian)
-        runs the fragment: both show the same banner, to the byte, and end on a blank
-        line, so "Last login" and the prompt stand apart from it."""
+    def test_a_login_prints_the_banner_of_its_width_once(self):
+        """The text of the terminal's own width, to the byte, ending on a blank line, so the prompt
+        stands apart from it; as a login reads the file again it prints nothing more."""
+        rows = [*COMMANDS, {"name": "usage", "text": "one two three four five six seven " * 3}]
         for color in (True, False):
-            with self.subTest(color=color):
-                text = banner.text("t", COMMANDS, LINKS, color=color)
-                self.assertEqual(text, shown(banner.script("t", COMMANDS, LINKS, color=color)))
-                self.assertTrue(text.startswith("\n") and text.endswith("\n\n"), repr(text[-20:]))
+            for columns, drawn in ((200, 200), (87, 80), (80, 80), (59, 50), (20, 40)):
+                with self.subTest(color=color, columns=columns):
+                    text = banner.text("t", rows, LINKS, color=color, columns=drawn)
+                    self.assertEqual(shown(banner.script("t", rows, LINKS, color=color), columns), text)
+                    self.assertTrue(text.startswith("\n") and text.endswith("\n\n"), repr(text[-20:]))
 
-    def test_main_writes_the_form_asked(self):
+    def test_nothing_is_printed_beside_a_login(self):
+        """A pane or a job's shell has a terminal SSH did not open; ~/.hushlogin asks for quiet."""
+        script = banner.script("t", COMMANDS, LINKS)
+        self.assertEqual(shown(script, ssh=False), "")
+        with tempfile.TemporaryDirectory() as home:
+            self.assertNotEqual(shown(script, home=home), "")
+            Path(home, ".hushlogin").touch()
+            self.assertEqual(shown(script, home=home), "")
+
+    def test_main_writes_the_file(self):
         settings = {"title": "t", "commands": COMMANDS, "links": LINKS, "color": False}
-        for form, want in (("script", banner.script), ("text", banner.text), (None, banner.script)):
-            with self.subTest(form=form):
-                given = settings | ({"form": form} if form else {})
-                with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(given))), \
-                        mock.patch.object(sys, "stdout", io.StringIO()) as out:  # fmt: skip
-                    self.assertEqual(banner.main(), 0)
-                self.assertEqual(json.loads(out.getvalue()), want(**settings))
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(settings))), \
+                mock.patch.object(sys, "stdout", io.StringIO()) as out:  # fmt: skip
+            self.assertEqual(banner.main(), 0)
+        self.assertEqual(json.loads(out.getvalue()), banner.script(**settings))
 
     def test_every_line_fits_a_terminal_as_it_opens(self):
         """2026-12-14: the sq row made the banner 84 columns wide; a long text continues
@@ -134,6 +175,7 @@ class BannerTests(unittest.TestCase):
     def test_a_row_named_like_the_terminator_cannot_end_the_text(self):
         rows = [{"name": "BANNER", "text": "x"}, {"name": "y", "text": "BANNER"}]
         out = shown(banner.script("t", rows, LINKS, color=False))
+        self.assertIn("BANNER  x", out)
         self.assertIn("https://example.org/docs/", out)
 
 

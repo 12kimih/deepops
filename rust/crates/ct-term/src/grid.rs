@@ -5,7 +5,10 @@
 
 mod records;
 
-use crate::measure::{balanced, indented, truncated, width};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use crate::measure::{balanced, indented, longest_word, truncated, width};
 use crate::palette::Role;
 use crate::theme::{Piece, Style, Theme};
 
@@ -14,7 +17,7 @@ const WRAP_MIN: usize = 8;
 /// A longer word does not hold its column wide.
 const WORD_MAX: usize = 20;
 /// Rows that wrap to more lines than this on average read better as records.
-const TALL: usize = 2;
+const TALL: usize = 3;
 
 /// A cell: one piece, or several of different styles (a figure and its bar).
 pub type Cell = Vec<Piece>;
@@ -34,6 +37,8 @@ pub struct Column {
     pub cap: usize,
     /// Free text that may narrow and run on over more lines.
     pub wrap: bool,
+    /// Text that may be cut short, to no fewer columns than this.
+    pub clip: Option<usize>,
 }
 
 impl Column {
@@ -60,6 +65,23 @@ impl Column {
     pub fn wrapping(self) -> Self {
         Column { wrap: true, ..self }
     }
+
+    #[must_use]
+    pub fn clipped(self, least: usize) -> Self {
+        Column {
+            clip: Some(least),
+            ..self
+        }
+    }
+
+    /// The header in so many columns: a clipped one's without its parentheses where they have no
+    /// room (NODE(REASON), NODE).
+    fn heading(&self, cols: usize) -> Cow<'_, str> {
+        if width(&self.header) <= cols {
+            return Cow::Borrowed(&self.header);
+        }
+        truncated(self.header.split('(').next().unwrap_or_default(), cols)
+    }
 }
 
 /// A label over a run of columns that share a meaning (── A10 ── over its HIGH and LOW).
@@ -68,6 +90,14 @@ pub struct Group {
     pub label: String,
     pub first: usize,
     pub last: usize,
+}
+
+/// What a table goes without where it has no room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spare {
+    /// Every column of this header.
+    Column(&'static str),
+    Tail,
 }
 
 /// What stands around a row's cells.
@@ -95,8 +125,16 @@ pub struct Grid<'t> {
     groups: Vec<Group>,
     /// The header and width of the tail.
     tail: Option<(String, usize)>,
+    /// What goes where there is no room, the least telling first.
+    spare: Vec<Spare>,
     lines: Vec<Line>,
 }
+
+/// How tall a table is: the lines its rows take; how unevenly, the sum of their squares; the
+/// lines of the cells themselves.
+type Height = (usize, usize, usize);
+/// The lines each row's cell of a column takes at a width.
+type Stacks = HashMap<(usize, usize), Vec<usize>>;
 
 fn cell_width(cell: &Cell) -> usize {
     cell.iter().map(|(text, _)| width(text)).sum()
@@ -127,8 +165,17 @@ impl<'t> Grid<'t> {
             columns,
             groups: Vec::new(),
             tail: None,
+            spare: Vec::new(),
             lines: Vec::new(),
         }
+    }
+
+    /// What the table goes without where it has no room, one after another: a wider terminal only
+    /// ever adds columns.
+    #[must_use]
+    pub fn sparing(mut self, spare: &[Spare]) -> Self {
+        self.spare = spare.to_vec();
+        self
     }
 
     #[must_use]
@@ -238,10 +285,8 @@ impl<'t> Grid<'t> {
             .rows()
             .filter_map(|(cells, _)| cells.get(column))
             .flatten();
-        let words = texts
-            .flat_map(|(text, _)| text.split([' ', ',', '/']))
-            .map(width);
-        let word = words.max().unwrap_or(0).min(WORD_MAX);
+        let word = texts.map(|(text, _)| longest_word(text)).max();
+        let word = word.unwrap_or(0).min(WORD_MAX);
         let header = self
             .columns
             .get(column)
@@ -258,35 +303,177 @@ impl<'t> Grid<'t> {
             .collect()
     }
 
-    /// The widths that fit the theme's, the wrapping columns narrowed; None where even their
-    /// narrowest do not fit.
+    /// This table without some of what it can spare.
+    fn without(&self, gone: &[Spare]) -> Self {
+        let kept: Vec<usize> = self
+            .columns
+            .iter()
+            .enumerate()
+            .filter(|(_, column)| {
+                let named =
+                    |spare: &Spare| matches!(spare, Spare::Column(name) if *name == column.header);
+                !gone.iter().any(named)
+            })
+            .map(|(c, _)| c)
+            .collect();
+        let tail = !gone.contains(&Spare::Tail);
+        let place = |c: usize| kept.iter().position(|&kept| kept == c);
+        let groups = self.groups.iter().filter_map(|group| {
+            let mut on = (group.first..=group.last).filter_map(place);
+            let first = on.next()?;
+            Some(Group {
+                label: group.label.clone(),
+                first,
+                last: on.next_back().unwrap_or(first),
+            })
+        });
+        let lines = self.lines.iter().map(|line| match line {
+            Line::Row(cells, frame) => {
+                let cells = kept.iter().filter_map(|&c| cells.get(c)).cloned();
+                let mut frame = frame.clone();
+                if !tail {
+                    frame.tail.clear();
+                }
+                Line::Row(cells.collect(), frame)
+            }
+            other => other.clone(),
+        });
+        Grid {
+            theme: self.theme,
+            columns: kept
+                .iter()
+                .filter_map(|&c| self.columns.get(c))
+                .cloned()
+                .collect(),
+            groups: groups.collect(),
+            tail: self.tail.clone().filter(|_| tail),
+            spare: Vec::new(),
+            lines: lines.collect(),
+        }
+    }
+
+    /// The table with as many of its columns as fit, and their widths; None where none does.
+    fn fit(&self) -> Option<(Cow<'_, Self>, Vec<usize>)> {
+        let rows = self.rows().count();
+        for n in 0..=self.spare.len() + 1 {
+            let mut grid = Cow::Borrowed(self);
+            if let Some(gone) = self.spare.get(..n.min(self.spare.len())).filter(|_| n > 0) {
+                let mut less = self.without(gone);
+                if n > self.spare.len() {
+                    // None is left to go without.
+                    for column in &mut less.columns {
+                        column.clip = column.clip.map(|least| least.min(WRAP_MIN));
+                    }
+                }
+                grid = Cow::Owned(less);
+            }
+            let Some(widths) = grid.fitted() else {
+                continue;
+            };
+            let at = |c: usize| (c, widths.get(c).copied().unwrap_or(0));
+            let wrapping: Vec<(usize, usize)> = grid.wrapping().into_iter().map(at).collect();
+            if grid.height(&wrapping, &mut Stacks::new()).0 <= TALL * rows {
+                return Some((grid, widths));
+            }
+        }
+        None
+    }
+
+    /// The widths that fit the theme's, the clipped columns narrowed, then the wrapping ones; None
+    /// where even their narrowest do not fit.
     fn fitted(&self) -> Option<Vec<usize>> {
         let mut widths = self.widths();
+        let mut over = self.total_of(&widths).saturating_sub(self.theme.cols);
+        for (column, cols) in self.columns.iter().zip(&mut widths) {
+            let Some(least) = column.clip else { continue };
+            let off = over.min(cols.saturating_sub(least));
+            *cols -= off;
+            over -= off;
+        }
+        if over == 0 {
+            return Some(widths);
+        }
         let at = |widths: &[usize], c: usize| widths.get(c).copied().unwrap_or(0);
-        let floors: Vec<(usize, usize)> = self
+        // Each wrapping column: which, its least, its most and what it has now.
+        let mut wrapping: Vec<[usize; 4]> = self
             .wrapping()
             .into_iter()
-            .map(|c| (c, self.floor(c, at(&widths, c))))
+            .map(|c| {
+                let natural = at(&widths, c);
+                [c, self.floor(c, natural), natural, natural]
+            })
             .collect();
-        while self.total_of(&widths) > self.theme.cols {
-            // The column whose narrowing adds the fewest lines; of those, the one with the most
-            // room to give.
-            let narrowed = floors
-                .iter()
-                .filter(|&&(c, floor)| at(&widths, c) > floor)
-                .min_by_key(|&&(c, floor)| {
-                    let now = at(&widths, c);
-                    (self.lines_of(c, now - 1), std::cmp::Reverse(now - floor))
-                })?;
-            *widths.get_mut(narrowed.0)? -= 1;
+        let spare = |[_, least, _, now]: &[usize; 4]| now - least;
+        if over > wrapping.iter().map(spare).sum() {
+            return None;
+        }
+        for _ in 0..over {
+            // What is over, off the column with the most room to give, the first of those.
+            let most = wrapping
+                .iter_mut()
+                .rev()
+                .max_by_key(|column| spare(column))?;
+            most[3] -= 1;
+        }
+        self.even_out(&mut wrapping);
+        for [c, _, _, now] in wrapping {
+            *widths.get_mut(c)? = now;
         }
         Some(widths)
     }
 
+    /// Room goes from one wrapping column to another as long as it makes the rows shorter.
+    fn even_out(&self, columns: &mut [[usize; 4]]) {
+        let mut seen = Stacks::new();
+        let widths = |columns: &[[usize; 4]]| -> Vec<(usize, usize)> {
+            columns.iter().map(|&[c, _, _, now]| (c, now)).collect()
+        };
+        let mut best = self.height(&widths(columns), &mut seen);
+        loop {
+            let mut found: Option<(Height, usize, usize, usize)> = None;
+            for (from, &[_, least, _, has]) in columns.iter().enumerate() {
+                for (to, &[_, _, natural, now]) in columns.iter().enumerate() {
+                    if from == to {
+                        continue;
+                    }
+                    for n in 1..=(has - least).min(natural - now) {
+                        let mut moved = widths(columns);
+                        for (i, (_, cols)) in moved.iter_mut().enumerate() {
+                            if i == from {
+                                *cols -= n;
+                            } else if i == to {
+                                *cols += n;
+                            }
+                        }
+                        let height = self.height(&moved, &mut seen);
+                        let one = (height, n, from, to);
+                        if found.is_none_or(|found| one < found) {
+                            found = Some(one);
+                        }
+                    }
+                }
+            }
+            let Some((height, n, from, to)) = found.filter(|found| found.0 < best) else {
+                return;
+            };
+            best = height;
+            for (i, column) in columns.iter_mut().enumerate() {
+                if i == from {
+                    column[3] -= n;
+                } else if i == to {
+                    column[3] += n;
+                }
+            }
+        }
+    }
+
     /// A cell as the lines it takes: a wrapping column's text over as many as it needs, any
-    /// other cell on one.
+    /// other cell on one, a clipped column's cut to the room.
     fn stacked(&self, column: usize, cell: &Cell, room: usize) -> Vec<Cell> {
         match cell.as_slice() {
+            [(text, style)] if self.columns.get(column).is_some_and(|c| c.clip.is_some()) => {
+                vec![vec![(truncated(text, room).into_owned(), *style)]]
+            }
             [(text, style)]
                 if self.columns.get(column).is_some_and(|c| c.wrap) && width(text) > room =>
             {
@@ -303,30 +490,45 @@ impl<'t> Grid<'t> {
         }
     }
 
-    /// The lines a column's cells take, all rows together, at a width.
-    fn lines_of(&self, column: usize, cols: usize) -> usize {
-        let rows = self.rows().filter_map(|(cells, frame)| {
-            cells
-                .get(column)
-                .map(|cell| (cell, Self::lead(column, frame)))
-        });
-        rows.map(|(cell, lead)| self.stacked(column, cell, cols.saturating_sub(lead)).len())
-            .sum()
+    /// The lines each row's cell of a column takes at a width.
+    fn stack(&self, column: usize, cols: usize) -> Vec<usize> {
+        self.rows()
+            .filter_map(|(cells, frame)| {
+                let room = cols.saturating_sub(Self::lead(column, frame));
+                Some(self.stacked(column, cells.get(column)?, room).len())
+            })
+            .collect()
     }
 
-    /// The table under its heading, no newline at its end; as records where no table fits.
-    pub fn render(&self, title: &str, tally: &[Piece]) -> String {
-        let rows = self.rows().count();
-        let widths = match self.fitted() {
-            Some(widths)
-                if self.wrapping().into_iter().all(|c| {
-                    self.lines_of(c, widths.get(c).copied().unwrap_or(0)) <= TALL * rows
-                }) =>
-            {
-                widths
+    /// How tall the rows are with the wrapping columns at these widths.
+    fn height(&self, widths: &[(usize, usize)], seen: &mut Stacks) -> Height {
+        let mut rows: Vec<usize> = Vec::new();
+        let mut cells = 0;
+        for &(c, cols) in widths {
+            let stack = seen.entry((c, cols)).or_insert_with(|| self.stack(c, cols));
+            rows.resize(stack.len(), 0);
+            for (row, &lines) in rows.iter_mut().zip(stack.iter()) {
+                *row = (*row).max(lines);
+                cells += lines;
             }
-            _ => return self.records(title, tally),
-        };
+        }
+        (
+            rows.iter().sum(),
+            rows.iter().map(|lines| lines * lines).sum(),
+            cells,
+        )
+    }
+
+    /// The table under its heading, no newline at its end; with the columns it has room for, as
+    /// records where it has too little for any.
+    pub fn render(&self, title: &str, tally: &[Piece]) -> String {
+        match self.fit() {
+            Some((grid, widths)) => grid.table(title, tally, &widths),
+            None => self.records(title, tally),
+        }
+    }
+
+    fn table(&self, title: &str, tally: &[Piece], widths: &[usize]) -> String {
         let theme = self.theme;
         // A narrow table still leaves its heading's title and tally apart; past the width the
         // tally goes under the title, and the rules span what is drawn.
@@ -337,17 +539,17 @@ impl<'t> Grid<'t> {
         if heading > theme.cols {
             heading = title_width.max((title_width - width(title) + plain).min(theme.cols));
         }
-        let total = self.total_of(&widths).max(heading);
+        let total = self.total_of(widths).max(heading);
 
         let mut out = vec![theme.section(title, total, tally)];
         if !self.groups.is_empty() {
-            out.push(self.group_line(&widths));
+            out.push(self.group_line(widths));
         }
         let headers = self
             .columns
             .iter()
-            .zip(&widths)
-            .map(|(column, &cols)| padded(&column.header, cols, column.align));
+            .zip(widths)
+            .map(|(column, &cols)| padded(&column.heading(cols), cols, column.align));
         let mut head = format!("  {}", headers.collect::<Vec<_>>().join(" "));
         if let Some((header, _)) = self.tail.as_ref().filter(|(header, _)| !header.is_empty()) {
             head = format!("{head} {header}");
@@ -357,7 +559,7 @@ impl<'t> Grid<'t> {
             match line {
                 Line::Rule => out.push(theme.rule(total)),
                 Line::Divider(label, role) => out.push(self.divided(label, *role, total)),
-                Line::Row(cells, frame) => self.draw(&mut out, cells, frame, &widths),
+                Line::Row(cells, frame) => self.draw(&mut out, cells, frame, widths),
             }
         }
         out.join("\n")

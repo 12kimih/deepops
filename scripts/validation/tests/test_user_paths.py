@@ -31,6 +31,8 @@ import host_guard  # noqa: E402
 import role_defaults  # noqa: E402
 import validate_user_paths as vup  # noqa: E402
 
+from cluster_tools import banner  # noqa: E402
+
 FIXTURES = HERE / "fixtures" / "user-paths"
 NODES = vup.slurm.parse("nodes", (FIXTURES / "nodes.json").read_text())["nodes"]
 JOBS = vup.slurm.parse("jobs_detail", (FIXTURES / "jobs_detail.json").read_text())["jobs"]
@@ -1195,6 +1197,22 @@ class Web(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(vup.Fail, fails):
                         vup.docs_links(mock.Mock())
+
+    def test_the_banner_is_read_at_its_widest(self):
+        """The login shell prints it (2026-12-31), each width its own: a narrow one breaks a path."""
+        self.assertIn(
+            f"_cluster_tools_banner_hook: {vup.BANNER}\n",
+            (HERE.parents[2] / "roles/cluster_tools/vars/main.yml").read_text(),
+        )
+        top = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        links = [{"name": "Examples", "text": "job scripts to copy, in /home/shared/examples/of-jobs"}]
+        (top / "banner").write_text(banner.script("A cluster", links=links))
+        (top / "motd").write_text("Welcome\n")
+        with mock.patch.multiple(vup, MOTD=[top / "motd", top / "gone"], BANNER=top / "banner"):
+            said = vup.login_message()
+        self.assertEqual(said.count("Examples"), 1)
+        self.assertIn("/home/shared/examples/of-jobs\n", said)
+        self.assertTrue(said.startswith("Welcome\n"))
 
     def web(self, left):
         """The web step's answer with a certificate valid for LEFT more days."""

@@ -134,6 +134,13 @@ def limited(seed):
     }
 
 
+def held_to_cpus(data):
+    """Each QoS holds a person to a number of CPUs, by the license of the jobs without GPUs."""
+    for n, q in enumerate(data["qos"]):
+        most = q["limits"].setdefault("max", {}).setdefault("tres", {})
+        most["per"] = {"user": [{"type": "license", "name": "cpu", "count": 128 * n}]}
+
+
 def of_kinds(seed):
     """The rules file's job_rules: the kinds of job each QoS takes, and how long each may run."""
     r = random.Random(f"kinds {seed}")
@@ -210,6 +217,9 @@ def cases():
         where = {"files": {"site.json": json.dumps(plain)}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}
         who = () if "-u" in args else ("-u", "user2")
         add(f"teams by account {' '.join(args)}", (*args, *who), sq.team_cluster(), {**RULES, "job_rules": kinds}, **where)  # fmt: skip
+        held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus))
+        rules = {**RULES, "job_rules": kinds, "cpu_job_license": "cpu"}
+        add(f"a limit on the CPUs of jobs without GPUs {' '.join(args)}", (*args, *who), held, rules, **where)
     facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu4", "gpu3", "gpu10"]}
 
     def typed(data):
@@ -277,8 +287,11 @@ FEWER = (
     "a QoS renamed is known by its own name alone, and a limit of 0 is none before it is compared",
 )
 BREAKS = [
-    ("qos", 'return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out', "return out"),
-    ("qos", '" in jobs without GPUs" if cpu_key in pu["tres"] else ""', '""'),
+    ("qos", 'dot)) if time["jobs"] != GPU else dot', "dot))"),
+    ("qos", "kinds = any(time", "kinds = False and any(time"),
+    ("qos", "named = without and", "named ="),
+    ("qos", "== [1] * len(set().union(*kinds))", "!= []"),
+    ("qos", 'types = sorted({t for r in rows for t in r["gpu"]}', 'types = sorted({t for q in qos_list for t in gpu_limits(q)}'),
     ("qos", 'if cfg.get("cpu_job_license") else None', 'if "cpu_job_license" in cfg else None'),
     ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
     ("qos", "sorted(on, key=shown.index) for name", "sorted(on) for name"),
@@ -311,7 +324,7 @@ BREAKS = [
     ("qos", "(found or {wall or None: []}).items()", "found.items()"),
     ("qos", '(found or {wall or None: []}).items()', '(found or {None: []}).items()'),
     ("qos", 'model.get("partitions_shown", False) or any(len(r["times"]) > 1 for r in rows)', 'model.get("partitions_shown", False)'),
-    ("qos", 'plain(",".join(first["partitions"]) or dot)', 'plain(",".join(r["partitions"] or []) or dot)'),
+    ("qos", 'plain(",".join(time["partitions"] or []) or dot)', 'plain(",".join(r["partitions"] or []) or dot)'),
     ("qos", "if n in mine or n not in assigned)", ")"),
     ("qos", "if n in mine or n not in assigned)", "if n not in assigned)"),
     ("render", "enumerate(heads if first.strip() else ())", "enumerate(heads)"),

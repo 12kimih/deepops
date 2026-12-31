@@ -373,3 +373,5 @@ retired_settings:
   gpu_operator_grid_config_dir: nothing; the licence goes into its Secret and onto no disk
   k8s_gpu_plugin_init_error: nothing; the device plugin fails where a GPU node's GPUs cannot be read, the chart's default
   k8s_gpu_feature_discovery_chart_version: k8s_gpu_plugin_chart_version in roles/nvidia-k8s-gpu-device-plugin, whose chart deploys GPU Feature Discovery too
+  cluster_tools_motd_dir: nothing; the login shell prints the banner (/etc/profile.d), the one part of a login that knows how wide the terminal is
+  cluster_tools_motd_file: nothing; the login shell prints the banner (/etc/profile.d), the one part of a login that knows how wide the terminal is

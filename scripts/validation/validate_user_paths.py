@@ -1217,14 +1217,24 @@ def http_status(url, timeout=15):
 
 
 MOTD = [Path("/run/motd.dynamic"), Path("/etc/motd")]
+# The cluster's banner, once for each width of terminal (roles/cluster_tools).
+BANNER = Path("/etc/profile.d/zz-cluster-login-banner.sh")
+
+
+def login_message():
+    """What a login prints: the system's message and the cluster's banner, at its widest, where
+    no path is broken over two lines."""
+    text = "".join(p.read_text(errors="replace") for p in MOTD if p.is_file())
+    script = BANNER.read_text(errors="replace") if BANNER.is_file() else ""
+    widest = re.search(r"<<'BANNER'\n(.*?)^BANNER$", script, re.DOTALL | re.MULTILINE)
+    return re.sub(r"\x1b\[[0-9;]*m", "", text + (widest[1] if widest else ""))
 
 
 @step("docs_links", "local", "the links in the login message")
 def docs_links(ctx):
     """Every link and path the login message and the site file give users resolves. Of
     another's site (the distribution's own message) only a page that is gone is ours to fix."""
-    text = "".join(p.read_text(errors="replace") for p in MOTD if p.is_file())
-    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    text = login_message()
     info = site.info()
     urls = sorted(
         {

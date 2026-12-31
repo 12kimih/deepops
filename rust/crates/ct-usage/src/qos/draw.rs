@@ -2,7 +2,7 @@
 
 use ct_queue::quota::{self, ANY};
 use ct_slurm::order::SiteOrder;
-use ct_term::grid::{Cell, Column, Frame, Grid};
+use ct_term::grid::{Cell, Column, Frame, Grid, Spare};
 use ct_term::measure::{Clock, duration, width};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Piece, Style, Theme, piece};
@@ -11,33 +11,46 @@ use ct_text::text::rstrip;
 use indexmap::IndexMap;
 
 use super::limits::in_order;
-use super::model::{Model, Tres};
+use super::model::{Jobs, Model, Row, Tres};
 
 /// The width of a quota's bar; it shrinks to fit, to no less than the least, then goes.
 const BAR: usize = 6;
 const BAR_LEAST: usize = 3;
 const NAME_MOST: usize = 20;
 
+/// The table of the `QoS`: a line for each kind of job, or for each time their partitions allow,
+/// where a `QoS` differs in it; what holds for the whole `QoS` on its first line.
 fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
     let rows = &model.rows;
-    let exempt = rows.iter().any(|row| row.exempt_seconds.is_some());
-    let grace = rows.iter().any(|row| row.grace_seconds.is_some());
-    // Where the time differs by partition, each line says whose it is.
-    let partitions = model.partitions_shown || rows.iter().any(|row| row.times.len() > 1);
+    let mut lines = rows.iter().flat_map(|row| &row.times);
+    let told = |row: &Row| row.times.len() == 1 || row.times.iter().all(|time| time.jobs.is_some());
+    let kinds = lines.any(|time| time.jobs.is_some()) && rows.iter().all(told);
+    let partitions =
+        !kinds && (model.partitions_shown || rows.iter().any(|row| row.times.len() > 1));
+    let cpus = |row: &Row| -> Option<String> {
+        let n = row.per_user.get(model.cpu_key.as_ref()?)?;
+        Some(n.repr())
+    };
+    // Each column there is, and what a line says in it: the row, its time, and whether it is the
+    // row's first line.
     let mut columns = vec![Column::left("NAME").capped(NAME_MOST)];
-    if partitions {
-        columns.push(Column::left("PARTITIONS").wrapping());
-    }
+    columns.extend(kinds.then(|| Column::left("JOBS")));
+    columns.extend(partitions.then(|| Column::left("PARTITIONS").wrapping()));
+    columns.push(Column::right("MAX WALL"));
+    let limited = rows.iter().any(|row| cpus(row).is_some());
+    columns.extend(limited.then(|| Column::right("CPU/USER")));
+    columns.extend(model.gpu_types.iter().map(Column::left));
     columns.extend([
-        Column::right("PRIORITY"),
         Column::left("PREEMPTS").wrapping(),
         Column::left("PREEMPTED BY").wrapping(),
+        Column::right("PRIORITY"),
     ]);
-    columns.extend(model.gpu_types.iter().map(Column::left));
-    columns.push(Column::left("MAX WALL"));
+    let exempt = rows.iter().any(|row| row.exempt_seconds.is_some());
+    let grace = rows.iter().any(|row| row.grace_seconds.is_some());
     columns.extend(exempt.then(|| Column::right("EXEMPT")));
     columns.extend(grace.then(|| Column::right("GRACE")));
-    let mut grid = Grid::new(theme, columns);
+    let spare = ["GRACE", "EXEMPT", "PRIORITY", "PREEMPTED BY"].map(Spare::Column);
+    let mut grid = Grid::new(theme, columns).sparing(&spare);
     let figure = |at: usize| {
         let figures = rows.iter().filter_map(|row| row.gpu.get(at));
         figures
@@ -56,7 +69,7 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
                 vec![piece(text, base)]
             }
         };
-        let time = |seconds: Option<i64>| {
+        let span = |seconds: Option<i64>| {
             plain(seconds.map_or_else(String::new, |seconds| duration(seconds, Clock::Full)))
         };
         let name = if row.mine {
@@ -64,42 +77,34 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
         } else {
             Style::In(base)
         };
-        let mut cells: Vec<Cell> = vec![vec![(row.name.clone(), name)]];
-        let Some((first, others)) = row.times.split_first() else {
-            continue;
-        };
-        if partitions {
-            cells.push(plain(first.partitions.join(",")));
-        }
-        cells.push(plain(row.priority.to_string()));
-        cells.push(plain(first.preempts.join(",")));
-        cells.push(plain(first.preempted_by.join(",")));
-        let quotas = row.gpu.iter().zip(&figures);
-        cells.extend(quotas.map(|((_, quota), &wide)| quota.cell(theme, bar, wide)));
-        let at = cells.len();
-        cells.push(time(first.seconds));
-        if exempt {
-            cells.push(time(row.exempt_seconds));
-        }
-        if grace {
-            cells.push(time(row.grace_seconds));
-        }
-        let mark = row.mine.then(|| piece(theme.glyphs.own, Role::Own));
-        grid.framed_row(
-            cells,
-            Frame {
-                mark,
-                ..Frame::default()
-            },
-        );
-        for longest in others {
-            let mut cells = vec![Vec::new(), plain(longest.partitions.join(","))];
-            cells.push(Vec::new());
-            cells.push(plain(longest.preempts.join(",")));
-            cells.push(plain(longest.preempted_by.join(",")));
-            cells.resize(at, Vec::new());
-            cells.push(time(longest.seconds));
-            grid.row(cells);
+        for (i, time) in row.times.iter().enumerate() {
+            let first = |cell: Cell| if i == 0 { cell } else { Vec::new() };
+            let mut cells: Vec<Cell> = vec![first(vec![(row.name.clone(), name)])];
+            cells.extend(kinds.then(|| {
+                let kind = time.jobs.map_or("any", |jobs| jobs.name());
+                plain(kind.to_owned())
+            }));
+            cells.extend(partitions.then(|| plain(time.partitions.join(","))));
+            cells.push(span(time.seconds));
+            cells.extend(limited.then(|| {
+                let own = cpus(row).filter(|_| time.jobs != Some(Jobs::Gpu));
+                plain(own.unwrap_or_default())
+            }));
+            let quotas = row.gpu.iter().zip(&figures);
+            cells.extend(quotas.map(|((_, quota), &wide)| first(quota.cell(theme, bar, wide))));
+            cells.push(plain(time.preempts.join(",")));
+            cells.push(plain(time.preempted_by.join(",")));
+            cells.push(first(plain(row.priority.to_string())));
+            cells.extend(exempt.then(|| first(span(row.exempt_seconds))));
+            cells.extend(grace.then(|| first(span(row.grace_seconds))));
+            let mark = (row.mine && i == 0).then(|| piece(theme.glyphs.own, Role::Own));
+            grid.framed_row(
+                cells,
+                Frame {
+                    mark,
+                    ..Frame::default()
+                },
+            );
         }
     }
     grid
@@ -200,18 +205,10 @@ fn together(names: &[impl AsRef<str>]) -> String {
 }
 
 /// The limits a person reads. A license is how the site holds a `QoS` to some jobs at a time, not
-/// something a job asks for; but `cpus`, the limit on one that counts CPUs, is so many CPUs.
-fn per_person<'t>(
-    tres: &'t Tres,
-    order: &SiteOrder,
-    cpus: Option<&'t Json>,
-) -> Vec<(&'t str, &'t Json)> {
+/// something a job asks for (the CPUs it counts have their column).
+fn per_person<'t>(tres: &'t Tres, order: &SiteOrder) -> Vec<(&'t str, &'t Json)> {
     let mut items = in_order(tres, order);
     items.retain(|(key, _)| !key.starts_with("license/"));
-    if let Some(cpus) = cpus.filter(|_| !tres.contains_key("cpu")) {
-        let kind = |key: &str| key.split(':').next().unwrap_or(key) < "cpu";
-        items.insert(items.partition_point(|&(key, _)| kind(key)), ("cpu", cpus));
-    }
     items
 }
 
@@ -221,7 +218,7 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
     let line = |head: String, text: String| [piece(head, Role::Part), piece(text, Role::Sub)];
     let mut lines = Vec::new();
     for (name, own) in &model.partition_qos {
-        let limits = per_person(&own.per_user, &model.order, None);
+        let limits = per_person(&own.per_user, &model.order);
         if !limits.is_empty() {
             lines.push(line(
                 format!("On {} (their QoS {name}): ", together(&own.partitions)),
@@ -230,17 +227,11 @@ fn facts(model: &Model) -> Vec<[Piece; 2]> {
         }
     }
     for row in &model.rows {
-        let cpus = model.cpu_key.as_ref().and_then(|key| row.per_user.get(key));
-        let limits = per_person(&row.per_user, &model.order, cpus);
+        let limits = per_person(&row.per_user, &model.order);
         let mut parts = Vec::new();
         if !limits.is_empty() {
             let words = tres_words(&limits, row.threads);
-            let alone = if cpus.is_some() {
-                " in jobs without GPUs"
-            } else {
-                ""
-            };
-            parts.push(format!("at most {words}{alone} per person"));
+            parts.push(format!("at most {words} per person"));
         }
         parts.extend(row.running_jobs.map(|n| jobs(n, "running")));
         parts.extend(row.submitted_jobs.map(|n| jobs(n, "queued")));

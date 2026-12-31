@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use ct_term::grid::{Cell, Column, Frame, Grid, Group};
+use ct_term::grid::{Cell, Column, Frame, Grid, Group, Spare};
 use ct_term::palette::Role;
 use ct_term::theme::{Piece, Style, Theme, piece};
 use ct_text::number::float;
@@ -217,7 +217,9 @@ impl Table<'_> {
         } else {
             columns.push(Column::right("FREE"));
         }
-        let mut grid = Grid::new(self.theme, columns).grouped(groups);
+        let mut grid = Grid::new(self.theme, columns)
+            .grouped(groups)
+            .sparing(&["OFF", "IDLE", "MEMORY", "STATE"].map(Spare::Column));
         for line in &self.lines {
             let Some((prefix, row)) = line else {
                 grid.rule();

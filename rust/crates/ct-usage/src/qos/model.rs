@@ -40,8 +40,27 @@ pub(super) struct Asks<'a> {
     pub(super) site: &'a Site,
 }
 
+/// The two kinds of job: without GPUs, with them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Jobs {
+    Cpu,
+    Gpu,
+}
+
+impl Jobs {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Jobs::Cpu => "CPU",
+            Jobs::Gpu => "GPU",
+        }
+    }
+}
+
 /// The longest --time a job may ask on some of a `QoS`'s partitions; None for no limit.
 pub(super) struct Longest {
+    /// The kind of job these partitions run; None where those of one kind differ, or these run
+    /// both.
+    pub(super) jobs: Option<Jobs>,
     pub(super) partitions: Vec<String>,
     pub(super) seconds: Option<i64>,
     /// What a job there may push aside, and what may push it aside: of its own kind alone where
@@ -220,6 +239,7 @@ impl Partitions {
             found.insert(wall, Vec::new());
         }
         let time = |(minutes, partitions)| Longest {
+            jobs: None,
             partitions,
             seconds: seconds(minutes),
             preempts: Vec::new(),
@@ -357,13 +377,30 @@ impl Beside<'_> {
                 found.entry(lists).or_default().push(partition);
             }
         }
-        let line = |((seconds, preempts, preempted_by), partitions)| Longest {
-            partitions,
-            seconds,
-            preempts,
-            preempted_by,
+        // Where each line is one kind of job and each kind one line, its name says it all.
+        let without = |partitions: &Vec<String>| -> BTreeSet<bool> {
+            let kinds = partitions.iter().map(|name| self.without.contains(name));
+            kinds.collect()
         };
-        found.into_iter().map(line).collect()
+        let kinds: Vec<BTreeSet<bool>> = found.values().map(without).collect();
+        let every: BTreeSet<bool> = kinds.iter().flatten().copied().collect();
+        let named = !self.without.is_empty()
+            && kinds.len() == every.len()
+            && kinds.iter().all(|kinds| kinds.len() == 1);
+        let line = |(((seconds, preempts, preempted_by), partitions), kinds): (
+            (Lists, Vec<String>),
+            BTreeSet<bool>,
+        )| {
+            let jobs = kinds.first().filter(|_| named);
+            Longest {
+                jobs: jobs.map(|&without| if without { Jobs::Cpu } else { Jobs::Gpu }),
+                partitions,
+                seconds,
+                preempts,
+                preempted_by,
+            }
+        };
+        found.into_iter().zip(kinds).map(line).collect()
     }
 
     fn row(&self, qos: &Json, mine: bool, types: &[String]) -> Row {
@@ -432,12 +469,6 @@ impl Model {
                 above.push(qos.get("name").text());
             }
         }
-        let types: IndexSet<String> = list
-            .iter()
-            .flat_map(|qos| gpu_limits(qos).into_keys())
-            .collect();
-        let mut types: Vec<String> = types.into_iter().collect();
-        types.sort_by_cached_key(|kind| order.gpu_type(kind));
         let beside = Beside {
             partitions: Partitions::of(replies, show_all, asks.site),
             threads: replies.nodes.map(partition_threads).unwrap_or_default(),
@@ -449,7 +480,7 @@ impl Model {
             without: without_gpus(asks.site.get("submit_policy")),
         };
         let mut partition_qos = IndexMap::new();
-        let (mut rows, mut hidden) = (Vec::new(), 0);
+        let (mut shown, mut hidden) = (Vec::new(), 0);
         for qos in &list {
             let name = qos.get("name").text();
             let mine = granted.mine.contains(name);
@@ -464,14 +495,24 @@ impl Model {
             } else if !show_all && !granted.anyone.contains(name) {
                 hidden += 1;
             } else {
-                let row = beside.row(qos, mine, &types);
-                let read = replies.partitions.is_some();
-                rows.push(Row {
-                    partitions: row.partitions.filter(|_| read),
-                    ..row
-                });
+                shown.push((qos, mine));
             }
         }
+        // Every GPU type one of them limits, so that each row has the same cells.
+        let types: IndexSet<String> = shown
+            .iter()
+            .flat_map(|(qos, _)| gpu_limits(qos).into_keys())
+            .collect();
+        let mut types: Vec<String> = types.into_iter().collect();
+        types.sort_by_cached_key(|kind| order.gpu_type(kind));
+        let row = |(qos, mine): (&&Json, bool)| {
+            let row = beside.row(qos, mine, &types);
+            Row {
+                partitions: row.partitions.filter(|_| replies.partitions.is_some()),
+                ..row
+            }
+        };
+        let rows = shown.into_iter().map(row).collect();
         let mut teams = Teams::of(
             Some(replies.associations),
             Some(replies.qos),
@@ -563,6 +604,10 @@ fn tres_json(tres: &Tres) -> Json {
 impl Longest {
     fn to_json(&self) -> Json {
         object([
+            (
+                "jobs",
+                self.jobs.map(|jobs| jobs.name().to_lowercase()).into(),
+            ),
             ("partitions", self.partitions.clone().into()),
             ("seconds", self.seconds.into()),
             ("preempts", self.preempts.clone().into()),

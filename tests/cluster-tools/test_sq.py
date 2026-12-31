@@ -129,7 +129,9 @@ class TableTests(unittest.TestCase):
 
     def test_reason_code_and_own_jobs_marked(self):
         text = out("-a", "--ascii", "--no-resources", "--no-users")
-        self.assertRegex(text, r"\(QOSMaxGRESPerJob\)")
+        self.assertRegex(text, r"\(QOSMaxGRESP\S*~ ")
+        wide = out("-a", "--ascii", "--no-resources", "--no-users", "--no-why", "--wide")
+        self.assertIn("(QOSMaxGRESPerJob)", wide)
         self.assertRegex(text, r"(?m)^> +90010 ")
 
     def test_why_is_an_unbroken_tree(self):

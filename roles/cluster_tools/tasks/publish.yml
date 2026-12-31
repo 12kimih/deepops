@@ -189,52 +189,43 @@
     state: absent
   loop: "{{ cluster_tools_retired_shared_dirs }}"
 
-- name: Check for the login banner's directory
-  ansible.builtin.stat:
-    path: "{{ cluster_tools_motd_dir }}"
-  register: cluster_tools_motd_dir_stat
+# Drawn here, with the shared library and its palette, so a login only prints text; on the
+# controller, from the repository's copy, so a preview draws it before the host holds the
+# library.
+- name: Draw the login banner
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -I
+      - -c
+      - "import sys; sys.path.insert(0, sys.argv[1]); from cluster_tools.banner import main; sys.exit(main())"
+      - "{{ cluster_tools_lib_source }}"
+    stdin: >-
+      {{ {'title': cluster_tools_motd_title, 'commands': cluster_tools_motd_commands,
+          'links': cluster_tools_motd_links, 'flavour': cluster_tools_motd_flavour,
+          'color': cluster_tools_motd_color | bool} | to_json }}
+  register: cluster_tools_banner
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+  delegate_to: localhost
+  become: false
+  when: (cluster_tools_motd_title | trim | length) > 0
 
-- name: Configure the login banner
-  when: cluster_tools_motd_dir_stat.stat.isdir | default(false)
-  block:
-    # Drawn here, with the shared library and its palette, so a login only prints text;
-    # on the controller, from the repository's copy, so a preview draws it before the
-    # host holds the library.
-    - name: Draw the login banner
-      ansible.builtin.command:
-        argv:
-          - "{{ ansible_playbook_python }}"
-          - -I
-          - -c
-          - "import sys; sys.path.insert(0, sys.argv[1]); from cluster_tools.banner import main; sys.exit(main())"
-          - "{{ cluster_tools_lib_source }}"
-        stdin: >-
-          {{ {'title': cluster_tools_motd_title, 'commands': cluster_tools_motd_commands,
-              'links': cluster_tools_motd_links, 'flavour': cluster_tools_motd_flavour,
-              'color': cluster_tools_motd_color | bool, 'form': _cluster_tools_motd_form} | to_json }}
-      register: cluster_tools_banner
-      changed_when: false
-      check_mode: false  # read-only; --check needs the result
-      delegate_to: localhost
-      become: false
-      when: (cluster_tools_motd_title | trim | length) > 0
+- name: Publish the login banner
+  ansible.builtin.copy:
+    # A JSON string: Ansible strips a command's trailing newlines.
+    content: "{{ cluster_tools_banner.stdout | from_json }}"
+    dest: "{{ _cluster_tools_banner_hook }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: (cluster_tools_motd_title | trim | length) > 0
 
-    - name: Publish the login banner
-      ansible.builtin.copy:
-        # A JSON string: Ansible strips a command's trailing newlines, and the banner
-        # ends on the blank line that sets "Last login" apart (cluster_tools.banner).
-        content: "{{ cluster_tools_banner.stdout | from_json }}"
-        dest: "{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
-        owner: root
-        group: root
-        mode: "{{ '0755' if _cluster_tools_motd_form == 'script' else '0644' }}"
-      when: (cluster_tools_motd_title | trim | length) > 0
-
-    - name: Remove the login banner
-      ansible.builtin.file:
-        path: "{{ cluster_tools_motd_dir }}/{{ cluster_tools_motd_file }}"
-        state: absent
-      when: (cluster_tools_motd_title | trim | length) == 0
+- name: Remove the login banner
+  ansible.builtin.file:
+    path: "{{ _cluster_tools_banner_hook }}"
+    state: absent
+  when: (cluster_tools_motd_title | trim | length) == 0
 
 # The units decide whether motd-news runs; /etc/default/motd-news only feeds the banner
 # fragment and is missing on some installs that still carry the units. So the units are

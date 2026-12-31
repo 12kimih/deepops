@@ -23,9 +23,13 @@ NOTES = [
     "by a team (Teams) or by the whole QoS (GrpTRES): a limit on the SUM of their running\n"
     "jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpGRES\n"
     "while the cluster looks idle.",
-    "PARTITIONS appears where a partition takes only some QoS (AllowQos), GPU columns for\n"
-    "every GPU type some QoS limits, and EXEMPT and GRACE only once a QoS sets them.",
+    "JOBS appears where a QoS holds CPU jobs (without GPUs) and GPU jobs each to its own\n"
+    "limits, PARTITIONS where a partition takes only some QoS (AllowQos), CPU/USER and a\n"
+    "column for a GPU type where a QoS shown limits it, and EXEMPT and GRACE only once a\n"
+    "QoS sets them. A narrow terminal goes without some: --json has every figure.",
     "Reading the table:\n"
+    "  CPU/USER is how many CPUs one person's CPU jobs may hold on the QoS at once, a CPU\n"
+    "  being a hardware thread.\n"
     "  PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:\n"
     "  every job there is held to it, and its limits are listed under the table.\n"
     "  A GPU figure is the QoS's usage against its quota: every job on that QoS that\n"
@@ -274,9 +278,10 @@ def sides(parts, without):
 
 def by_kind(times, runs, preempts, preempted_by, without):
     """TIMES (times) with what a job preempts and what preempts it on each entry's partitions:
-    {..., "preempts", "preempted_by"}, those of PREEMPTS and PREEMPTED_BY that run jobs of its
+    {"jobs", ..., "preempts", "preempted_by"}, those of PREEMPTS and PREEMPTED_BY that run jobs of its
     kind (RUNS: {QoS: its partitions}). An entry whose partitions differ in it is split. A QoS or
-    a cluster without partitions known has the whole lists."""
+    a cluster without partitions known has the whole lists. "jobs" is the kind of job an entry is
+    of (CPU, GPU), None where partitions of one kind differ or an entry holds both."""
     found = {}
     for entry in times:
         for p in entry["partitions"] or [None]:
@@ -288,10 +293,14 @@ def by_kind(times, runs, preempts, preempted_by, without):
 
             key = (entry["seconds"], beside(preempts), beside(preempted_by))
             found.setdefault(key, []).extend([] if p is None else [p])
-    return [
+    entries = [
         {"partitions": on, "seconds": seconds, "preempts": list(down), "preempted_by": list(up)}
         for (seconds, down, up), on in found.items()
     ]
+    # Where each entry is one kind of job and each kind one entry, its name says it all.
+    kinds = [sides(e["partitions"], without) for e in entries]
+    named = without and [len(k) for k in kinds] == [1] * len(set().union(*kinds))
+    return [{"jobs": min(k) if named else None, **e} for e, k in zip(entries, kinds)]
 
 
 def partition_threads(nodes_data):
@@ -362,7 +371,6 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     for q in qos_list:
         for victim in (q.get("preempt") or {}).get("list") or []:
             preempted_by.setdefault(victim, []).append(q["name"])
-    types = sorted({t for q in qos_list for t in gpu_limits(q)}, key=order.gpu_type)
 
     allowed, assigned, max_time = _partition_qos(parts_data, show_all)
     shown = pools.partitions(parts_data, nodes_data)
@@ -396,9 +404,6 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
             hidden += 1
             continue
         limits = q.get("limits") or {}
-        # Every GPU column, a quota or not, so each row has the same cells; None: no limit.
-        lims = gpu_limits(q)
-        gpu = {t: {"used": used.get((name, t), 0) if usage else None, "limit": lims.get(t)} for t in types}
         wall = (slurm.num(_dig(limits, "max", "wall_clock", "per", "job")) or 0) * 60 or None
         parts, walls = runs(name)
         over = "PARTITION_TIME_LIMIT" in [str(f).upper() for f in q.get("flags") or []]
@@ -420,7 +425,7 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 "preempts": ranked({n for line in lines for n in line["preempts"]}),
                 "preempted_by": ranked({n for line in lines for n in line["preempted_by"]}),
                 "mine": name in mine,
-                "gpu": gpu,
+                "gpu": gpu_limits(q),
                 "max_wall_seconds": wall,
                 "times": lines,
                 "exempt_seconds": slurm.num((q.get("preempt") or {}).get("exempt_time")) or None,
@@ -432,6 +437,11 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
                 },
             }
         )
+    # Every GPU type a QoS shown limits, a quota or not, so each row has the same cells; None: no limit.
+    types = sorted({t for r in rows for t in r["gpu"]}, key=order.gpu_type)
+    for r in rows:
+        used_by = {t: used.get((r["name"], t), 0) if usage else None for t in types}
+        r["gpu"] = {t: {"used": used_by[t], "limit": r["gpu"].get(t)} for t in types}
     of_teams = quota.Teams(assoc_data, qos_data, jobs_data if usage else None)
     return {
         "user": who,
@@ -451,17 +461,30 @@ def build(qos_data, assoc_data, jobs_data, who, usage=True, mine_only=False, sho
     }
 
 
+JOBS_NAMES = {CPU: "CPU", GPU: "GPU", None: "any"}
+
+
 def _table(t, model, bar):
-    rows, types = model["qos"], model["gpu_types"]
+    """The table of the QoS: a line for each kind of job, or for each time their partitions
+    allow, where a QoS differs in it; what holds for the whole QoS on its first line."""
+    rows, types, cpu_key = model["qos"], model["gpu_types"], model["cpu_key"]
+    lines = [time for r in rows for time in r["times"]]
+    kinds = any(time["jobs"] for time in lines) and all(
+        time["jobs"] or len(r["times"]) == 1 for r in rows for time in r["times"]
+    )
+    parts = not kinds and (model.get("partitions_shown", False) or any(len(r["times"]) > 1 for r in rows))
+    cpus = any(cpu_key in r["per_user"]["tres"] for r in rows)
     exempt = any(r["exempt_seconds"] for r in rows)
     grace = any(r["grace_seconds"] for r in rows)
-    # Where the time differs by partition, each line says whose it is.
-    parts = model.get("partitions_shown", False) or any(len(r["times"]) > 1 for r in rows)
-    headers = ["NAME"] + ["PARTITIONS"] * parts + ["PRIORITY", "PREEMPTS", "PREEMPTED BY", *types, "MAX WALL"]
-    headers += ["EXEMPT"] * exempt + ["GRACE"] * grace
-    align = ["l"] + ["l"] * parts + ["r", "l", "l", *["l"] * len(types), "l"] + ["r"] * (exempt + grace)
-    wrap = [headers.index(h) for h in ("PARTITIONS", "PREEMPTS", "PREEMPTED BY") if h in headers]
-    g = Grid(t, headers, align=align, maxw=[NAME_MAX], wrap=wrap)
+    # (header, align) of the columns there are.
+    columns = [("NAME", "l")] + [("JOBS", "l")] * kinds + [("PARTITIONS", "l")] * parts + [("MAX WALL", "r")]
+    columns += [("CPU/USER", "r")] * cpus + [(ty, "l") for ty in types]
+    columns += [("PREEMPTS", "l"), ("PREEMPTED BY", "l"), ("PRIORITY", "r")]
+    columns += [("EXEMPT", "r")] * exempt + [("GRACE", "r")] * grace
+    heads = [h for h, _ in columns]
+    wrap = [heads.index(h) for h in ("PARTITIONS", "PREEMPTS", "PREEMPTED BY") if h in heads]
+    g = Grid(t, heads, align=[a for _, a in columns], maxw=[NAME_MAX], wrap=wrap,
+             drop=("GRACE", "EXEMPT", "PRIORITY", "PREEMPTED BY"))  # fmt: skip
     dot = t.g["dot"]
     figures = {
         ty: max(width(quota_figure(t, r["gpu"][ty]["used"], r["gpu"][ty]["limit"])) for r in rows)
@@ -473,34 +496,33 @@ def _table(t, model, bar):
         def plain(value, style=base):
             return (value, style) if value != dot else (dot, "faint")  # absence is not a value
 
-        def longest(time):
-            return plain(duration(time["seconds"], short=False) if time["seconds"] else dot)
+        def span(seconds):
+            return plain(duration(seconds, short=False) if seconds else dot)
 
-        first, *others = r["times"]
-        cells = [(r["name"], t.c[base] + t.bold if r["mine"] else base)]
-        if parts:
-            cells.append(plain(",".join(first["partitions"]) or dot))
-        cells += [
-            plain(str(r["priority"])),
-            plain(",".join(first["preempts"]) or dot),
-            plain(",".join(first["preempted_by"]) or dot),
-        ]
-        for ty in types:
-            q = r["gpu"][ty]
-            cells.append(quota_cell(t, q["used"], q["limit"], bar, figures[ty]))
-        cells.append(longest(first))
-        if exempt:
-            cells.append(plain(duration(r["exempt_seconds"], short=False) if r["exempt_seconds"] else dot))
-        if grace:
-            cells.append(plain(duration(r["grace_seconds"], short=False) if r["grace_seconds"] else dot))
-        g.row(cells, gutter=(t.g["self"], "self") if r["mine"] else "")
-        for time in others:
-            more = [("", "")] * len(headers)
-            more[headers.index("PARTITIONS")] = plain(",".join(time["partitions"]))
-            more[headers.index("PREEMPTS")] = plain(",".join(time["preempts"]) or dot)
-            more[headers.index("PREEMPTED BY")] = plain(",".join(time["preempted_by"]) or dot)
-            more[headers.index("MAX WALL")] = longest(time)
-            g.row(more)
+        for i, time in enumerate(r["times"]):
+            cells = {
+                "JOBS": plain(JOBS_NAMES[time["jobs"]]),
+                "PARTITIONS": plain(",".join(time["partitions"] or []) or dot),
+                "MAX WALL": span(time["seconds"]),
+                "CPU/USER": plain(
+                    str(r["per_user"]["tres"].get(cpu_key, dot)) if time["jobs"] != GPU else dot
+                ),
+                "PREEMPTS": plain(",".join(time["preempts"]) or dot),
+                "PREEMPTED BY": plain(",".join(time["preempted_by"]) or dot),
+            }
+            if i == 0:
+                cells |= {
+                    "NAME": (r["name"], t.c[base] + t.bold if r["mine"] else base),
+                    "PRIORITY": plain(str(r["priority"])),
+                    "EXEMPT": span(r["exempt_seconds"]),
+                    "GRACE": span(r["grace_seconds"]),
+                }
+                for ty in types:
+                    cells[ty] = quota_cell(t, r["gpu"][ty]["used"], r["gpu"][ty]["limit"], bar, figures[ty])
+            g.row(
+                [cells.get(h, ("", "")) for h in heads],
+                gutter=(t.g["self"], "self") if r["mine"] and not i else "",
+            )
     return g
 
 
@@ -535,11 +557,10 @@ def show(t, model, only_mine=False):
     return "\n".join(out).rstrip() + "\n\n"
 
 
-def _per_person(tres, cpu_key=None):
+def _per_person(tres):
     """TRES limits a person reads: a license is how the site holds a QoS to some jobs at a
-    time, not something a job asks for; but CPU_KEY (_cpu_key) is so many CPUs."""
-    out = {k: v for k, v in tres.items() if not k.startswith("license/")}
-    return {"cpu": tres[cpu_key], **out} if cpu_key in tres else out
+    time, not something a job asks for (the CPUs it counts have their column)."""
+    return {k: v for k, v in tres.items() if not k.startswith("license/")}
 
 
 def facts(model):
@@ -552,10 +573,8 @@ def facts(model):
                           (f"at most {tres_words(limits)} per person.", "sub")])  # fmt: skip
     for r in model["qos"]:
         pu, parts = r["per_user"], []
-        cpu_key = model.get("cpu_key")
-        if tres := _per_person(pu["tres"], cpu_key):
-            alone = " in jobs without GPUs" if cpu_key in pu["tres"] else ""
-            parts.append(f"at most {tres_words(tres, r.get('threads', 1))}{alone} per person")
+        if tres := _per_person(pu["tres"]):
+            parts.append(f"at most {tres_words(tres, r.get('threads', 1))} per person")
         if pu["running_jobs"] is not None:  # 0 is a limit too: none may run
             parts.append(_jobs(pu["running_jobs"], "running"))
         if pu["submitted_jobs"] is not None:

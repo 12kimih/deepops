@@ -48,13 +48,6 @@ class BuildTests(unittest.TestCase):
         self.assertEqual((gpu["a10"]["used"], gpu["a30"]["used"]), (4, 1))
         self.assertEqual(gpu["a10"]["limit"], 14)
 
-    def test_a_cap_on_jobs_without_gpus_is_told_as_cpus(self):
-        per = {"tres": {"license/cpu": 256, "license/high": 1}, "running_jobs": None, "submitted_jobs": None}
-        shown = {"qos": [{"name": "high", "threads": 2, "per_user": per}], "cpu_key": "license/cpu"}
-        said = "".join(text for line in qos.facts(shown) for text, _ in line)
-        self.assertEqual(said, "high: at most 256 CPUs (128 cores) in jobs without GPUs per person.")
-        self.assertEqual(qos.facts({**shown, "cpu_key": None}), [])
-
     def test_each_accounts_job_caps_inherited_as_slurm_applies_them(self):
         """2026-12-14: an account allowed one running job a person, and nothing showed it
         but a pending reason. MaxJobs and MaxSubmitJobs are the user's association's, else
@@ -240,21 +233,74 @@ class TieredTests(unittest.TestCase):
         for without, entry in ((set(), times[0]), ({"cpu"}, {"partitions": [], "seconds": None})):
             self.assertEqual(
                 qos.by_kind([entry], runs, ["low", "medium"], [], without),
-                [{**entry, "preempts": ["low", "medium"], "preempted_by": []}],
+                [{"jobs": None, **entry, "preempts": ["low", "medium"], "preempted_by": []}],
             )
+
+    def test_a_line_is_a_kind_of_job_where_its_partitions_are_of_one_kind(self):
+        """Where one kind of job has two figures, and where partitions run both, the partitions tell
+        the lines apart."""
+        runs = {"low": ["cpu", "a", "b"]}
+
+        def kinds(times, without):
+            return [t["jobs"] for t in qos.by_kind(times, runs, [], [], without)]
+
+        def times(*of):
+            return [{"partitions": on, "seconds": 60 * i} for i, on in enumerate(of)]
+
+        self.assertEqual(kinds(times(["cpu"], ["a", "b"]), {"cpu"}), ["cpu", "gpu"])
+        self.assertEqual(kinds(times(["a", "b"]), {"cpu"}), ["gpu"])
+        self.assertEqual(kinds(times(["cpu"], ["a"], ["b"]), {"cpu"}), [None, None, None])
+        self.assertEqual(kinds(times(["cpu", "a"]), set()), [None])
+
+    def test_each_kind_of_job_has_its_line(self):
+        """Its longest time, the CPUs a person may hold and what may preempt it are its own; what
+        holds for the whole QoS is said once."""
+        m = self.model(cfg={"cpu_job_license": "cpu"})
+        for r in m["qos"]:
+            r["times"] = [
+                {"jobs": "cpu", "partitions": ["cpu"], "seconds": 86400, "preempts": [], "preempted_by": []},
+                {"jobs": "gpu", "partitions": ["big"], "seconds": 7 * 86400, "preempts": ["low"],
+                 "preempted_by": []},
+            ]  # fmt: skip
+        m["qos"][0]["per_user"]["tres"]["license/cpu"] = 256
+        name = m["qos"][0]["name"]
+        shown = lambda cols: [  # noqa: E731
+            ANSI.sub("", x) for x in qos.show(render.Theme(color=False, cols=cols), m).splitlines()
+        ]
+        lines = shown(200)
+        self.assertEqual(lines[1].split()[:5], ["NAME", "JOBS", "MAX", "WALL", "CPU/USER"])
+        at = next(i for i, line in enumerate(lines) if name in line.split())
+        words = lines[at].split()
+        self.assertEqual(words[words.index(name) :][:4], [name, "CPU", "1-00:00:00", "256"])
+        self.assertEqual(lines[at + 1].split(), ["GPU", "7-00:00:00", "-", "low", "-"])
+        self.assertNotIn("PARTITIONS", lines[1])
+        self.assertNotIn(f"{name}: at most", " ".join(lines), "said once, in its column")
+        self.assertLessEqual(max(map(len, shown(60))), 60)
 
     def test_each_figure_stands_beside_its_partitions(self):
         m = self.model()
         low = next(r for r in m["qos"] if r["name"] == "low")
         low["times"] = [
-            {"partitions": ["big"], "seconds": 30 * 86400, "preempts": [], "preempted_by": ["high"]},
-            {"partitions": ["small"], "seconds": 86400, "preempts": ["long"], "preempted_by": []},
+            {
+                "jobs": None,
+                "partitions": ["big"],
+                "seconds": 30 * 86400,
+                "preempts": [],
+                "preempted_by": ["high"],
+            },
+            {
+                "jobs": None,
+                "partitions": ["small"],
+                "seconds": 86400,
+                "preempts": ["long"],
+                "preempted_by": [],
+            },
         ]
         m["partitions_shown"] = False  # said all the same: a figure needs its partitions
         text = ANSI.sub("", qos.show(render.Theme(color=False, cols=200), m)).splitlines()
         at = next(i for i, line in enumerate(text) if " low " in line)
-        self.assertRegex(text[at], r"low +big +10 .* 30-00:00:00$")
-        self.assertEqual(text[at + 1].split(), ["small", "long", "-", "1-00:00:00"])
+        self.assertRegex(text[at], r"low +big +30-00:00:00 .* 10( |$)")
+        self.assertEqual(text[at + 1].split(), ["small", "1-00:00:00", "long", "-"])
         self.assertEqual(text[at].index("big"), text[at + 1].index("small"))
         narrow = ANSI.sub("", qos.show(render.Theme(color=False, cols=30), m)).splitlines()
         at = next(i for i, line in enumerate(narrow) if line.strip() == "low" or line.endswith(" low"))

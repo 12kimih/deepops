@@ -1,11 +1,12 @@
 //! The text a login prints: a title, the commands people should know, and where to find things,
 //! in the one palette of every command.
 //!
-//! It is drawn once, as a host is configured, so a login only prints it: as the text itself,
-//! which `pam_motd` prints, or as a script for `update-motd.d`. There the text stands in a quoted
-//! here-document, so a title that holds $ or a backquote is printed as written and never run.
-//! Every line fits a terminal of 80 columns: a longer text goes on under its own column. A link
-//! is never broken: one longer than the room runs past.
+//! It is drawn as a host is configured, for each width of terminal it differs in, so a login only
+//! prints it: a file of the login shell (/etc/profile.d) prints the one that fits, for no other
+//! part of a login knows how wide the terminal is. There each text stands in a quoted
+//! here-document, so a title that holds $ or a backquote is printed as written and never run. A
+//! longer text goes on under its own column. A link is never broken: one longer than the room runs
+//! past.
 
 use std::process::ExitCode;
 
@@ -22,8 +23,11 @@ use ct_text::chars::is_printable;
 use ct_text::json::{Map, Style as Written, dumps};
 use ct_text::text::repr;
 
-/// The width a terminal opens at: no login may take more for granted.
+/// The width a terminal opens at: a login that cannot tell its own.
 const COLUMNS: usize = 80;
+/// The narrowest terminal drawn for, and how far apart the widths are.
+const NARROW: usize = 40;
+const STEP: usize = 10;
 /// The least a row's text gets beside a long name.
 const ROOM: usize = 20;
 const SETTINGS: Keys<'static> = Keys {
@@ -33,7 +37,6 @@ const SETTINGS: Keys<'static> = Keys {
         ("links", Kind::List),
         ("flavour", Kind::Text),
         ("color", Kind::Flag),
-        ("form", Kind::Text),
     ],
     retired: &[],
 };
@@ -43,26 +46,6 @@ const COMMANDS: &[fn() -> Command] = &[
     crate::qos::command,
     crate::usage::command,
 ];
-
-/// What a banner is written as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Form {
-    Script,
-    Text,
-}
-
-impl Form {
-    fn named(name: &str) -> Result<Self, Failure> {
-        match name {
-            "script" => Ok(Form::Script),
-            "text" => Ok(Form::Text),
-            _ => Err(refused(format!(
-                "form is one of script, text, not {}",
-                repr(name)
-            ))),
-        }
-    }
-}
 
 struct Row {
     name: String,
@@ -146,17 +129,19 @@ impl Banner {
 
     /// The banner as printed, a blank line above it and below: what the login prints next stands
     /// apart.
-    fn draw(&self, theme: &Theme) -> String {
+    fn draw(&self, theme: &Theme, columns: usize) -> String {
         let names = self.rows().map(|row| width(&row.name)).max().unwrap_or(0);
         // A row is three spaces, its name, two spaces and its text.
-        let room = COLUMNS.saturating_sub(5 + names).max(ROOM);
+        let room = columns.saturating_sub(5 + names).max(ROOM);
         let widest = self
             .rows()
             .flat_map(|row| balanced(&row.text, room))
             .map(|line| width(&line))
             .max();
-        // The rule spans the widest row, less its own indent of two.
-        let rule = theme.glyphs.rule.repeat(3 + names + widest.unwrap_or(0));
+        // The rule spans the widest row, less its own indent of two, and no more than the width a
+        // link may run past.
+        let wide = (3 + names + widest.unwrap_or(0)).min(columns - 2);
+        let rule = theme.glyphs.rule.repeat(wide);
         let rule = format!("  {}\n", theme.paint(Role::Rule, &rule));
         let under = " ".repeat(names);
         let drawn = |rows: &[Row], role: Role| -> String {
@@ -189,15 +174,56 @@ impl Banner {
             drawn(&self.commands, Role::Part)
         )
     }
+
+    /// The banner at each width of `STEP` it differs in, from the one all its rows stand on one
+    /// line at down to `NARROW`, the widest first.
+    fn drawn(&self, theme: &Theme) -> Vec<(usize, String)> {
+        let most = |of: fn(&Row) -> &str| self.rows().map(|row| width(of(row))).max().unwrap_or(0);
+        let widest = (5 + most(|row| &row.name) + most(|row| &row.text)).max(NARROW);
+        let mut found: Vec<(usize, String)> = Vec::new();
+        for columns in (NARROW..widest).step_by(STEP).chain([widest]) {
+            let banner = self.draw(theme, columns);
+            if found.last().is_none_or(|(_, last)| *last != banner) {
+                found.push((columns, banner));
+            }
+        }
+        found.reverse();
+        found
+    }
 }
 
-/// The script that prints the banner. Its every line is empty or indented and holds no newline,
-/// so none can read BANNER.
-fn script(banner: &str) -> String {
+/// The login shell's file that prints the banner of the terminal's width, once per login. Every
+/// line of a banner is empty or indented and holds no newline, so none can read BANNER.
+fn script(banners: &[(usize, String)]) -> String {
+    let shown = |banner: &str| format!("cat <<'BANNER'\n{banner}BANNER\n");
+    let (last, wider) = match banners.split_last() {
+        Some(((_, last), wider)) => (last.as_str(), wider),
+        None => ("", banners),
+    };
+    let branch = |(i, (columns, banner)): (usize, &(usize, String))| {
+        let word = if i == 0 { "if" } else { "elif" };
+        format!("{word} [ \"$1\" -ge {columns} ]; then\n{}", shown(banner))
+    };
+    let mut body: String = wider.iter().enumerate().map(branch).collect();
+    body = if body.is_empty() {
+        shown(last)
+    } else {
+        format!("{body}else\n{}fi\n", shown(last))
+    };
     format!(
-        "#!/bin/sh\n\
-         # Printed once per login by update-motd; drawn at deploy time by roles/cluster_tools.\n\
-         cat <<'BANNER'\n{banner}BANNER\n"
+        "# The login banner, drawn at deploy time by roles/cluster_tools for each width of terminal.\n\
+         _cluster_banner() {{\n{body}}}\n\
+         if [ \"${{-#*i}}\" != \"$-\" ] && [ -z \"${{CLUSTER_BANNER_SHOWN-}}\" ] && [ -t 1 ] && [ -n \"${{SSH_TTY-}}\" ] \\\n    \
+         && [ \"$(tty)\" = \"$SSH_TTY\" ] && [ ! -e \"$HOME/.hushlogin\" ]; then\n    \
+         CLUSTER_BANNER_SHOWN=1\n    \
+         export CLUSTER_BANNER_SHOWN\n    \
+         _cluster_columns=$(stty size 2>/dev/null)\n    \
+         _cluster_columns=${{_cluster_columns#* }}\n    \
+         [ \"$_cluster_columns\" -gt 0 ] 2>/dev/null || _cluster_columns={COLUMNS}\n    \
+         _cluster_banner \"$_cluster_columns\"\n    \
+         unset _cluster_columns\n\
+         fi\n\
+         unset -f _cluster_banner\n"
     )
 }
 
@@ -205,7 +231,6 @@ pub fn main(_: Vec<String>) -> ExitCode {
     run_main("banner", || {
         let settings = config::require("-", SETTINGS)?;
         let text = |key: &str| settings.get(key).and_then(Json::as_str);
-        let form = Form::named(text("form").unwrap_or("script"))?;
         let banner = Banner::of(&settings, &Site::load())?;
         let flavour = match text("flavour") {
             None => Flavour::default(),
@@ -221,13 +246,8 @@ pub fn main(_: Vec<String>) -> ExitCode {
         banner.check()?;
         let color = settings.get("color").is_none_or(Json::truthy);
         let theme = Theme::new(flavour, color.then_some(Depth::Direct), false, COLUMNS);
-        let drawn = banner.draw(&theme);
-        let written = match form {
-            Form::Script => script(&drawn),
-            Form::Text => drawn,
-        };
-        // As JSON: what runs this strips the newlines at the end of a command's output, and the
-        // banner's last line is the blank one.
+        let written = script(&banner.drawn(&theme));
+        // As JSON: what runs this strips the newlines at the end of a command's output.
         output::write(&dumps(&Json::Str(written), Written::default()))?;
         Ok(OK)
     })
