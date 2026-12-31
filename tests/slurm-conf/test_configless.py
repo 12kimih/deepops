@@ -445,6 +445,14 @@ class Programs(unittest.TestCase):
             },
         )
 
+    def test_a_run_on_some_hosts_reads_them_as_a_whole_one_does(self):
+        """A compute node knows nothing of the hosts -l leaves out: no key is refused for them."""
+        work = next(t for t in self.TASKS if t["name"].startswith("Read the programs"))
+        release = work["vars"]["_slurm_conf_release"]
+        self.assertEqual(render(release, {"_slurm_wanted": "26.11.1+nodedefaults"}), "26.11.1+nodedefaults")
+        held = {"_slurm_wanted": "26.11.1", "slurm_held_release": "26.05.3"}
+        self.assertEqual(render(release, held), "26.05.3", "the one a site holds back to")
+
     def test_a_missing_program_is_refused_by_name(self):
         check = next(t for t in self.TASKS if t["name"].startswith("Check the programs are installed"))
         found = {"results": [{"item": {"key": "MailProg", "value": "/usr/local/sbin/job-notice"}, "stat": {"exists": False}},

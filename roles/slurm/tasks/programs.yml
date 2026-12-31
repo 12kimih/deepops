@@ -3,8 +3,13 @@
 # installed here: a missing one fails silently at run time (a MailProg whose role never
 # ran sent no job notice, 2026-11-23), so the deploy stops instead, naming it. The
 # value's first word is the program (RebootProgram="/bin/systemctl reboot").
+#
+# As the release the role installs reads it: which older one a host left out of the run may
+# have is the controller's to know (tasks/conf-readers.yml), and a compute node asking it
+# here refused every run with -l the site's keys of a patch.
 - name: Read the programs slurm.conf names for {{ slurm_programs_daemon }}
   vars:
+    _slurm_conf_release: "{{ slurm_held_release | default('') or _slurm_wanted }}"
     _conf: "{{ lookup('ansible.builtin.template', slurm_conf_template) }}"
   ansible.builtin.set_fact:
     _slurm_programs: >-
