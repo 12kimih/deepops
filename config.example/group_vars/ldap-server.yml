@@ -17,6 +17,9 @@
 # through the move: docs/deepops/accounts.md, Moving to LDAP).
 #ldap_server_password_source: ldap
 
+# A password an administrator gave is changed at the first login with it.
+#ldap_server_first_password_change: true
+
 # The password policy of people's accounts (slapo-ppolicy(5) pwdPolicy attributes; empty:
 # none of its checks), and a list of commonly used passwords refused at a change (needs
 # pwdCheckQuality 1 or 2). docs/deepops/accounts.md, Password policy.

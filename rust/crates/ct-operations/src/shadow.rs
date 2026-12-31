@@ -6,6 +6,10 @@
 //! file and the directory both hold gets the file's hash, none where it is locked there; the
 //! others keep what the directory has.
 //!
+//! The directory takes any password root writes for a new one its owner has to change at the next
+//! login (its policy's must-change). These are the people's own, so that mark goes right after
+//! each: `reset_mark` names the attribute it is.
+//!
 //! Hashes go to ldapmodify on its standard input and are never printed or an argument.
 
 use std::collections::HashMap;
@@ -38,6 +42,8 @@ struct Config {
     suffix: String,
     /// The people whose password is the file's.
     logins: Vec<String>,
+    /// The attribute that asks for a new password ("" for none).
+    mark: String,
 }
 
 impl Config {
@@ -51,6 +57,7 @@ impl Config {
             path,
             Keys {
                 needed: &keys,
+                optional: &[("reset_mark", Kind::Text)],
                 ..Keys::default()
             },
         )?);
@@ -76,6 +83,7 @@ impl Config {
             uri: config.get("uri").text().to_owned(),
             suffix: config.get("suffix").text().to_owned(),
             logins: listed.iter().map(|login| login.text().to_owned()).collect(),
+            mark: config.get("reset_mark").text().to_owned(),
         })
     }
 }
@@ -157,7 +165,7 @@ fn changes<'a>(
 }
 
 /// The ldapmodify input of the changes; a replace with no value removes it.
-fn ldif(changes: &[Change<'_>], suffix: &str) -> String {
+fn ldif(changes: &[Change<'_>], suffix: &str, mark: &str) -> String {
     let mut out = Vec::new();
     for (login, password) in changes {
         out.push(format!("dn: uid={login},ou=people,{suffix}"));
@@ -168,6 +176,13 @@ fn ldif(changes: &[Change<'_>], suffix: &str) -> String {
             out.push(format!("userPassword:: {password}"));
         }
         out.extend(["-".to_owned(), String::new()]);
+        // A change of its own: the server sets the mark with the password's.
+        if password.is_some() && !mark.is_empty() {
+            out.push(format!("dn: uid={login},ou=people,{suffix}"));
+            out.push("changetype: modify".to_owned());
+            out.push(format!("replace: {mark}"));
+            out.extend(["-".to_owned(), String::new()]);
+        }
     }
     out.join("\n")
 }
@@ -258,7 +273,7 @@ fn mirror(config: &Config) -> Result<Vec<(String, &'static str)>, Error> {
     if !changes.is_empty() {
         let modify = ["ldapmodify", "-Q", "-Y", "EXTERNAL", "-H", &config.uri];
         Call::new(modify, TIMEOUT)
-            .input(ldif(&changes, &config.suffix))
+            .input(ldif(&changes, &config.suffix, &config.mark))
             .check()?;
     }
     let what = |password: Option<&Password>| match password {

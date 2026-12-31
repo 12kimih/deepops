@@ -16,7 +16,7 @@
            groups=directory_groups_all, netgroups=directory_netgroups, readers=ldap_reader_passwords,
            home_root=people_home_root, shell=people_default_shell,
            exclusive=directory_groups_exclusive, ends=people_login_ends,
-           policy=ldap_server_password_policy, checker=ldap_server_password_checker,
+           policy={'pwdMustChange': ldap_server_first_password_change | bool} | combine(ldap_server_password_policy), checker=ldap_server_password_checker,
            allow_empty=directory_allow_empty,
            host_password=(people_break_glass if break_glass_password | length > 0 else []),
            server=ldap_server_kind, hosts=groups | machines('all')) }}

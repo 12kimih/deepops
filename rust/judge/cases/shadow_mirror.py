@@ -62,6 +62,8 @@ def cases():
         )
 
     add("one changed, one locked, one the same, one in no file")
+    add("each mark taken off", config={**CONFIG, "reset_mark": "pwdReset"})
+    add("no mark named", config={**CONFIG, "reset_mark": ""})
     add("nothing to do", person("carol", "{CRYPT}" + OLD))
     add("nobody in the directory", "")
     add("nobody named", config={**CONFIG, "logins": []})
@@ -107,7 +109,7 @@ def cases():
         add(f"words: {' '.join(args) or 'none'}", args=args)
     wrong = {
         "no uri": {**CONFIG, "uri": ""}, "nothing": {"uri": "", "suffix": "", "logins": []}, "a login of two words": {**CONFIG, "logins": ["a b", "ok", "a,b", "it's", 5, "", None, "a\nb", ["x"]]},
-        "logins an object": {**CONFIG, "logins": {}}, "no logins": {"uri": "x", "suffix": "y"}, "a key nobody reads": {**CONFIG, "x": 1},
+        "logins an object": {**CONFIG, "logins": {}}, "no logins": {"uri": "x", "suffix": "y"}, "a key nobody reads": {**CONFIG, "x": 1}, "a mark of no name": {**CONFIG, "reset_mark": 5},
     }  # fmt: skip
     for name, config in wrong.items():
         add(f"config: {name}", config=config)
@@ -137,6 +139,9 @@ BREAKS = [
     ("shadow_mirror", "        if todo:\n", "        if True:\n"),
     ("shadow_mirror", 'name.lower() == "uid"', 'name == "uid"'),
     ("shadow_mirror", "values.append(value.strip())", "values = [value.strip()]"),
+    ("shadow_mirror", "if password and mark:", "if mark:"),
+    ("shadow_mirror", 'f"replace: {mark}", "-"', 'f"delete: {mark}", "-"'),
+    ("shadow_mirror", 'cfg.get("reset_mark", "")', '""'),
     ("shadow_mirror", 'why = f"exit {e.returncode}"', 'why = f"exit {e.stderr}"'),
     ("shadow_mirror", "        asked = SHADOW\n", ""),
     ("shadow_mirror", '            asked = "ldapmodify"\n', ""),

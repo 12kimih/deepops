@@ -384,7 +384,8 @@ lines on each.
 ### Password policy
 
 The overlay is always on; with `ldap_server_password_policy` empty (the default) it
-checks nothing but `pwdEndTime`. Its settings are `pwdPolicy` attributes
+checks nothing but `pwdEndTime` and that a password an administrator gave is changed
+([First passwords](#first-passwords)). Its settings are `pwdPolicy` attributes
 (`slapo-ppolicy(5)`); the documented ones that matter here:
 
 | Setting | What a person sees |
@@ -428,6 +429,24 @@ into a scratch directory with `slapadd`, and the same metrics as the Slurm backu
 and the same alerts (`LdapBackupFailed`, `LdapBackupStale`, `LdapBackupRestoreTestFailed`,
 `LdapBackupRestoreTestStale`).
 A destination holds every password hash: choose one only administrators can read.
+
+### First passwords
+
+A password an administrator gave, a person's first one or one for someone who lost theirs
+(`directory-password`), is theirs alone only once they chose their own. The directory lets
+such an account do nothing but change it (`ldap_server_first_password_change`, on by
+default: the policy's `pwdMustChange`, 389's `passwordMustChange`):
+
+- `ssh` with that password, in a terminal, says it has expired, asks for it once more and
+  for a new one twice, and closes. The next login takes the new one, on every host.
+- Without a terminal (`scp`, `rsync`, `ssh host command`, an editor over SSH) the login is
+  refused until then: the first login is a plain `ssh`.
+- A login by SSH key binds as no one and is never asked.
+
+Nobody who has a password already is asked, and passwords do not grow old. The servers mark
+any password root writes, so `directory-shadow-mirror`, which writes people's own, takes the
+mark off after each. By hand it is the attribute `pwdReset` (389: `passwordExpirationTime`)
+of the person's entry.
 
 ### On Rocky Linux: 389 Directory Server
 
@@ -710,7 +729,8 @@ someone taken off it is removed from Grafana at the next deploy.
   follow within `sssd_client_cache_timeout` (ten minutes), or at once after
   `sss_cache -E`.
 - **A new person's first password** is made at the end of `people.py add --apply`, shown
-  once, for the administrator to hand over; they change it with `passwd` on any node. Each
+  once, for the administrator to hand over; the first login with it asks for one of their
+  own ([First passwords](#first-passwords)). Each
   deploy names who may log in and still has none, asked of the directory itself. For someone
   who lost theirs, on the directory's server:
 

@@ -60,6 +60,17 @@ class Mirror(unittest.TestCase):
         self.assertEqual(second.splitlines(), [f"dn: uid=bob,ou=people,{SUFFIX}", "changetype: modify",
                                                "replace: userPassword", "-"])  # fmt: skip
 
+    def test_a_password_of_their_own_is_not_asked_to_be_changed(self):
+        """The server marks each password root writes; the change after it takes that off,
+        for one with a password alone."""
+        text = sm.ldif([("alice", "{CRYPT}" + NEW), ("bob", None)], SUFFIX, "pwdReset")
+        records = [r.splitlines() for r in text.strip().split("\n\n")]
+        self.assertEqual(
+            [r[0].split(",")[0] + " " + r[2] for r in records],
+            ["dn: uid=alice replace: userPassword", "dn: uid=alice replace: pwdReset", "dn: uid=bob replace: userPassword"],
+        )  # fmt: skip
+        self.assertEqual(records[1][3:], ["-"], "no value: the attribute goes")
+
     def test_a_run_names_people_and_never_a_hash(self):
         calls = []
 

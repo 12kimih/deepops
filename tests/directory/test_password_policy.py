@@ -26,9 +26,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+sys.path.insert(0, str(ROOT / "roles/cluster_tools_lib/files"))
 import bounds  # noqa: E402
 import host_guard  # noqa: E402
 import throwaway_slapd  # noqa: E402
+from cluster_tools import shadow_mirror  # noqa: E402
 
 SUFFIX = "dc=example,dc=internal"
 ALICE = f"uid=alice,ou=people,{SUFFIX}"
@@ -133,6 +135,31 @@ class Policy(Server, unittest.TestCase):
             [line for line in services if line.startswith("pwd")], ["pwdAttribute: userPassword"]
         )
 
+    def test_a_password_the_operator_gave_is_changed_before_anything_else(self):
+        def looks(password):
+            return self.server.run("ldapsearch", "-x", "-H", self.server.ldapi, "-D", ALICE, "-w", password, "-LLL",
+                                   "-s", "base", "-b", ALICE, "uid", check=False)  # fmt: skip
+
+        refused = looks(self.password)
+        self.assertEqual(refused.returncode, 50, refused.stderr)
+        self.assertIn("modify password", refused.stderr)
+        self.assertEqual(self.bind(ALICE, self.password), 0, "the bind itself says it alone")
+        self.assertEqual(self.change("Her-own-pass-1").returncode, 0)
+        self.assertEqual(looks("Her-own-pass-1").returncode, 0)
+        again = self.server.play(TASKS, variables(self.policy, **self.extra()))
+        self.assertIn("changed=0", recap(again))
+        self.assertEqual(looks("Her-own-pass-1").returncode, 0, "a deploy asks nobody who chose their own")
+
+    def test_the_mirrors_change_takes_the_mark_off(self):
+        """directory-shadow-mirror writes a person's own hash (cluster_tools.shadow_mirror)."""
+        hashed = subprocess.run(["openssl", "passwd", "-6", "Her-old-pass-1"], capture_output=True, text=True,
+                                check=True, timeout=bounds.CHILD).stdout.strip()  # fmt: skip
+        ldif = shadow_mirror.ldif([("alice", f"{{CRYPT}}{hashed}")], SUFFIX, "pwdReset")
+        self.server.run("ldapmodify", "-Q", "-Y", "EXTERNAL", "-H", self.server.ldapi, input=ldif)
+        done = self.server.run("ldapsearch", "-x", "-H", self.server.ldapi, "-D", ALICE, "-w", "Her-old-pass-1", "-LLL",
+                               "-s", "base", "-b", ALICE, "uid", check=False)  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_the_tenth_failed_bind_in_a_row_locks_until_the_duration_passes(self):
         for _ in range(9):
             self.assertEqual(self.bind(ALICE, "wrong-password"), 49)
@@ -198,7 +225,7 @@ class Policy(Server, unittest.TestCase):
 
 @unittest.skipIf(WHY, WHY)
 class NoPolicy(Server, unittest.TestCase):
-    """The default, an empty policy: none of its checks applies."""
+    """An empty policy: none of its checks applies."""
 
     policy = {}
 

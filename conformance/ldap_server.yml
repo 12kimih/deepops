@@ -113,6 +113,12 @@ upstreams:
         source: https://www.openldap.org/doc/admin26/overlays.html
         code: [roles/ldap_server/vars/main.yml#ldap_server_slapd_config, plugins/filter/directory.py#POLICY_ATTRIBUTES, tests/directory/test_password_policy.py]
         verdict: conforms
+      - id: first-password-change
+        text: 'pwdMustChange "specifies whether users must change their passwords when they first bind to the directory after a password is set or reset by the administrator". The entry''s pwdReset holds that; without pwdMustChange it asks nothing (tried, 2.6.10), and with it the overlay sets it at any password root writes. The policy has it (ldap_server_first_password_change); directory-shadow-mirror, which writes people''s own passwords as root, removes pwdReset after each.'
+        source: "man:slapo-ppolicy(5)"
+        code: [roles/ldap_server/defaults/main.yml#ldap_server_first_password_change, roles/ldap_server/tasks/directory.yml#Make the directory match the roster, roles/cluster_tools_lib/files/cluster_tools/shadow_mirror.py#reset_mark, tests/directory/test_password_policy.py]
+        expect: {ldap_server_first_password_change: true}
+        verdict: conforms
       - id: check-module
         text: 'slapd-contrib''s ppm (slapm-ppm(5), OpenLDAP 2.6) is loaded by olcPPolicyCheckModule and enabled per policy with objectClass pwdPolicyChecker, pwdUseCheckModule TRUE and its configuration in pwdCheckModuleArg; "If for some reasons, any parameter is not found, it will be given its default value", and minQuality defaults to 3, so the role sets minQuality 0. With useCracklib 1 it refuses what FascistCheck refuses against cracklibDict (<prefix>.pwd, .pwi, .hwm, made by cracklib-format and cracklib-packer, cracklib-format(8)). The module runs only "if pwdCheckQuality is set to one (1) or two (2)" (slapo-ppolicy(5)). Ubuntu''s AppArmor profile for slapd reads /etc/ldap/** only, so the dictionary is there.'
         source: "man:slapm-ppm(5)"
@@ -304,6 +310,12 @@ upstreams:
         text: 'Local policies (nsslapd-pwpolicy-local on) are passwordPolicy entries a user names with pwdpolicysubentry; pw.c loads the entry by that DN wherever it is, starting from pwpolicy_init_defaults (libglobs.c), whose defaults differ from slapo-ppolicy''s: passwordMaxFailure 3, passwordResetFailureCount 600, passwordUnlock on with passwordLockoutDuration 3600, passwordMinLength 8 and passwordMinCategories 3 with syntax checking. The role maps each pwdPolicy setting onto its 389 attribute within the ranges cn=config gives (passwordMinLength 2 to 512, passwordInHistory 0 to 24, durations up to 2147483647), declares every one so a dropped setting is removed, sets ppolicy''s meaning where a setting is left out, and refuses the run for the settings 389 has none for.'
         source: "https://docs.redhat.com/en/documentation/red_hat_directory_server/13/secure-configure_global_and_local_password_policies"
         code: [plugins/filter/directory.py#DIRSRV_POLICY, plugins/filter/directory.py#_dirsrv_policy, roles/ldap_server/vars/main.yml#ldap_server_dirsrv_config, tests/directory/test_dirsrv.py]
+        verdict: conforms
+      - id: dirsrv-first-password-change
+        text: 'With passwordMustChange, pw.c sets pwdReset TRUE and passwordExpirationTime 0 (1970) on an entry whose password someone else wrote (update_pw_info), and the bind answers "Password must be changed" and refuses every other operation until the owner changed it. passwordExpirationTime is what asks (tried on Rocky Linux 9: removed, the owner logs in though pwdReset stays), so directory-shadow-mirror removes that one.'
+        source: "https://github.com/389ds/389-ds-base/blob/389-ds-base-2.9.0/ldap/servers/slapd/pw.c"
+        code: [roles/ldap_server/defaults/main.yml#ldap_server_first_password_change, roles/ldap_server/vars/main.yml#ldap_server_reset_mark, plugins/filter/directory.py#DIRSRV_POLICY]
+        expect: {ldap_server_first_password_change: true}
         verdict: conforms
       - id: dirsrv-lockout-message
         text: 'A locked account''s bind is answered with constraint violation, "Exceed password retry limit. Please try later." (or "Contact system administrator to reset."), so 389 tells the client the account is locked, where slapd with ppolicy_use_lockout off does not.'

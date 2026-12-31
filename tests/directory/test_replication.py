@@ -65,6 +65,16 @@ class TwoServers(unittest.TestCase):
             time.sleep(0.5)
         return False
 
+    def marked(self, server, want):
+        """Does SERVER ask alice for a new password, WANT or not, within a while?"""
+        for _ in range(40):
+            out = server.run("ldapsearch", "-Q", "-LLL", "-Y", "EXTERNAL", "-H", server.ldapi, "-s", "base",
+                             "-b", ALICE, "pwdReset").stdout  # fmt: skip
+            if ("pwdReset: TRUE" in out) == want:
+                return True
+            time.sleep(0.5)
+        return False
+
     def test_a_joining_server_copies_the_tree_and_each_follows_the_other(self):
         self.a.play(TASKS, self.a.vars)
         self.set_password(self.a, "first-Pass-1")
@@ -79,6 +89,13 @@ class TwoServers(unittest.TestCase):
         )
         self.set_password(self.a, "third-Pass-3")
         self.assertTrue(self.binds(self.b, "third-Pass-3"))
+        self.assertTrue(
+            self.marked(self.b, True), "a password an administrator gave is to be changed anywhere"
+        )
+        self.b.run("ldappasswd", "-x", "-H", self.b.ldapi, "-D", ALICE, "-w", "third-Pass-3", "-a", "third-Pass-3",
+                   "-s", "her-own-Pass-4")  # fmt: skip
+        self.assertTrue(self.marked(self.a, False), "changed on one server, nobody asks again on another")
+        self.assertTrue(self.binds(self.a, "her-own-Pass-4"))
         self.assertEqual(self.changed(self.a.play(TASKS, self.a.peered)), "0")
         self.assertEqual(self.changed(self.b.play(TASKS, joining)), "0")
 

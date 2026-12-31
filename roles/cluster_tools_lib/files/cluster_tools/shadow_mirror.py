@@ -10,6 +10,10 @@ deploy runs it, and a path unit whenever the file changes, so whoever asks the d
 the file's hash, none where it is locked there; the others (one whose local copy was
 retired, playbooks/utilities/retire-local-accounts.yml) keep what the directory has.
 
+The directory takes any password root writes for a new one its owner has to change at the
+next login (its policy's must-change). These are the people's own, so that mark goes right
+after each: reset_mark names the attribute it is.
+
 Hashes go to ldapmodify on its standard input and are never printed or an argument.
 Runs as root on the directory server (ldapi, SASL EXTERNAL). Python 3.9 or newer,
 standard library only.
@@ -22,6 +26,7 @@ from pathlib import Path
 from . import config, proc
 
 CONFIG_KEYS = {"uri": str, "suffix": str, "logins": list}
+CONFIG_OPTIONAL = {"reset_mark": str}
 SHADOW = Path("/etc/shadow")
 TIMEOUT = 60  # seconds for one LDAP command over the local socket
 
@@ -33,7 +38,7 @@ def ldap_password(hash_):
 
 
 def load_config(path):
-    cfg = config.require(path, CONFIG_KEYS)
+    cfg = config.require(path, CONFIG_KEYS, CONFIG_OPTIONAL)
     problems = [f"{name} is not set" for name in ("uri", "suffix") if not cfg[name]]
     problems += [f"not a login: {n!r}" for n in cfg["logins"]
                  if not isinstance(n, str) or not n or set(n) & set(" ,=+\"\\<>;#\n:")]  # fmt: skip
@@ -76,14 +81,17 @@ def changes(logins, source, have):
     ]
 
 
-def ldif(todo, suffix):
-    """The ldapmodify input of TODO (changes()); a replace with no value removes it."""
+def ldif(todo, suffix, mark=""):
+    """The ldapmodify input of TODO (changes()); a replace with no value removes it. MARK is
+    the attribute that asks for a new password (reset_mark; "" for none)."""
     out = []
     for login, password in todo:
         out += [f"dn: uid={login},ou=people,{suffix}", "changetype: modify", "replace: userPassword"]
         if password:
             out.append(f"userPassword:: {base64.b64encode(password.encode()).decode()}")
         out += ["-", ""]
+        if password and mark:  # a change of its own: the server sets it with the password's
+            out += [f"dn: uid={login},ou=people,{suffix}", "changetype: modify", f"replace: {mark}", "-", ""]
     return "\n".join(out)
 
 
@@ -110,7 +118,7 @@ def main(argv=None):
         if todo:
             asked = "ldapmodify"
             proc.run([asked, *common], timeout=TIMEOUT, capture_output=True, text=True,
-                     input=ldif(todo, cfg["suffix"]))  # fmt: skip
+                     input=ldif(todo, cfg["suffix"], cfg.get("reset_mark", "")))  # fmt: skip
     except (proc.CalledProcessError, proc.TimeoutExpired, OSError) as e:
         # Its command line holds no hash; its input and output might.
         why = f"exit {e.returncode}" if isinstance(e, proc.CalledProcessError) else type(e).__name__

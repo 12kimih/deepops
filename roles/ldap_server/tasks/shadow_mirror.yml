@@ -21,7 +21,7 @@
     owner: root
     group: root
     mode: "0600"
-    content: "{{ {'uri': ldap_server_uri, 'suffix': ldap_suffix,
+    content: "{{ {'uri': ldap_server_uri, 'suffix': ldap_suffix, 'reset_mark': ldap_server_reset_mark[ldap_server_kind],
                   'logins': people | directory_mirrored(people_break_glass if break_glass_password | length > 0 else [])}
                  | to_nice_json }}\n"
     validate: "{{ cluster_tools_lib_config_validate }} cluster_tools.shadow_mirror %s"

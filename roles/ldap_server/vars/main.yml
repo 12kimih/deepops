@@ -5,6 +5,8 @@
 # (docs/deepops/accounts.md); what differs is below, by kind.
 ldap_server_kinds: {Debian: openldap, RedHat: 389ds}
 ldap_server_kind: "{{ ldap_server_kinds.get(ansible_facts.os_family, '') }}"
+# The attribute that asks a person for a new password (pwdMustChange, passwordMustChange).
+ldap_server_reset_mark: {openldap: pwdReset, 389ds: passwordExpirationTime}
 ldap_server_openldap: "{{ ldap_server_kind == 'openldap' }}"
 
 # The server's unit, and where root reaches it (ldapi, SASL EXTERNAL: slapd's operator,
