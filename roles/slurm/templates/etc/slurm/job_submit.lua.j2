@@ -354,12 +354,19 @@ for _, types in pairs(GPU_LICENSES) do
 end
 if CPU_JOB_LICENSE ~= "" then LICENSED[CPU_JOB_LICENSE] = true end
 
--- Whether QOS, as named with --qos, is one an interactive GPU session may run on.
+-- Whether QOS, as named with --qos, is one an interactive GPU session may run on; of several
+-- ("high,low"), whether each is, since Slurm runs the session on any of them.
 local function interactive_qos(qos)
-    for _, pattern in ipairs(INTERACTIVE_GPU_QOS) do
-        if qos ~= nil and string.find(qos, pattern) then return true end
+    local named = false
+    for one in string.gmatch(qos or "", "[^,]+") do
+        local taken = false
+        for _, pattern in ipairs(INTERACTIVE_GPU_QOS) do
+            taken = taken or string.find(one, pattern) ~= nil
+        end
+        if not taken then return false end
+        named = true
     end
-    return false
+    return named
 end
 
 -- How a user names a QoS an interactive GPU session runs on: the one there is, or a choice.
@@ -804,42 +811,43 @@ end
 
 -- The GPU counts per node PARTITION (a comma-separated list) takes: the job's QoS's own
 -- (GPUS_PER_NODE_BY_QOS) wherever it runs, else each GPU partition's own
--- (GPUS_PER_NODE_BY_PARTITION), else GPUS_PER_NODE. Of several partitions, only the
+-- (GPUS_PER_NODE_BY_PARTITION), else GPUS_PER_NODE. Of several partitions or QoS, only the
 -- counts every one of them takes, since Slurm may start the job in any. Returns
--- {count = true}, or nil when no rule applies; an empty table when the partitions share
--- no count.
+-- {count = true}, or nil when no rule applies; an empty table when they share no count.
 local function allowed_gpus(partition, qos)
-    local own_qos = qos ~= nil and GPUS_PER_NODE_BY_QOS[qos] or nil
-    if own_qos ~= nil and #own_qos > 0 then
-        local allowed = {}
-        for _, n in ipairs(own_qos) do allowed[n] = true end
-        return allowed
-    end
     local allowed = nil
-    for name in string.gmatch(partition or "", "[^,]+") do
-        local counts = GPUS_PER_NODE_BY_PARTITION[name] or GPUS_PER_NODE
-        if #counts > 0 then
-            local own = {}
-            for _, n in ipairs(counts) do
-                if allowed == nil or allowed[n] then own[n] = true end
-            end
-            allowed = own
+    local function also(counts)
+        if #counts == 0 then return end
+        local own = {}
+        for _, n in ipairs(counts) do
+            if allowed == nil or allowed[n] then own[n] = true end
         end
+        allowed = own
     end
-    if allowed == nil and not is_nonempty(partition) and #GPUS_PER_NODE > 0 then
-        allowed = {}
-        for _, n in ipairs(GPUS_PER_NODE) do allowed[n] = true end
+    local by_partition = not is_nonempty(qos)
+    for one in string.gmatch(qos or "", "[^,]+") do
+        local own = GPUS_PER_NODE_BY_QOS[one] or {}
+        also(own)
+        by_partition = by_partition or #own == 0
+    end
+    if not by_partition then return allowed end
+    if not is_nonempty(partition) then also(GPUS_PER_NODE) end
+    for name in string.gmatch(partition or "", "[^,]+") do
+        also(GPUS_PER_NODE_BY_PARTITION[name] or GPUS_PER_NODE)
     end
     return allowed
 end
 
 -- The rule PARTITION holds a job to, as the user is told it.
 local function gpu_counts_said(partition, qos)
-    local own_qos = qos ~= nil and GPUS_PER_NODE_BY_QOS[qos] or nil
-    if own_qos ~= nil and #own_qos > 0 then
-        return string.format("QoS %s takes %s GPUs per node.", qos, table.concat(own_qos, " or "))
-    end
     local said = {}
+    for one in string.gmatch(qos or "", "[^,]+") do
+        local own = GPUS_PER_NODE_BY_QOS[one]
+        if own ~= nil and #own > 0 then
+            said[#said + 1] = string.format("%s takes %s", one, table.concat(own, " or "))
+        end
+    end
+    if #said > 0 then return string.format("QoS %s GPUs per node.", table.concat(said, ", ")) end
     for name in string.gmatch(partition or "", "[^,]+") do
         local counts = GPUS_PER_NODE_BY_PARTITION[name]
         if counts ~= nil and #counts > 0 then
@@ -1757,12 +1765,18 @@ end
 
 -- Whether one person, or one account, may ever hold what a job on QOS asks for: CPUS of a
 -- CPU-only job (QOS_JOBS), GPUS of type GTYPE of a job on ACCOUNT (ACCOUNT_GPUS). Slurm holds
--- them to it all the same, a larger job waiting without end or refused by a bare reason.
+-- them to it all the same, a larger job waiting without end or refused by a bare reason. Of
+-- several QoS one that takes the CPUs is enough; GPUs so counted name one alone
+-- (check_counted_alone).
 local function check_ever_fits(qos, account, cpus, gtype, gpus)
-    local cpu = (QOS_JOBS[qos or ""] or {}).cpu
-    if cpus ~= nil and cpu ~= nil and cpu.cpus ~= nil and cpus > cpu.cpus then
+    local widest, of = nil, nil
+    for one in string.gmatch(cpus ~= nil and qos or "", "[^,]+") do
+        local most = ((QOS_JOBS[one] or {}).cpu or {}).cpus or math.huge
+        if widest == nil or most > widest then widest, of = most, one end
+    end
+    if widest ~= nil and cpus > widest then
         slurm.log_user("One person's CPU-only jobs hold at most %d CPUs at once on QoS '%s'; this one " ..
-                       "asks for %d. Ask for fewer, or name a QoS that takes more.", cpu.cpus, qos, cpus)
+                       "asks for %d. Ask for fewer, or name a QoS that takes more.", widest, of, cpus)
         return slurm.ERROR
     end
     local most = ((ACCOUNT_GPUS[account or ""] or {})[qos or ""] or {})[gtype or ""]
@@ -1777,13 +1791,19 @@ end
 
 -- A job of several QoS to try ("high,low") runs on the first that has room, and its licenses
 -- stay what they were when it was submitted: on a QoS whose GPUs an account is held to
--- (GPU_LICENSES), beside another, they would be wrong on one of the two.
+-- (GPU_LICENSES), or whose jobs are counted (QOS_LICENSES), beside another, they would be wrong
+-- on one of the two.
 local function check_counted_alone(qos)
     if not string.find(qos or "", ",", 1, true) then return slurm.SUCCESS end
     for one in string.gmatch(qos, "[^,]+") do
         if GPU_LICENSES[one] ~= nil then
             slurm.log_user("A GPU job names QoS '%s' alone, not in a list (%s): its GPUs count for " ..
                            "your account's limit there. Choose one and submit again.", one, qos)
+            return slurm.ERROR
+        end
+        if QOS_LICENSES[one] ~= nil then
+            slurm.log_user("A GPU job names QoS '%s' alone, not in a list (%s): its jobs are counted " ..
+                           "there. Choose one and submit again.", one, qos)
             return slurm.ERROR
         end
     end
@@ -2207,9 +2227,11 @@ local function job_modify(job_desc, job_rec, part_list, modify_uid)
             if gpu_type == nil then
                 local types = gpu_types_of_partition(partition)
                 if #types > 1 then return reject_several_types(partition, types, largest_count(req)) end
-                return handle_untypeable(partition, largest_count(req))
+                local rc = handle_untypeable(partition, largest_count(req))
+                if rc ~= slurm.SUCCESS then return rc end
+            else
+                stamp_gpu_type(job_desc, req, gpu_type)
             end
-            stamp_gpu_type(job_desc, req, gpu_type)
         end
     end
 

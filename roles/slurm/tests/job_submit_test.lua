@@ -1662,13 +1662,14 @@ do
          'local ACCOUNT_GPUS = { ["a1"] = { ["high"] = { ["a100"] = { 8, "a" }, ["h100"] = { 0, "a" } } } }')
     swap("local RENAMED_QOS%s*=%s*{.-\n}",
          'local RENAMED_QOS = { ["high_a"] = { qos = "high" }, ["proj"] = { qos = "high", account = "p" } }')
-    with_site([[
+    local site = [[
 local CPU_PARTITIONS        = "cpu"
 local DEFAULT_GPU_TYPE      = "a100"
 local GPU_TYPE_TO_PARTITION = { ["a100"] = "gpu-a100", ["h100"] = "gpu-h100" }
 local STRICT_GPU_TYPE = true
 local FORCE_GPU_PARTITION = true
-local GPU_JOBS_USE_DEFAULTS = false]])
+local GPU_JOBS_USE_DEFAULTS = false]]
+    with_site(site)
     local function job(d) d.default_qos = d.default_qos or "low"; d.default_account = "a1"; return d end
 
     -- 1. The kinds of job a tier takes, and the longest of each.
@@ -1747,6 +1748,45 @@ local GPU_JOBS_USE_DEFAULTS = false]])
     check("AA5 counted no more", t.licenses, "")
     waits.qos, waits.licenses, waits.tres_fmt_req_str = "low", "", "gres/gpu=16,gres/gpu:a100=16"
     check("AA5 to a tier that could never start it", modify({qos = "high"}, waits), slurm.ERROR)
+
+    -- 6. A job of several QoS is held to the rules of each: the list as one name knew none.
+    local cpus = function(qos, n) return job({qos = qos, num_tasks = n // 2, cpus_per_task = 2, time_limit = 60}) end
+    check("AA6 more CPUs than either takes", submit(cpus("high,medium", 300)), slurm.ERROR)
+    check("AA6 told by the one that takes most", logged("at most 256 CPUs at once on QoS 'medium'"), true)
+    check("AA6 one that takes them is enough", submit(cpus("high,medium", 200)), slurm.SUCCESS)
+    check("AA6 and one without a limit", submit(cpus("low,high", 300)), slurm.SUCCESS)
+    swap("local GPUS_PER_NODE_BY_QOS%s*=%s*{.-\n}", 'local GPUS_PER_NODE_BY_QOS = { ["debug"] = { 1 }, ["big"] = { 4, 8 } }')
+    with_site(site)
+    local gpus = function(qos, n) return job({qos = qos, gres = "gpu:a100:" .. n}) end
+    for _, case in ipairs({{"debug", 4, false}, {"debug,low", 4, false}, {"low,debug", 1, true}, {"big,low", 2, false},
+                           {"big,low", 4, true}, {"big,debug", 1, false}, {"low", 2, true}}) do
+        check(string.format("AA6 %d GPUs on %s", case[2], case[1]), submit(gpus(case[1], case[2])),
+              case[3] and slurm.SUCCESS or slurm.ERROR)
+    end
+    submit(gpus("big,debug", 2))
+    check("AA6 told of each", logged("QoS big takes 4 or 8, debug takes 1 GPUs per node"), true)
+    swap("local QOS_LICENSES%s*=%s*{.-\n}", 'local QOS_LICENSES = { ["debug"] = "debug" }')
+    with_site(site)
+    t = gpus("debug", 1)
+    check("AA6 a counted one alone", submit(t), slurm.SUCCESS)
+    check("AA6 is counted", t.licenses, "debug:1")
+    check("AA6 beside another it would not be", submit(gpus("debug,low", 1)), slurm.ERROR)
+    swap("local INTERACTIVE_GPU_QOS%s*=%s*{[^}]*}", 'local INTERACTIVE_GPU_QOS = { "^big", "^urgent" }')
+    with_site(site)
+    local session = function(qos) t = gpus(qos, 4); t.script = nil; return submit(t) end
+    check("AA6 a session on two it may use", session("urgent,big"), slurm.SUCCESS)
+    check("AA6 and not on one it may not", session("big,low"), slurm.ERROR)
+
+    -- 7. GPUs of no type in an update are held to every later rule, where the site takes them at all.
+    with_site([[
+local CPU_PARTITIONS        = "cpu"
+local DEFAULT_GPU_TYPE      = ""
+local GPU_TYPE_TO_PARTITION = { ["a100"] = "gpu-a100" }
+local STRICT_GPU_TYPE = false
+local FORCE_GPU_PARTITION = false
+local GPU_JOBS_USE_DEFAULTS = true]])
+    local cpu_job = {partition = "cpu", account = "a1", qos = "low", job_state = 0, time_limit = 600}
+    check("AA7 GPUs added to a job without", modify({tres_per_node = "gres/gpu=4"}, cpu_job), slurm.ERROR)
     PLUGIN = saved
 end
 
