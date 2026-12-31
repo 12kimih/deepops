@@ -480,7 +480,7 @@ def disk_line(disk):
     used = disk["size"] - disk["avail"]
     line = f"`{bar(100 * used / disk['size'])}` {size(disk['avail'])} free of {size(disk['size'])}"
     if disk["avail_before"] is not None:
-        line += f", {change(used, disk['size'] - disk['avail_before'])} in a day"
+        line += f", used {change(used, disk['size'] - disk['avail_before'])} in a day"
     return line
 
 

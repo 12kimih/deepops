@@ -234,7 +234,7 @@ class RenderTests(unittest.TestCase):
         # A part per filesystem, its gauge, then its people as bullets,
         # named as text (the status channel mentions no one).
         login = body[body.index("login:/\n") : body.index("nfs:/home\n")]
-        self.assertIn("`████████░░  75%` 100G free of 400G, +10G in a day", login)
+        self.assertIn("`████████░░  75%` 100G free of 400G, used +10G in a day", login)
         self.assertIn(f"{disk_report.PAST_TITLE}\n- :red_circle: bob: 21G (over the limit 20G)", login)
         self.assertIn("- :large_orange_circle: alice: 18G (over the warning level 15G, limit 20G)", login)
         # The largest users first, then everyone past a level.

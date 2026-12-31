@@ -56,7 +56,7 @@ impl Disk {
         let mut line = format!("`{gauge}` {} free of {}", size(free), size(whole));
         if let Some(before) = self.free_before {
             let change = change(used, Some(whole - before));
-            line = format!("{line}, {change} in a day");
+            line = format!("{line}, used {change} in a day");
         }
         line
     }

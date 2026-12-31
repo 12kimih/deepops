@@ -229,7 +229,7 @@ BREAKS = [
     ("disk_report", '-r[3]["used"], place_key(r[:3]), r[5]))', '-r[3]["used"], r[:3], r[5]))'),
     ("disk_report", 'if data["now"] - t > STALE', 'if data["now"] - t >= 0'),
     ("disk_report", "mine = [r for r in everyone if not people or r[0] in people]", "mine = everyone"),
-    ("disk_report", "line += f\", {change(used, disk['size'] - disk['avail_before'])} in a day\"", "pass"),
+    ("disk_report", "line += f\", used {change(used, disk['size'] - disk['avail_before'])} in a day\"", "pass"),
     ("disk_report", 'return "act" if kind == "hard" else "warn"', 'return "warn"'),
     ("disk_report", ": {amount} ({state})\"\n\n\ndef announced_note", ": {amount}\"\n\n\ndef announced_note"),
     ("disk_report", 'size(sum(e["used"] for _, e in others))', 'size(len(others))'),
