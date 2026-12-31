@@ -2167,8 +2167,9 @@ tests:
               dashboard: "d/gpu-nodes?var-hostname=n1&"
 
   # GPUs per node judged on the allocation: 3 of job 7 is outside 1, 2, 4, 8 (the mask's
-  # bits 1, 2, 4 and 8: 278); 2 of job 8 is inside; root's 7 are no one's. Without the
-  # mask (any count allowed) nothing fires.
+  # bits 1, 2, 4 and 8: 278); 2 of job 8 is inside; root's 7 are no one's. A second host that
+  # tells of the same GPUs adds none: counted twice, job 7 would pass and job 8 be cancelled.
+  # Without the mask (any count allowed) nothing fires.
   - name: a job holding GPUs per node outside the allowed counts
     interval: 1m
     input_series:
@@ -2181,6 +2182,10 @@ tests:
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="3", gpu_type="t", user="lee", account="a", partition="p", job_id="8"}'
         values: '1x30'
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="4", gpu_type="t", user="lee", account="a", partition="p", job_id="8"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m2", instance="m2:9100", node="n1", gpu="0", gpu_type="t", user="kim", account="a", partition="p", job_id="7"}'
+        values: '1x30'
+      - series: 'slurm_gpu_allocated{host="m2", instance="m2:9100", node="n1", gpu="4", gpu_type="t", user="lee", account="a", partition="p", job_id="8"}'
         values: '1x30'
       - series: 'slurm_gpu_allocated{host="m", instance="m:9100", node="n1", gpu="0", gpu_type="t", user="root", account="a", partition="p", job_id="9"}'
         values: '1x30'

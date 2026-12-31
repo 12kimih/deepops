@@ -12,7 +12,7 @@ RULES = ("container-outside-slurm", "tunnel", "gpu-outside-job", "process-outsid
 OUTCOMES = (None, "ended", "refused", "cancelled", "", "of a newer rule")
 CONTAINERS = 'sum by (host, user) (host_evidence_docker_unmanaged_stale{state="running", user!=""})'
 OUTSIDE = "sum by (host, user) (host_evidence_outside_job_processes)"
-JOB_GPUS = 'count by (job_id, node) (slurm_gpu_allocated{user!="root"})'
+JOB_GPUS = 'count by (job_id, node) (host_device:slurm_gpu_allocated:max{user!="root"})'
 OWN, EVERYONE = "host_evidence_user_memory_max_bytes", "host_evidence_people_memory_max_bytes"
 RATE, BURST = "egress_policy_connection_user_limit", "egress_policy_connection_user_burst"
 MASK = "deepops_slurm_gpus_per_node_allowed_mask"

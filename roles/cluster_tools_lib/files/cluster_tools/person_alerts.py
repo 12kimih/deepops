@@ -217,7 +217,7 @@ def _login_level(prom):
 
 # The GPUs each job holds on each node, as the alert counts them (rules/slurm.yml
 # GpuJobPerNodeCount, from cluster_tools.metrics' series per allocated GPU).
-JOB_NODE_GPUS = 'count by (job_id, node) (slurm_gpu_allocated{user!="root"})'
+JOB_NODE_GPUS = 'count by (job_id, node) (host_device:slurm_gpu_allocated:max{user!="root"})'
 
 
 def job_node_gpus(prom):

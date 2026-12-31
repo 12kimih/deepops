@@ -40,7 +40,8 @@ const OUTSIDE: &str = "sum by (host, user) (host_evidence_outside_job_processes)
 const LOGIN_MAX: &str = "host_evidence_user_memory_max_bytes";
 const PEOPLE_MAX: &str = "host_evidence_people_memory_max_bytes";
 /// The GPUs each job holds on each node, as the alert counts them.
-const JOB_NODE_GPUS: &str = "count by (job_id, node) (slurm_gpu_allocated{user!=\"root\"})";
+const JOB_NODE_GPUS: &str =
+    "count by (job_id, node) (host_device:slurm_gpu_allocated:max{user!=\"root\"})";
 /// The counts a job may hold on a node, bit N for N GPUs; 0 where any is allowed.
 const COUNTS_MASK: &str = "deepops_slurm_gpus_per_node_allowed_mask";
 const CONNECTION_LIMIT: &str = "egress_policy_connection_user_limit";

@@ -146,13 +146,13 @@ groups:
       # sample where nothing limits it.
       - record: job_node:slurm_gpus_per_node_allowed_mask:max
         expr: |
-          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+          (count by (node, partition, qos, job_id) (host_device:slurm_gpu_allocated:max) * 0
              + on (qos) group_left max by (qos) (deepops_slurm_gpus_per_node_allowed_mask{qos!=""}))
           or
-          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+          (count by (node, partition, qos, job_id) (host_device:slurm_gpu_allocated:max) * 0
              + on (partition) group_left max by (partition) (deepops_slurm_gpus_per_node_allowed_mask{partition!=""}))
           or
-          (count by (node, partition, qos, job_id) (slurm_gpu_allocated) * 0
+          (count by (node, partition, qos, job_id) (host_device:slurm_gpu_allocated:max) * 0
              + on () group_left max (deepops_slurm_gpus_per_node_allowed_mask{partition="", qos=""}))
       # The GPUs no Slurm job holds, on nodes in service, while the allocation data is
       # fresh: the one definition the alerts on GPUs outside Slurm read. Never a drained
@@ -271,12 +271,12 @@ groups:
       # not a person's (the GPU diagnostics hold a node's every GPU).
       - alert: GpuJobPerNodeCount
         expr: |
-          label_replace(count by (node, user, account, partition, qos, job_id, gpu_type) (slurm_gpu_allocated{user!="root"}),
+          label_replace(count by (node, user, account, partition, qos, job_id, gpu_type) (host_device:slurm_gpu_allocated:max{user!="root"}),
                         "host", "$1", "node", "(.+)")
           and on (node, job_id)
           (
             floor(job_node:slurm_gpus_per_node_allowed_mask:max
-                  / on (node, job_id) 2 ^ count by (node, job_id) (slurm_gpu_allocated)) % 2 == 0
+                  / on (node, job_id) 2 ^ count by (node, job_id) (host_device:slurm_gpu_allocated:max)) % 2 == 0
             and on (node, job_id) job_node:slurm_gpus_per_node_allowed_mask:max > 0
           )
         for: 2m
@@ -295,8 +295,8 @@ groups:
             $labels.job_id }}` shows the request.
           # dashboard: gpus()
           # evidence: fact('{value:count} GPUs on {node}, job {job_id} of {user} ({account}, {partition})');
-          #   rows('Their GPU jobs', 'count by (job_id, node) (slurm_gpu_allocated{user=%q})', 'job {job_id} {value:count} on {node}', by='user')
-          evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }} ({{ .Labels.teams }}){{ end }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `(count by (job_id, node) (slurm_gpu_allocated{user=%q})) * on (node) group_left (node_place) deepops:node_place:info or label_replace((count by (job_id, node) (slurm_gpu_allocated{user=%q})) unless on (node) deepops:node_place:info, \"node_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"node_place\" (sortByLabel \"node\" (sortByLabel \"job_id\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
+          #   rows('Their GPU jobs', 'count by (job_id, node) (host_device:slurm_gpu_allocated:max{user=%q})', 'job {job_id} {value:count} on {node}', by='user')
+          evidence: "{{ printf \"%.0f\" $value }} GPUs on {{ $labels.node }}, job {{ $labels.job_id }} of {{ $labels.user }}{{ range printf `max by (teams) (slurm_user_teams{user=%q})` $labels.user | query }} ({{ .Labels.teams }}){{ end }} ({{ $labels.account }}, {{ $labels.partition }}). Their GPU jobs: {{ with printf `(count by (job_id, node) (host_device:slurm_gpu_allocated:max{user=%q})) * on (node) group_left (node_place) deepops:node_place:info or label_replace((count by (job_id, node) (host_device:slurm_gpu_allocated:max{user=%q})) unless on (node) deepops:node_place:info, \"node_place\", \"~\", \"\", \"\")` $labels.user $labels.user | query }}{{ range $i, $s := sortByLabel \"node_place\" (sortByLabel \"node\" (sortByLabel \"job_id\" .)) }}{{ if $i }}, {{ end }}job {{ $s.Labels.job_id }} {{ printf \"%.0f\" $s.Value }} on {{ $s.Labels.node }}{{ end }}{{ else }}no data{{ end }}."
           dashboard: "d/gpu-nodes?{{ with $labels.host }}var-hostname={{ . | urlquery }}&{{ end }}"
       # A job Slurm judged never to run as asked (cluster_tools.metrics
       # slurm_job_unrunnable, slurm.job_unrunnable: reason BadConstraints at priority 0, or
