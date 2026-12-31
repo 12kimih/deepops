@@ -63,12 +63,12 @@ def quota_figure(t, used, limit):
 def quota_cell(t, used, limit, bar, figure_width=0):
     """One quota as a Grid cell, the same shape in every row and every command: its
     figure (quota_figure), right-aligned to FIGURE_WIDTH so a column's bars line up,
-    then a BAR-column trough filled by the load. Faint unless a limit above 0 gives the
-    load its colour (or GPUs are held past a limit of 0); a limit of 0 or none is an
-    empty trough."""
+    then a BAR-column trough filled by the load. A limit above 0 gives the load its colour
+    (or GPUs held past a limit of 0), a use without a limit is plain, and nothing held or
+    known is faint; a limit of 0 or none is an empty trough."""
     shown = quota_figure(t, used, limit)
     if used is None or limit is None:
-        style = "faint"
+        style = "text" if used else "faint"
     elif limit == 0:
         style = "crit" if used else "faint"  # held past a barred quota (lowered since)
     else:

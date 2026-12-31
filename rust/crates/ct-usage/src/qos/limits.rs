@@ -1,6 +1,6 @@
 //! Every limit a person's running jobs are held to, with what those jobs hold of it now.
 
-use ct_queue::quota::{ANY, Teams};
+use ct_queue::quota::{ANY, Teams, type_label};
 use ct_site::Site;
 use ct_slurm::order::SiteOrder;
 use ct_slurm::read::Once;
@@ -37,13 +37,24 @@ pub struct Limit {
     pub team: String,
 }
 
-fn what(tres: &str) -> &str {
+fn what(tres: &str) -> String {
     match tres {
-        "cpu" => "CPU",
-        "mem" => MEMORY,
-        "node" => "노드",
-        "gres/gpu" => GPUS,
-        _ => tres.strip_prefix("gres/gpu:").unwrap_or(tres),
+        "cpu" => "CPU".to_owned(),
+        "mem" => MEMORY.to_owned(),
+        "node" => "노드".to_owned(),
+        "gres/gpu" => GPUS.to_owned(),
+        _ => tres
+            .strip_prefix("gres/gpu:")
+            .map_or_else(|| tres.to_owned(), type_label),
+    }
+}
+
+/// The name of a GPU column of a quota.
+fn column(kind: &str) -> String {
+    if kind == ANY {
+        GPUS.to_owned()
+    } else {
+        type_label(kind)
     }
 }
 
@@ -96,9 +107,9 @@ impl Found {
             };
             let used = jobs.iter().map(|job| held(job, key)).sum();
             if self.cpu_key.as_deref() == Some(key) {
-                self.add(place, what("cpu"), used, limit);
+                self.add(place, &what("cpu"), used, limit);
             } else if !key.starts_with(LICENSE) {
-                self.add(place, what(key), used, limit);
+                self.add(place, &what(key), used, limit);
             } else if let Some(group) = self.licensed.get(key) {
                 self.add(&format!("QoS {}", group.join(", ")), JOBS, used, limit);
             }
@@ -166,7 +177,7 @@ fn limits(model: &Model, teams: &Teams, who: &str, jobs: &Reply, rules: &Map) ->
             let key = ((row.team.clone(), row.qos.clone()), kind.clone());
             found.limits.push(Limit {
                 place: format!("Team {} {}", row.team, row.qos),
-                what: if kind == ANY { GPUS } else { kind }.to_owned(),
+                what: column(kind),
                 used: part.get(&key).copied().unwrap_or(0),
                 everyone: quota.used,
                 limit,
@@ -195,7 +206,7 @@ fn limits(model: &Model, teams: &Teams, who: &str, jobs: &Reply, rules: &Map) ->
             };
             found.limits.push(Limit {
                 place: place.clone(),
-                what: if kind == ANY { GPUS } else { kind }.to_owned(),
+                what: column(kind),
                 used: jobs.iter().map(|job| held(job, &key)).sum(),
                 everyone: quota.used,
                 limit,

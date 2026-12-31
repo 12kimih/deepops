@@ -40,6 +40,12 @@ def partitions(parts, nodes, order=None):
     return ordered(on, types, order, without=without_gpus())
 
 
+def of_cluster(nodes):
+    """The GPU types the cluster has (NODES as partitions() takes them), in no order; "" for GPUs
+    without one."""
+    return {t for n in (nodes or {}).get("nodes") or [] for t in slurm.node_gpus(n.get("gres"))}
+
+
 def typed(gres):
     """The GPU types a node's GRES string names."""
     return [t for t in slurm.node_gpus(gres) if t]

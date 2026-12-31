@@ -7,9 +7,9 @@ use ct_term::grid::{Cell, Column, Frame, Grid, Group, Spare};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Style, Theme, piece};
 
-use crate::draw::{framed, plural, type_label};
+use crate::draw::{framed, plural};
 use crate::model::{Model, User, count};
-use crate::quota::team_cell;
+use crate::quota::{team_cell, type_label};
 use crate::resources::gib;
 
 const TOTAL: Style = Style::Bold(Role::Sub);

@@ -158,7 +158,7 @@ class CommandTests(unittest.TestCase):
         data = {"qos": QOS, "associations": ASSOC, "partitions": self.PARTS}
         rows = [r for r in qos.person_limits("ann", JOBS, data.get, self.RULES) if r["team"]]
         self.assertEqual([(r["where"], r["what"], r["used"], r["everyone"], r["limit"]) for r in rows],
-                         [("Team red high", "a10", 2, 5, 8), ("Team proj high", "a10", 1, 1, 1)])  # fmt: skip
+                         [("Team red high", "A10", 2, 5, 8), ("Team proj high", "A10", 1, 1, 1)])  # fmt: skip
         with i18n.language(i18n.EN_LANG):
             part = rules.running("ann", self.RULES, JOBS, data.get).parts[1]
         self.assertEqual((part.limit, part.when), ("1 for the whole team, 1 in use", "full: jobs wait"))

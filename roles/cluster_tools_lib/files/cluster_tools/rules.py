@@ -996,14 +996,14 @@ def queued(user, jobs_data, assoc_data, qos_data, cfg):
         if cap is not None and (q.get("name") in mine or by_qos.get(q.get("name"))):
             qos_caps[q["name"]] = cap
     if not limits and not qos_caps:
-        return row("queued-jobs", tr("{n}개").format(n=sum(counts.values())), tr("제한 없음"), "ok")
+        return row("queued-jobs", _pieces(sum(counts.values())), tr("제한 없음"), "ok")
     parts = []
     for name, n, cap in [(a, counts.get(a, 0), limits[a]) for a in sorted(limits, key=order.account)] + [
         (f"QoS {q}", by_qos.get(q, 0), qos_caps[q]) for q in sorted(qos_caps, key=order.qos)
     ]:
         state = "act" if n >= cap else "warn" if n >= near(cfg) * cap else "ok"
         when = {"act": tr("새 잡 제출 거부"), "warn": tr("한도 근접")}.get(state, "")
-        parts.append(Part(name, tr("{n}개").format(n=n), tr("{n}개").format(n=cap), state, when))
+        parts.append(Part(name, _pieces(n), _pieces(cap), state, when))
     return places("queued-jobs", parts)
 
 

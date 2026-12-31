@@ -2,15 +2,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ct_queue::quota::{GpusUsed, Quota, Row as TeamRow, Teams, gpu_limits, gpu_used};
+use ct_queue::quota::{ANY, GpusUsed, Quota, Row as TeamRow, Teams, gpu_limits, gpu_used};
 use ct_site::Site;
 use ct_site::rules::JobAccounts;
 use ct_slurm::Reply;
 use ct_slurm::jobs::partition_threads;
 use ct_slurm::order::SiteOrder;
-use ct_slurm::pools::{By, of_both, partitions, without_gpus};
+use ct_slurm::pools::{By, of_both, of_cluster, partitions, without_gpus};
 use ct_slurm::read::num;
-use ct_slurm::tres::listed;
+use ct_slurm::states::JobState;
+use ct_slurm::tres::{Tres as JobTres, listed};
 use ct_text::Json;
 use ct_text::json::{Map, object};
 use indexmap::{IndexMap, IndexSet};
@@ -94,8 +95,10 @@ pub(super) struct Row {
     preempts: Vec<String>,
     preempted_by: Vec<String>,
     pub(super) mine: bool,
-    /// Every GPU column some `QoS` limits, this one or not.
+    /// What all its jobs hold of every GPU column of the cluster or of a limit, and its own quota.
     pub(super) gpu: Vec<(String, Quota)>,
+    /// What a limit on it counts for the person now.
+    pub(super) held: Use,
     max_wall_seconds: Option<i64>,
     /// The longest --time a job on it may ask, the partitions of one figure together; one at
     /// least.
@@ -105,6 +108,14 @@ pub(super) struct Row {
     pub(super) per_user: Tres,
     pub(super) running_jobs: Option<i64>,
     pub(super) submitted_jobs: Option<i64>,
+}
+
+/// What a limit on a `QoS` counts for a person now, and the limit: CPUs are their own, GPUs those
+/// of their teams, whose quota it is, or of the whole `QoS` where that has one, or in no team
+/// their own.
+pub(super) struct Use {
+    pub(super) cpu: Quota,
+    pub(super) gpu: Vec<(String, Quota)>,
 }
 
 /// A partition's own `QoS`: every job there is held to it, and none is submitted against it.
@@ -124,7 +135,8 @@ pub(super) struct Model {
     pub(super) teams_mine: Vec<String>,
     /// The order all of this has.
     pub(super) order: SiteOrder,
-    usage: bool,
+    /// Whether what is in use was read.
+    pub(super) usage: bool,
     pub(super) hidden: i64,
     pub(super) rows: Vec<Row>,
     /// Whether some partition takes only some `QoS`.
@@ -305,14 +317,102 @@ fn cpu_key(rules: &Map) -> Option<String> {
     (!license.is_empty()).then(|| format!("license/{license}"))
 }
 
+/// What the jobs of a person and of their teams hold now on each `QoS`.
+struct OwnUse {
+    known: bool,
+    cpu_key: Option<String>,
+    cpus: HashMap<String, i64>,
+    gpus: GpusUsed,
+    /// Their teams' quotas.
+    teams: Vec<TeamRow>,
+}
+
+impl OwnUse {
+    fn of(jobs: Option<&Reply>, asks: &Asks<'_>, teams: &Teams, mine: &[String]) -> Self {
+        let key = cpu_key(asks.rules);
+        let holds = |job: &&Json| JobState::of(job.get("job_state")).holds();
+        let known = jobs.is_some();
+        let jobs = jobs.map(Reply::records).unwrap_or_default();
+        let held: Vec<&Json> = jobs.iter().filter(holds).collect();
+        let own = held.iter().copied();
+        let own = own.filter(|job| job.get("user_name").text() == asks.who);
+        let mut cpus = HashMap::new();
+        for job in own.clone() {
+            let tres = JobTres::parse(job.get("tres_alloc_str").text());
+            let counted = key.as_deref().map_or(0, |key| tres.count(key));
+            let apart = key.is_some() && tres.count("gres/gpu") != 0;
+            let n = match counted {
+                0 if apart => 0,
+                0 => tres.count("cpu"),
+                n => n,
+            };
+            *cpus.entry(job.get("qos").text().to_owned()).or_insert(0) += n;
+        }
+        let ours = |job: &&Json| {
+            let of = teams.of_job(job.get("account").text(), job.get("user_name").text());
+            of.iter().any(|team| mine.contains(team))
+        };
+        let gpus = if mine.is_empty() {
+            gpu_used(own)
+        } else {
+            gpu_used(held.iter().copied().filter(ours))
+        };
+        let quotas = teams.rows.iter().filter(|row| mine.contains(&row.team));
+        OwnUse {
+            known,
+            cpu_key: key,
+            cpus,
+            gpus,
+            teams: quotas.cloned().collect(),
+        }
+    }
+
+    fn on(&self, name: &str, whole: &[(String, Quota)], per_user: &Tres) -> Use {
+        let cell = |used: i64, limit: Option<i64>| Quota {
+            used: self.known.then_some(used),
+            limit,
+        };
+        let gpu = |(kind, whole): &(String, Quota)| {
+            let quotas = self.teams.iter().filter(|row| row.qos == name);
+            let quotas = quotas.flat_map(|row| &row.quotas);
+            let shares: Vec<Quota> = quotas
+                .filter(|(column, quota)| column == kind && quota.limit.is_some())
+                .map(|(_, quota)| *quota)
+                .collect();
+            let quota = if !shares.is_empty() {
+                Quota {
+                    used: shares.iter().map(|share| share.used).sum(),
+                    limit: shares.iter().map(|share| share.limit).sum(),
+                }
+            } else if whole.limit.is_some() {
+                *whole
+            } else {
+                let held = self.gpus.get(&(name.to_owned(), kind.clone()));
+                cell(held.copied().unwrap_or(0), None)
+            };
+            (kind.clone(), quota)
+        };
+        let limit = self.cpu_key.as_ref().and_then(|key| per_user.get(key));
+        let limit = limit.or_else(|| per_user.get("cpu"));
+        Use {
+            cpu: cell(
+                self.cpus.get(name).copied().unwrap_or(0),
+                limit.and_then(Json::as_int),
+            ),
+            gpu: whole.iter().map(gpu).collect(),
+        }
+    }
+}
+
 /// What stands around a `QoS` that its row tells of.
 struct Beside<'a> {
     partitions: Partitions,
     threads: HashMap<&'a str, i64>,
     order: &'a SiteOrder,
     preempted_by: IndexMap<&'a str, Vec<&'a str>>,
-    /// The `QoS` the person may submit against.
-    mine: &'a BTreeSet<String>,
+    /// The `QoS` the person may submit against, and those anybody may.
+    granted: &'a Granted,
+    show_all: bool,
     /// None where the jobs were not read.
     used: Option<GpusUsed>,
     /// What kinds of job each `QoS` takes and how long each may run (the rules file's
@@ -325,12 +425,17 @@ struct Beside<'a> {
 impl Beside<'_> {
     /// Whether it is a partition's own, against which nobody submits.
     fn own(&self, name: &str) -> bool {
-        self.partitions.assigned.contains_key(name) && !self.mine.contains(name)
+        self.partitions.assigned.contains_key(name) && !self.granted.mine.contains(name)
     }
 
-    /// Those people submit against, in their order.
+    /// Those people submit against, in their order. One nobody may (a retired one, say) is told of
+    /// only beside its row.
     fn ranked<'b>(&self, names: impl Iterator<Item = &'b str>) -> Vec<String> {
-        let mut names: Vec<&str> = names.filter(|name| !self.own(name)).collect();
+        let told = |name: &&str| {
+            let granted = self.show_all || self.granted.anyone.contains(*name);
+            self.granted.mine.contains(*name) || (!self.own(name) && granted)
+        };
+        let mut names: Vec<&str> = names.filter(told).collect();
         names.sort_by_cached_key(|name| self.order.qos(name));
         names.into_iter().map(str::to_owned).collect()
     }
@@ -438,7 +543,7 @@ impl Beside<'_> {
         found.into_iter().map(line).collect()
     }
 
-    fn row(&self, qos: &Json, mine: bool, types: &[String]) -> Row {
+    fn row(&self, qos: &Json, mine: bool, types: &[String], own: &OwnUse) -> Row {
         let name = qos.get("name").text();
         let limits = qos.get("limits");
         let quotas = gpu_limits(qos);
@@ -467,7 +572,10 @@ impl Beside<'_> {
             let names: BTreeSet<&str> = times.iter().flat_map(list).map(String::as_str).collect();
             self.ranked(names.into_iter())
         };
+        let gpu: Vec<(String, Quota)> = types.iter().map(quota).collect();
+        let per_user = listed(limits.dig(&["max", "tres", "per", "user"]));
         Row {
+            held: own.on(name, &gpu, &per_user),
             name: name.to_owned(),
             description: if description == name { "" } else { description }.to_owned(),
             threads: threads.copied().max().unwrap_or(1),
@@ -509,8 +617,9 @@ impl Model {
             threads: replies.nodes.map(partition_threads).unwrap_or_default(),
             order: &order,
             preempted_by,
-            mine: &granted.mine,
-            used: replies.jobs.map(gpu_used),
+            granted: &granted,
+            show_all,
+            used: replies.jobs.map(|jobs| gpu_used(jobs.records())),
             rules: asks.rules.get("job_rules").unwrap_or(&Json::Null),
             without: without_gpus(asks.site.get("submit_policy")),
             both: of_both(asks.site.get("submit_policy")),
@@ -534,21 +643,6 @@ impl Model {
                 shown.push((qos, mine));
             }
         }
-        // Every GPU type one of them limits, so that each row has the same cells.
-        let types: IndexSet<String> = shown
-            .iter()
-            .flat_map(|(qos, _)| gpu_limits(qos).into_keys())
-            .collect();
-        let mut types: Vec<String> = types.into_iter().collect();
-        types.sort_by_cached_key(|kind| order.gpu_type(kind));
-        let row = |(qos, mine): (&&Json, bool)| {
-            let row = beside.row(qos, mine, &types);
-            Row {
-                partitions: row.partitions.filter(|_| replies.partitions.is_some()),
-                ..row
-            }
-        };
-        let rows = shown.into_iter().map(row).collect();
         let mut teams = Teams::of(
             Some(replies.associations),
             Some(replies.qos),
@@ -556,6 +650,30 @@ impl Model {
             &order,
         );
         let teams_mine = teams.of_person(asks.who);
+        // Every GPU type of the cluster or of a limit, so that each row has the same cells.
+        let limited = shown
+            .iter()
+            .flat_map(|(qos, _)| gpu_limits(qos).into_keys());
+        let has = replies.nodes.map(of_cluster).unwrap_or_default();
+        let has = has.into_iter().map(|kind| match kind.as_str() {
+            "" => ANY.to_owned(),
+            _ => kind,
+        });
+        let types: IndexSet<String> = limited
+            .chain(teams.columns.iter().cloned())
+            .chain(has)
+            .collect();
+        let mut types: Vec<String> = types.into_iter().collect();
+        types.sort_by_cached_key(|kind| order.gpu_type(kind));
+        let own = OwnUse::of(replies.jobs, asks, &teams, &teams_mine);
+        let row = |(qos, mine): (&&Json, bool)| {
+            let row = beside.row(qos, mine, &types, &own);
+            Row {
+                partitions: row.partitions.filter(|_| replies.partitions.is_some()),
+                ..row
+            }
+        };
+        let rows = shown.into_iter().map(row).collect();
         let shown = |row: &TeamRow| !asks.mine_only || teams_mine.contains(&row.team);
         teams.rows.retain(shown);
         Model {
@@ -566,7 +684,7 @@ impl Model {
                 asks.who,
                 (&JobAccounts::of(asks.rules), &order),
             ),
-            default_qos: granted.defaults,
+            default_qos: granted.defaults.clone(),
             gpu_types: types,
             teams,
             teams_mine,
@@ -577,7 +695,7 @@ impl Model {
             partitions_shown: replies.partitions.is_some()
                 && (beside.partitions.restrict() || beside.rules.truthy()),
             partition_qos,
-            cpu_key: cpu_key(asks.rules),
+            cpu_key: own.cpu_key,
             usage_error: None,
         }
     }
@@ -663,10 +781,9 @@ impl Own {
 
 impl Row {
     fn to_json(&self) -> Json {
-        let quota = |(kind, quota): &(String, Quota)| {
-            let quota = object([("used", quota.used.into()), ("limit", quota.limit.into())]);
-            (kind.as_str().to_owned(), quota)
-        };
+        let json =
+            |quota: &Quota| object([("used", quota.used.into()), ("limit", quota.limit.into())]);
+        let quota = |(kind, quota): &(String, Quota)| (kind.as_str().to_owned(), json(quota));
         object([
             ("name", self.name.as_str().into()),
             ("description", self.description.as_str().into()),
@@ -691,6 +808,13 @@ impl Row {
                     ("tres", tres_json(&self.per_user)),
                     ("running_jobs", self.running_jobs.into()),
                     ("submitted_jobs", self.submitted_jobs.into()),
+                ]),
+            ),
+            (
+                "use",
+                object([
+                    ("cpu", json(&self.held.cpu)),
+                    ("gpu", Json::Map(self.held.gpu.iter().map(quota).collect())),
                 ]),
             ),
         ])

@@ -105,7 +105,6 @@ EN = {
     ", 반복 차단 {count}번째": ", repeat block {count}",
     "{count}번 도달 시 새 접속 거부": "new sessions refused at {count}",
     "해당 없음": "none",
-    "{n}개": "{n} jobs",
     "제한 없음": "no limit set",
     "새 잡 제출 거부": "new jobs refused",
     "종료일 없음": "no end date",

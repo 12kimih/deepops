@@ -20,12 +20,3 @@ pub(crate) fn framed(theme: &Theme, own: bool) -> Frame {
 fn mark(theme: &Theme) -> Piece {
     piece(theme.glyphs.own, Role::Own)
 }
-
-/// The heading of a GPU type's columns, ANY for GPUs held without a type.
-pub(crate) fn type_label(kind: &str) -> String {
-    if kind.is_empty() {
-        "ANY".to_owned()
-    } else {
-        kind.to_uppercase()
-    }
-}

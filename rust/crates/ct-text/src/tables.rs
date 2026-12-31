@@ -46,7 +46,6 @@ pub const ENGLISH: &[(&str, &str)] = &[
     ("{mins}분", "{mins} min"),
     ("{minutes}분에 {count}번", "{count} sessions in {minutes} min"),
     ("{n:,}개", "{n:,}"),
-    ("{n}개", "{n} jobs"),
     ("{over}: 누적 {held} 자동 취소 (최근 {window})", "{over}: cancelled after {held} in total (last {window})"),
     ("{percent} 이하", "{percent} or less"),
     ("{root} 사용률 {percent:g}% 초과 시 ", "{root} over {percent:g}% full, "),

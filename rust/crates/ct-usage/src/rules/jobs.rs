@@ -114,7 +114,7 @@ pub fn queued(asked: &Asked<'_>, jobs: &Reply) -> Result<Row, Error> {
             levels.insert(name, cap);
         }
     }
-    let count = |n: i64| say(language, "{n}개").replace("{n}", &n.to_string());
+    let count = |n: i64| pieces(language, n);
     if accounts.is_empty() && levels.is_empty() {
         let all = count(of_account.values().sum());
         let none = say(language, "제한 없음");

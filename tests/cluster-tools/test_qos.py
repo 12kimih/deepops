@@ -281,17 +281,17 @@ class TieredTests(unittest.TestCase):
                 {"jobs": "gpu", "partitions": ["big"], "seconds": 7 * 86400, "preempts": ["low"],
                  "preempted_by": []},
             ]  # fmt: skip
-        m["qos"][0]["per_user"]["tres"]["license/cpu"] = 256
+        m["qos"][0]["use"]["cpu"] = {"used": 12, "limit": 256}
         name = m["qos"][0]["name"]
         shown = lambda cols: [  # noqa: E731
             ANSI.sub("", x) for x in qos.show(render.Theme(color=False, cols=cols), m).splitlines()
         ]
         lines = shown(200)
-        self.assertEqual(lines[1].split()[:5], ["NAME", "JOBS", "MAX", "WALL", "CPU/USER"])
+        self.assertEqual(lines[1].split()[:5], ["NAME", "JOBS", "MAX", "WALL", "CPU"])
         at = next(i for i, line in enumerate(lines) if name in line.split())
         words = lines[at].split()
-        self.assertEqual(words[words.index(name) :][:4], [name, "CPU", "1-00:00:00", "256"])
-        self.assertEqual(lines[at + 1].split(), ["GPU", "7-00:00:00", "-", "low", "-"])
+        self.assertEqual(words[words.index(name) :][:4], [name, "CPU", "1-00:00:00", "12/256"])
+        self.assertEqual(lines[at + 1].split(), ["GPU", "7-00:00:00", "low", "-"])
         self.assertNotIn("PARTITIONS", lines[1])
         self.assertNotIn(f"{name}: at most", " ".join(lines), "said once, in its column")
         self.assertLessEqual(max(map(len, shown(60))), 60)
@@ -353,6 +353,72 @@ class TieredTests(unittest.TestCase):
                          "8 CPUs, 2 GPUs, 1 a10 GPU, 2G memory")  # fmt: skip
 
 
+class OwnUseTests(unittest.TestCase):
+    """2026-12-31: under `high` stood the GPUs of every team together, without a limit, and
+    nothing of the CPUs one held of the 256 one may."""
+
+    CFG = {"cpu_job_license": "cpu"}
+    ASSOC = {"associations": [
+        {"account": "root", "user": "", "parent_account": ""},
+        *({"account": a, "user": "", "parent_account": "root",
+           "max": {"tres": {"total": [{"type": "license", "name": "high_a10", "count": n}]}}}
+          for a, n in (("red", 8), ("blue", 4))),
+        {"account": "red1", "user": "", "parent_account": "red"},
+        {"account": "staff", "user": "", "parent_account": "root"},
+        *({"account": a, "user": u, "parent_account": "", "qos": ["low", "high", "lab"]}
+          for a, u in (("red1", "ann"), ("red", "bob"), ("staff", "ann"), ("blue", "cat"), ("staff", "dan"))),
+    ]}  # fmt: skip
+
+    def use(self, who, **kw):
+        tiers = {"qos": [_qos("high", 20, ["low"], per_user=[("license", "cpu", 256)]), _qos("low", 10),
+                         dict(_qos("lab", 20), limits={"max": {"tres": {"total": [
+                             {"type": "gres", "name": "gpu:a10", "count": 2}]}}})]}  # fmt: skip
+        gpu = "cpu=8,gres/gpu={0},gres/gpu:a10={0}".format
+
+        def job(n, tier, tres, user, account):
+            return dict(running(n, tier, tres, user=user), account=account)
+
+        jobs = {"jobs": [
+            job(1, "high", "cpu=16,license/cpu=16", "ann", "red1"),
+            job(2, "high", gpu(2), "ann", "staff"),  # not charged to the team: its quota counts no such job
+            job(3, "high", gpu(3), "bob", "red"),
+            job(4, "high", gpu(1), "cat", "blue"),
+            job(5, "low", gpu(5), "bob", "red"),
+            job(6, "low", "cpu=40,license/cpu=40", "bob", "red"),
+            job(7, "low", "cpu=4,license/cpu=4", "ann", "red1"),
+            job(8, "lab", gpu(1), "cat", "blue"),
+            dict(job(9, "low", gpu(4), "ann", "red1"), job_state=["PENDING"], tres_alloc_str=""),
+        ]}  # fmt: skip
+        nodes = {"nodes": [{"name": "g1", "gres": "gpu:a10:8,gpu:b20:1"}]}
+        rows = qos.build(tiers, self.ASSOC, jobs, who, cfg=self.CFG, nodes_data=nodes, **kw)["qos"]
+        cell = lambda c: (c["used"], c["limit"])  # noqa: E731
+        return {
+            r["name"]: (cell(r["use"]["cpu"]), {k: cell(v) for k, v in r["use"]["gpu"].items()}) for r in rows
+        }
+
+    def test_ones_own_cpus_and_ones_teams_gpus(self):
+        self.assertEqual(self.use("ann"), {
+            "low": ((4, None), {"a10": (5, None), "b20": (0, None)}),
+            "high": ((16, 256), {"a10": (3, 8), "b20": (0, None)}),
+            "lab": ((0, None), {"a10": (1, 2), "b20": (0, None)}),
+        })  # fmt: skip
+
+    def test_in_no_team_ones_own(self):
+        self.assertEqual(self.use("dan")["high"], ((0, 256), {"a10": (0, None), "b20": (0, None)}))
+
+    def test_usage_not_read_is_unknown_never_nothing(self):
+        self.assertEqual(self.use("ann", usage=False)["high"],
+                         ((None, 256), {"a10": (None, 8), "b20": (None, None)}))  # fmt: skip
+
+    def test_a_qos_nobody_holds_is_named_only_beside_its_row(self):
+        """A retired QoS stood in PREEMPTED BY, and had no row to look it up in."""
+        tiers = {"qos": [_qos("high", 20, ["low"]), _qos("low", 10), _qos("old", 20, ["low"])]}
+        by = lambda **kw: {r["name"]: r["preempted_by"]  # noqa: E731
+                           for r in qos.build(tiers, self.ASSOC, None, "ann", **kw)["qos"]}["low"]  # fmt: skip
+        self.assertEqual(by(), ["high"])
+        self.assertEqual(by(show_all=True), ["high", "old"])
+
+
 class ShowTests(unittest.TestCase):
     def lines(self, cols, m=None):
         out = qos.show(render.Theme(color=True, cols=cols), m or model())
@@ -366,9 +432,23 @@ class ShowTests(unittest.TestCase):
             for line in table:
                 self.assertLessEqual(render.width(line), cols, (cols, line))
 
-    def test_bars_return_when_there_is_room(self):
-        self.assertTrue(any("░" in x for x in self.lines(200)))
-        self.assertFalse(any("░" in x for x in self.lines(70)))
+    def test_the_title_says_whose_the_figures_are(self):
+        self.assertIn("in use by user14", self.lines(120)[0])
+        m = model()
+        m["teams_mine"] = ["t1", "t2"]
+        self.assertIn("in use: CPU by user14, GPUs by teams t1 and t2", self.lines(120, m)[0])
+
+    def test_without_the_use_only_what_has_a_limit(self):
+        rows = [{"use": {"cpu": {"used": None, "limit": None},
+                         "gpu": {"a10": {"used": None, "limit": 4}, "a30": {"used": None, "limit": None}}}}]  # fmt: skip
+        m = model(usage=False)
+        for r in m["qos"]:
+            r["use"] = rows[0]["use"]
+        m["gpu_types"] = ["a10", "a30"]
+        lines = self.lines(200, m)
+        self.assertEqual(lines[1].split()[3:5], ["A10", "PREEMPTS"])
+        self.assertNotIn("in use", lines[0])
+        self.assertIn("-/4", lines[3])
 
     def test_yours_marked_and_data_lines_only(self):
         lines = self.lines(120)

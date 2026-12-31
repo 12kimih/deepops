@@ -16,7 +16,7 @@ use ct_text::json::{Map, object};
 use ct_text::number::float;
 use indexmap::IndexMap;
 
-use crate::draw::{framed, type_label};
+use crate::draw::framed;
 
 /// The column of a quota on GPUs of every type together.
 pub const ANY: &str = "any";
@@ -51,13 +51,10 @@ fn gpus_held(job: &Json) -> Vec<(String, i64)> {
 }
 
 /// The GPUs the jobs of each `QoS` hold now, by GPU column: the one count of a quota's use.
-pub fn gpu_used(jobs: &Reply) -> GpusUsed {
+pub fn gpu_used<'j>(jobs: impl IntoIterator<Item = &'j Json>) -> GpusUsed {
     let mut used = BTreeMap::new();
-    for job in jobs
-        .records()
-        .iter()
-        .filter(|job| JobState::of(job.get("job_state")).holds())
-    {
+    let holds = |job: &&Json| JobState::of(job.get("job_state")).holds();
+    for job in jobs.into_iter().filter(holds) {
         for (column, n) in gpus_held(job) {
             *used
                 .entry((job.get("qos").text().to_owned(), column))
@@ -65,6 +62,15 @@ pub fn gpu_used(jobs: &Reply) -> GpusUsed {
         }
     }
     used
+}
+
+/// The heading of a GPU type's columns, ANY for GPUs held without a type.
+pub fn type_label(kind: &str) -> String {
+    if kind.is_empty() {
+        "ANY".to_owned()
+    } else {
+        kind.to_uppercase()
+    }
 }
 
 /// A quota and its use; None for no limit.
@@ -87,6 +93,7 @@ impl Quota {
     pub fn cell(self, theme: &Theme, bar: usize, figure_width: usize) -> Cell {
         let shown = self.figure();
         let role = match (self.used, self.limit) {
+            (Some(used), None) if used != 0 => Role::Text,
             (None, _) | (_, None) => Role::Faint,
             // Held past a quota barred since.
             (Some(used), Some(0)) if used != 0 => Role::Crit,

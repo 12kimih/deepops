@@ -1,9 +1,9 @@
 //! The table of the `QoS`, and the lines under it on what a person may hold and run.
 
-use ct_queue::quota::{self, ANY};
+use ct_queue::quota::{self, ANY, Quota, type_label};
 use ct_slurm::order::SiteOrder;
 use ct_term::grid::{Cell, Column, Frame, Grid, Spare};
-use ct_term::measure::{Clock, duration, width};
+use ct_term::measure::{Clock, duration};
 use ct_term::palette::Role;
 use ct_term::theme::{NONE, Piece, Style, Theme, piece};
 use ct_text::Json;
@@ -13,33 +13,34 @@ use indexmap::IndexMap;
 use super::limits::in_order;
 use super::model::{Jobs, Model, Row, Tres};
 
-/// The width of a quota's bar; it shrinks to fit, to no less than the least, then goes.
-const BAR: usize = 6;
-const BAR_LEAST: usize = 3;
 const NAME_MOST: usize = 20;
 
 /// The table of the `QoS`: a line for each kind of job, or for each time their partitions allow,
 /// where a `QoS` differs in it; what holds for the whole `QoS` on its first line.
-fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
+fn table<'t>(theme: &'t Theme, model: &Model) -> Grid<'t> {
     let rows = &model.rows;
     let mut lines = rows.iter().flat_map(|row| &row.times);
     let told = |row: &Row| row.times.len() == 1 || row.times.iter().all(|time| time.jobs.is_some());
     let kinds = lines.any(|time| time.jobs.is_some()) && rows.iter().all(told);
     let partitions =
         !kinds && (model.partitions_shown || rows.iter().any(|row| row.times.len() > 1));
-    let cpus = |row: &Row| -> Option<String> {
-        let n = row.per_user.get(model.cpu_key.as_ref()?)?;
-        Some(n.repr())
+    // Without the use, the limits alone, where there are any.
+    let cpus = model.usage || rows.iter().any(|row| row.held.cpu.limit.is_some());
+    let limited = |at: &usize| {
+        let mut quotas = rows.iter().filter_map(|row| row.held.gpu.get(*at));
+        model.usage || quotas.any(|(_, quota)| quota.limit.is_some())
     };
+    let gpus: Vec<usize> = (0..model.gpu_types.len()).filter(limited).collect();
     // Each column there is, and what a line says in it: the row, its time, and whether it is the
     // row's first line.
     let mut columns = vec![Column::left("NAME").capped(NAME_MOST)];
     columns.extend(kinds.then(|| Column::left("JOBS")));
     columns.extend(partitions.then(|| Column::left("PARTITIONS").wrapping()));
     columns.push(Column::right("MAX WALL"));
-    let limited = rows.iter().any(|row| cpus(row).is_some());
-    columns.extend(limited.then(|| Column::right("CPU/USER")));
-    columns.extend(model.gpu_types.iter().map(Column::left));
+    columns.extend(cpus.then(|| Column::right("CPU")));
+    let heads = gpus.iter().filter_map(|&at| model.gpu_types.get(at));
+    columns
+        .extend(heads.map(|kind| Column::right(type_label(if kind == ANY { "" } else { kind }))));
     columns.extend([
         Column::left("PREEMPTS").wrapping(),
         Column::left("PREEMPTED BY").wrapping(),
@@ -51,14 +52,6 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
     columns.extend(grace.then(|| Column::right("GRACE")));
     let spare = ["GRACE", "EXEMPT", "PRIORITY", "PREEMPTED BY"].map(Spare::Column);
     let mut grid = Grid::new(theme, columns).sparing(&spare);
-    let figure = |at: usize| {
-        let figures = rows.iter().filter_map(|row| row.gpu.get(at));
-        figures
-            .map(|(_, quota)| width(&quota.figure()))
-            .max()
-            .unwrap_or(0)
-    };
-    let figures: Vec<usize> = (0..model.gpu_types.len()).map(figure).collect();
     for row in rows {
         let base = if row.mine { Role::Text } else { Role::Sub };
         // Absence is not a value.
@@ -86,12 +79,18 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
             }));
             cells.extend(partitions.then(|| plain(time.partitions.join(","))));
             cells.push(span(time.seconds));
-            cells.extend(limited.then(|| {
-                let own = cpus(row).filter(|_| time.jobs != Some(Jobs::Gpu));
-                plain(own.unwrap_or_default())
-            }));
-            let quotas = row.gpu.iter().zip(&figures);
-            cells.extend(quotas.map(|((_, quota), &wide)| first(quota.cell(theme, bar, wide))));
+            // What a kind of job holds stands in its own line.
+            let here = |other: Jobs| time.jobs.map_or(i == 0, |jobs| jobs != other);
+            let held = |quota: &Quota, here: bool| {
+                if here {
+                    quota.cell(theme, 0, 0)
+                } else {
+                    Cell::new()
+                }
+            };
+            cells.extend(cpus.then(|| held(&row.held.cpu, here(Jobs::Gpu))));
+            let quotas = gpus.iter().filter_map(|&at| row.held.gpu.get(at));
+            cells.extend(quotas.map(|(_, quota)| held(quota, here(Jobs::Cpu))));
             cells.push(plain(time.preempts.join(",")));
             cells.push(plain(time.preempted_by.join(",")));
             cells.push(first(plain(row.priority.to_string())));
@@ -110,31 +109,32 @@ fn table<'t>(theme: &'t Theme, model: &Model, bar: usize) -> Grid<'t> {
     grid
 }
 
-pub(super) fn show(theme: &Theme, model: &Model, only_mine: bool) -> String {
+/// Whose use the figures of the table are, for its title.
+fn whose(model: &Model) -> String {
+    let who = &model.user;
+    match model.teams_mine.as_slice() {
+        [] => format!("in use by {who}"),
+        teams => {
+            let s = if teams.len() > 1 { "s" } else { "" };
+            format!("in use: CPU by {who}, GPUs by team{s} {}", together(teams))
+        }
+    }
+}
+
+pub(super) fn show(theme: &Theme, model: &Model) -> String {
     if model.rows.is_empty() {
         let none = format!("{} may not submit against any QoS.", model.user);
         return theme.note(&[piece(none, Role::Warn)], 2, 2) + "\n";
     }
-    // The bars go first, for they repeat the figures; then the columns of names wrap, so that
-    // no name is cut.
-    let mut bar = if model.gpu_types.is_empty() { 0 } else { BAR };
-    let mut grid = table(theme, model, bar);
-    while grid.total() > theme.cols && bar > 0 {
-        bar = if bar > BAR_LEAST { bar - 1 } else { 0 };
-        grid = table(theme, model, bar);
-    }
-    let mine = model.rows.iter().filter(|row| row.mine).count();
-    let mut tally = vec![piece(format!("{} QoS", model.rows.len()), Role::Sub)];
-    if mine > 0 && !only_mine {
-        tally.push(piece(format!("{mine} yours"), Role::Own));
-    }
+    let of = model.usage.then(|| piece(whose(model), Role::Sub));
+    let mut tally: Vec<Piece> = of.into_iter().collect();
     if model.hidden > 0 {
         tally.push(piece(
             format!("{} hidden (--all)", model.hidden),
             Role::Faint,
         ));
     }
-    let mut out = vec![grid.render("QoS", &tally), String::new()];
+    let mut out = vec![table(theme, model).render("QoS", &tally), String::new()];
     let teams: Vec<_> = model.teams.rows.iter().collect();
     let (names, columns) = (&model.teams.names, &model.teams.columns);
     out.extend(quota::show(

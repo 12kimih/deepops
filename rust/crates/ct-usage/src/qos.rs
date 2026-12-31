@@ -31,20 +31,21 @@ jobs, not per user. The last is why a job can wait on AssocGrpLicense or QOSGrpG
 while the cluster looks idle.",
     "\
 JOBS appears where a QoS holds CPU jobs (without GPUs) and GPU jobs each to its own
-limits, PARTITIONS where a partition takes only some QoS (AllowQos), CPU/USER and a
-column for a GPU type where a QoS shown limits it, and EXEMPT and GRACE only once a
-QoS sets them. A narrow terminal goes without some: --json has every figure.",
+limits, PARTITIONS where a partition takes only some QoS (AllowQos), and EXEMPT and
+GRACE only once a QoS sets them. A narrow terminal goes without some: --json has every
+figure.",
     "\
 Reading the table:
-  CPU/USER is how many CPUs one person's CPU jobs may hold on the QoS at once, a CPU
-  being a hardware thread.
+  CPU is what your jobs hold on the QoS now, of what one person's may: the CPUs of the
+  jobs without GPUs where the two kinds are told apart, a CPU being a hardware thread.
+  A GPU type is what your team's jobs hold of it, of the team's quota on the QoS; yours
+  alone where you are in no team. 9/- has no limit, -/8 a use that is not known.
   PARTITIONS are those that take the QoS. A partition's own QoS (its QOS=) is no row:
   every job there is held to it, and its limits are listed under the table.
-  A GPU figure is the QoS's usage against its quota: every job on that QoS that
-  holds its allocation, the sum the quota is checked against. -/N is unknown usage.
+  A QoS with a quota of its own (GrpTRES), a project's, shows what all its jobs hold.
   Under PrivateData=jobs only your own jobs are visible, so usage reads low.
-  The any column is a quota on GPUs of every type together (gres/gpu=N).
-  A limit of 0 is not a full quota: that QoS may not use that GPU type at all.
+  The ANY column counts GPUs of every type together (gres/gpu=N).
+  A limit of 0 is not a full quota: that GPU type may not be used there at all.
   MAX WALL is the longest --time a job on it may ask: its MaxWall, or the partition's
   MaxTime where shorter, unless the QoS holds over it (PartitionTimeLimit). Partitions
   that differ in it have a line each, those with the same figure together.
@@ -149,7 +150,7 @@ pub fn main(words: Vec<String>) -> ExitCode {
             };
             dumps(&model.to_json(), style) + "\n"
         } else {
-            draw::show(&theme, &model, asks.mine_only)
+            draw::show(&theme, &model)
         };
         output::write(&text)?;
         Ok(OK)

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ct_text::Json;
 use indexmap::{IndexMap, IndexSet};
 
+use crate::Reply;
 use crate::gres::node_gpus;
 use crate::hosts::hostnames;
 use crate::order::{GpuRank, gpu_rank};
@@ -67,6 +68,14 @@ pub fn of_both(policy: &Json) -> BTreeSet<String> {
     let gpu = gpu.iter().flat_map(|(_, named)| names(named));
     let both = gpu.filter(|name| cpu.contains(name));
     both.map(str::to_owned).collect()
+}
+
+/// The GPU types the cluster has, in no order; "" for GPUs without one.
+pub fn of_cluster(nodes: &Reply) -> BTreeSet<String> {
+    let nodes = nodes.records().iter();
+    nodes
+        .flat_map(|node| node_gpus(node.get("gres").text()).into_keys())
+        .collect()
 }
 
 /// The places of these pools in their order, those alike as they are given. `types` are the GPU

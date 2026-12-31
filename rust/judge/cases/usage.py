@@ -185,8 +185,9 @@ def of_the_node(add, prom):
         ):  # what the kernel never writes
             add(f"login-node, slice: {name}", "login-node", slices=slices)
     # The CPU between two looks: a second in which the slice used so much. That second is the
-    # clock's own: a figure near a mark (nine tenths of the limit) lies far enough past it.
-    for used, quota in ((150, "800000"), (150, "20000000"), (7, "800000"), (799, "80000000")):
+    # clock's own: a figure near a mark (nine tenths of the limit) lies far enough past it,
+    # and so does one near a digit more, whose column would be wider.
+    for used, quota in ((990, "800000"), (990, "200000000"), (7, "800000"), (799, "80000000")):
         later = {f"cgroup/later-{used}": f"usage_usec {5000000 + used * 1000000}\n"}
         for args in (("-a",), ("--json",)):
             add(f"slice: {used} CPUs of {quota} {args}", *args, prom=prom, slices={**SLICE, "cpu.max": f"{quota} 100000"}, files=later,

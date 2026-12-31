@@ -141,6 +141,15 @@ def held_to_cpus(data):
         most["per"] = {"user": [{"type": "license", "name": "cpu", "count": 128 * n}]}
 
 
+def counted_cpus(data):
+    """The jobs without GPUs hold a license for each CPU, as the submit policy gives them."""
+    for n, job in enumerate(data["jobs"]):
+        held = job.get("tres_alloc_str") or ""
+        if "gres/gpu" not in held and "cpu=" in held:
+            job["tres_alloc_str"] = f"{held},license/cpu={held.split('cpu=')[1].split(',')[0]}"
+        job["user_name"] = "user2" if n % 3 else job["user_name"]
+
+
 def of_kinds(seed):
     """The rules file's job_rules: the kinds of job each QoS takes, and how long each may run."""
     r = random.Random(f"kinds {seed}")
@@ -217,7 +226,7 @@ def cases():
         where = {"files": {"site.json": json.dumps(plain)}, "env": {"CLUSTER_TOOLS_SITE": "{dir}/site.json"}}
         who = () if "-u" in args else ("-u", "user2")
         add(f"teams by account {' '.join(args)}", (*args, *who), sq.team_cluster(), {**RULES, "job_rules": kinds}, **where)  # fmt: skip
-        held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus))
+        held = sq.scene("cpu-limit", sq.edited(sq.team_cluster(), qos=held_to_cpus, jobs=counted_cpus))
         rules = {**RULES, "job_rules": kinds, "cpu_job_license": "cpu"}
         add(f"a limit on the CPUs of jobs without GPUs {' '.join(args)}", (*args, *who), held, rules, **where)
     facts = {"gpu_order": ["a30", "2080_ti", "a10"], "hosts": ["gpu4", "gpu3", "gpu10"]}
@@ -287,11 +296,30 @@ FEWER = (
     "a QoS renamed is known by its own name alone, and a limit of 0 is none before it is compared",
 )
 BREAKS = [
-    ("qos", 'dot)) if time["jobs"] != GPU else dot', "dot))"),
+    ("qos", 'if time["jobs"] != GPU:', "if True:"),
+    ("qos", 'if time["jobs"] != CPU:', "if True:"),
+    ("qos", 'if time["jobs"] or i == 0:', "if i == 0:"),
+    ("qos", "ours if mine else own", "ours"),
+    ("qos", "ours if mine else own", "own"),
+    ("qos", "0 if key and tres.get", "0 if tres.get"),
+    ("qos", "tres.get(key) or (", "("),
+    ("qos", "for r in teams.rows if r[\"team\"] in mine and", "for r in teams.rows if"),
+    ("qos", 'if q.get(t, {}).get("limit") is not None]', "if q.get(t)]"),
+    ("qos", 'elif row["gpu"][t]["limit"] is not None:', "elif False:"),
+    ("qos", 'limits.get(key, limits.get("cpu"))', "limits.get(key)"),
+    ("qos", 'used if known else None, "limit"', 'used, "limit"'),
+    ("qos", "types | {t or ANY for t in pools.of_cluster(nodes_data)}", "types"),
+    ("qos", "types | {t or ANY for t in", "types | {t for t in"),
+    ("qos", '| set(of_teams.columns)', ""),
+    ("qos", 'cpus = model["usage"] or', "cpus ="),
+    ("qos", 'if model["usage"] or any(r["use"]["gpu"]', 'if any(r["use"]["gpu"]'),
+    ("qos", "'s' * (len(teams) > 1)", "'s'"),
+    ("qos", "(show_all or n in granted)", "True"),
+    ("quota", 'style = "text" if used else "faint"', 'style = "faint"'),
     ("qos", "kinds = any(time", "kinds = False and any(time"),
     ("qos", "named = (without or both) and", "named ="),
     ("qos", "== [1] * len(set().union(*kinds))", "!= []"),
-    ("qos", 'types = sorted({t for r in rows for t in r["gpu"]}', 'types = sorted({t for q in qos_list for t in gpu_limits(q)}'),
+    ("qos", 'types = {t for r in rows for t in r["gpu"]}', 'types = {t for q in qos_data["qos"] for t in gpu_limits(q)}'),
     ("qos", 'if cfg.get("cpu_job_license") else None', 'if "cpu_job_license" in cfg else None'),
     ("vocab", "return (not gpu_type, place, *gpu_rank(gpu_type))", "return gpu_rank(gpu_type)"),
     ("qos", "sorted(on, key=shown.index) for name", "sorted(on) for name"),
@@ -300,8 +328,6 @@ BREAKS = [
     # Of the partitions, a twin is its partition; what only has a twin's name is one of its own.
     ("slurm", 'data["partitions"] = [p for p in records if p not in twins and p not in gone]', 'data["partitions"] = records'),
     ("slurm", "for p in records if p not in twins and", 'for p in records if not p["name"].endswith(TWIN) and'),
-    ("qos", "BAR = 6  #", "BAR = 7  #"),
-    ("qos", "BAR_MIN = 3", "BAR_MIN = 2"),
     ("qos", "NAME_MAX = 20", "NAME_MAX = 8"),
     ("qos", 'if a.get("user") and a.get("user") != "root":', 'if a.get("user"):'),
     ("qos", 'if d and not a.get("partition"):', "if d:"),
@@ -326,15 +352,15 @@ BREAKS = [
     ("qos", '(found or {wall or None: {}}).items()', '(found or {None: {}}).items()'),
     ("qos", 'model.get("partitions_shown", False) or any(len(r["times"]) > 1 for r in rows)', 'model.get("partitions_shown", False)'),
     ("qos", 'plain(",".join(time["partitions"] or []) or dot)', 'plain(",".join(r["partitions"] or []) or dot)'),
-    ("qos", "if n in mine or n not in assigned)", ")"),
-    ("qos", "if n in mine or n not in assigned)", "if n not in assigned)"),
+    ("qos", "if n in mine or (n not in assigned and (show_all or n in granted))", ""),
+    ("qos", "if n in mine or (n not in assigned and", "if (n not in assigned and"),
     ("render", "enumerate(heads if first.strip() else ())", "enumerate(heads)"),
     ("qos", 'if "HIDDEN" in (p.get("flags") or []) and not show_all:', 'if "HIDDEN" in (p.get("flags") or []):'),
     ("qos", "while value is None and parent in accounts and parent not in seen:", "if value is None and parent in accounts:"),
     ("qos", 'if a.get("user") != who or a.get("partition") or', 'if a.get("user") != who or'),
     ("qos", "or not rules.job_account(a[\"account\"], job_accounts)", ""),
     ("qos", 'key=lambda x: order.account(x["account"])', 'key=lambda x: x["account"]'),
-    ("qos", "n not in assigned), key=order.qos)", "n not in assigned))"),
+    ("qos", "return sorted(told, key=order.qos)", "return sorted(told)"),
     ("qos", 'sorted(qos_data.get("qos", []), key=lambda q: order.qos(q["name"]))', 'list(qos_data.get("qos", []))'),
     ("qos", 'usage = args.usage and not usage_error', 'usage = args.usage'),
     ("qos", "bool(parts_data) and restricted", "bool(parts_data)"),
@@ -343,7 +369,7 @@ BREAKS = [
     ("qos", 'if threads > 1 and n % threads == 0 else ""', 'if threads > 1 else ""'),
     ("qos", 'if pu["submitted_jobs"] is not None:', 'if pu["submitted_jobs"]:'),
     ("qos", 'each = ", each" if len(accounts) > 1 else ""', 'each = ""'),
-    ("qos", "if mine and not only_mine:", "if mine:"),
+    ("qos", "if not teams:", "if False:"),
     ("qos", "out[p] = max(out.get(p, 1), slurm.num(n.get(\"threads\")) or 1)", "out[p] = slurm.num(n.get(\"threads\")) or 1"),
     ("qos", "except (slurm.Failed, slurm.SchemaError):\n            parts = nodes = None", "except slurm.Failed:\n            parts = nodes = None"),
     ("qos", "hang=4", "hang=2"),
