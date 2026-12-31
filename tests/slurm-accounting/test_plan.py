@@ -446,6 +446,13 @@ class Plan(unittest.TestCase):
             "a record the spec lists is given its association instead",
         )
 
+    def test_what_another_cluster_of_the_database_did_first_is_no_failure(self):
+        """Five controllers deleted one QoS at once; four were told there was none."""
+        for said in (" Nothing deleted\n", " Nothing new added.\n", "  Nothing modified\n"):
+            self.assertTrue(acct.already_so(said), said)
+        self.assertFalse(acct.already_so(" Error with request: Job(s) active, cancel job(s) before remove\n"))
+        self.assertFalse(acct.already_so("sacctmgr: error: slurm_persist_conn_open: Connection refused"))
+
     def test_a_delete_refused_for_running_jobs_is_kept_for_the_next_run(self):
         refusal = " Error with request: Job(s) active, cancel job(s) before remove\n"
         self.assertTrue(acct.still_running(["delete", "user", "where", "name=bob"], refusal))

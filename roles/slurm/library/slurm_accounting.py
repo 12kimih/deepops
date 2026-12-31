@@ -661,6 +661,13 @@ def check_conf_qos(spec, conf_qos):
     ]
 
 
+def already_so(output):
+    """Whether sacctmgr failed only because nothing was left to do: clusters of one database may
+    be converged at the same time, and another one's run did it between this one's reading and
+    its command."""
+    return any(f"Nothing {done}" in output for done in ("new added", "modified", "deleted"))
+
+
 def still_running(cmd, output):
     """Whether sacctmgr refused to delete an association or a QoS because jobs still run
     under it ("Job(s) active, cancel job(s) before remove"): a revoked user's jobs finish.
@@ -849,7 +856,7 @@ def converge(module):
 
     def apply(cmd):
         rc, out, err = deepops_command.run(module, [sacctmgr, "-i", *cmd])
-        if rc != 0 and "Nothing new added" not in (out + err) and "Nothing modified" not in (out + err):
+        if rc != 0 and not already_so(out + err):
             if still_running(cmd, out + err):  # the next run deletes it
                 module.warn(
                     f"sacctmgr {' '.join(cmd)}: kept for now, accounting has jobs of it that have not ended. "
