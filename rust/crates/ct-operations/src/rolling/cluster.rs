@@ -1,7 +1,9 @@
 //! What a step reads of Slurm, and the reboot it asks of it.
 
+use ct_slurm::hosts::hostnames;
+use ct_slurm::jobs::job_ends;
 use ct_slurm::read::num;
-use ct_slurm::states::NodeState;
+use ct_slurm::states::{JobState, NodeState};
 use ct_slurm::{Error, Kind, Slurm};
 use ct_text::Json;
 use ct_text::number::{float, parse_int};
@@ -125,6 +127,73 @@ pub(super) fn reboot(slurm: &Slurm, node: &str, reason: &str) -> Result<(), Erro
             node,
         ])
         .map(drop)
+}
+
+/// The jobs on the nodes, as a round sees them.
+pub(super) struct Jobs {
+    /// When each node's last job that is waited for ends; None for never.
+    pub(super) ends: IndexMap<String, Option<i64>>,
+    /// The others: each node's jobs of a QoS that is not waited for, which Slurm can start again.
+    back: IndexMap<String, Vec<String>>,
+}
+
+impl Jobs {
+    pub(super) fn read(slurm: &Slurm, requeue: &[String]) -> Result<Self, Error> {
+        let reply = slurm.load(Kind::Jobs)?;
+        let gives_way = |job: &&Json| {
+            let qos = job.get("qos").text();
+            requeue.iter().any(|name| name == qos)
+                && job.get("requeue").truthy()
+                && job.get("batch_flag").truthy()
+        };
+        let (back, waited): (Vec<&Json>, Vec<&Json>) = reply.records().iter().partition(gives_way);
+        let mut jobs = Jobs {
+            ends: job_ends(waited),
+            back: IndexMap::new(),
+        };
+        let holding = |job: &&Json| JobState::of(job.get("job_state")).holds();
+        for job in back.into_iter().filter(holding) {
+            for node in hostnames(job.get("nodes").text()) {
+                let id = num(job.get("job_id")).unwrap_or_default().to_string();
+                jobs.back.entry(node).or_default().push(id);
+            }
+        }
+        Ok(jobs)
+    }
+
+    /// The jobs to requeue on a node: none while another is waited for, their GPUs would idle
+    /// beside it.
+    fn to_requeue(&self, node: &str) -> &[String] {
+        let back = self
+            .back
+            .get(node)
+            .filter(|_| !self.ends.contains_key(node));
+        back.map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Requeues the jobs of a node that a round does not wait for, once no other is left on it; what
+/// it did, or that Slurm refused, which the next step asks again.
+pub(super) fn clear(
+    slurm: &Slurm,
+    node: &str,
+    requeue: &[String],
+) -> Result<Option<String>, Error> {
+    if requeue.is_empty() {
+        return Ok(None);
+    }
+    let jobs = Jobs::read(slurm, requeue)?;
+    let ids = jobs.to_requeue(node);
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let named = ids.join(", ");
+    Ok(Some(
+        match slurm.run(&["scontrol", "requeue", &ids.join(",")]) {
+            Ok(_) => format!("{node}: jobs {named} requeued"),
+            Err(error) => format!("{node}: jobs {named} not requeued: {error}"),
+        },
+    ))
 }
 
 /// How slurmctld reboots a node.

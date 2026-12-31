@@ -303,7 +303,11 @@ takes the compute nodes through that each month, one at a time, through Slurm it
 - It asks Slurm to reboot one node once its jobs end
   (`scontrol reboot ASAP nextstate=RESUME`, with the reason `os_updates_rolling_reason`).
   Slurm drains the node and waits for its jobs (their own time limits bound the wait).
-- Which node: of those still pending, the one whose jobs end soonest (an idle node
+- Jobs of a QoS in `rolling_updates_requeue_qos` (the tier every other preempts) are not
+  waited for: once only such jobs are left on the node, those Slurm can start again go
+  back to the queue. Not before, or their GPUs would idle beside the jobs still waited
+  for. Empty by default: every job is waited for.
+- Which node: of those still pending, the one whose jobs waited for end soonest (an idle node
   first), so the round waits least. A node with nothing to do is not drained: no package
   a full upgrade would install and no reboot asked for, by `os_updates`' metrics
   (`os_updates_pending_packages{kind="all"}`, `os_updates_reboot_required`) read from

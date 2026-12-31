@@ -319,10 +319,10 @@ pub fn partition_threads(nodes: &Reply) -> HashMap<&str, i64> {
 
 /// When the last of the jobs that hold each node ends, by their time limits; None for a job with
 /// no end. A node without a job is not in it.
-pub fn job_ends(jobs: &[Json]) -> IndexMap<String, Option<i64>> {
+pub fn job_ends<'a>(jobs: impl IntoIterator<Item = &'a Json>) -> IndexMap<String, Option<i64>> {
     let mut out: IndexMap<String, Option<i64>> = IndexMap::new();
     let holding = |job: &&Json| JobState::of(job.get("job_state")).holds();
-    for job in jobs.iter().filter(holding) {
+    for job in jobs.into_iter().filter(holding) {
         let end = num(job.get("end_time")).filter(|&end| end != 0);
         for node in hostnames(job.get("nodes").text()) {
             let last = out.entry(node).or_insert(Some(0));

@@ -11,12 +11,13 @@ const KEYS: [(&str, Kind); 4] = [
     ("state", Kind::Text),
     ("textfile", Kind::Text),
 ];
-const OPTIONAL: [(&str, Kind); 5] = [
+const OPTIONAL: [(&str, Kind); 6] = [
     ("textfile_kept", Kind::Text),
     ("prometheus_url", Kind::Text),
     ("reboot_program", Kind::Text),
     ("resume_timeout", Kind::Whole),
     ("diag_config", Kind::Text),
+    ("requeue_qos", Kind::List),
 ];
 
 pub(super) struct Config {
@@ -36,6 +37,8 @@ pub(super) struct Config {
     pub(super) resume_timeout: i64,
     /// The GPU diagnoses' own config, "" for none.
     pub(super) diagnoses: String,
+    /// The QoS whose jobs a round does not wait for.
+    pub(super) requeue: Vec<String>,
 }
 
 impl Config {
@@ -55,6 +58,7 @@ impl Config {
                 what: "nodes is a list of node names".to_owned(),
             });
         }
+        let requeue = config.get("requeue_qos").items().iter();
         let text = |key: &str| config.get(key).text().to_owned();
         let seconds = config.find("resume_timeout");
         Ok(Config {
@@ -69,6 +73,7 @@ impl Config {
             reboot_program: text("reboot_program"),
             resume_timeout: seconds.map_or(0, |seconds| seconds.as_int().unwrap_or(i64::MAX)),
             diagnoses: text("diag_config"),
+            requeue: requeue.map(|qos| qos.text().to_owned()).collect(),
         })
     }
 }

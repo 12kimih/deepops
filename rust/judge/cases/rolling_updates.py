@@ -62,7 +62,7 @@ def ends(word):
     fate = left.pop(0) if left else ""
     save()
     return fate
-word = next((x for x in ("srun", "config", "nodes", "jobs", "reboot", "create", "delete", "update") if x in a), a[0])
+word = next((x for x in ("srun", "config", "nodes", "jobs", "reboot", "requeue", "create", "delete", "update") if x in a), a[0])
 fate = ends(word)
 if fate == "killed before": os.kill(os.getppid(), signal.SIGKILL); sys.exit(1)
 if fate == "refused": print(f"scontrol: error: {word}: Requested nodes are busy", file=sys.stderr); sys.exit(1)
@@ -70,7 +70,7 @@ if fate == "silent": print("Unable to contact slurm controller (connect failure)
 f = dict(x.split("=", 1) for x in a if "=" in x)
 def reply(kind, out): json.dump({kind: out, "errors": [], "meta": {"slurm": {"release": "26.05.6", "cluster": "c"}}}, sys.stdout)
 if word == "config": sys.stdout.write(w["config"])
-elif word == "jobs": reply("jobs", [{**w["job"], "job_id": i, "nodes": j["node"], "end_time": num(j["limit"]), "job_state": ["RUNNING"]} for i, j in enumerate(w["jobs"]) if j["start"] <= now < j["ends"]])
+elif word == "jobs": reply("jobs", [{**w["job"], "job_id": i, "nodes": j["node"], "end_time": num(j["limit"]), "job_state": ["RUNNING"], **j.get("own", {})} for i, j in enumerate(w["jobs"]) if j["start"] <= now < j["ends"]])
 elif word == "nodes":
     out = []
     for n, d in w["nodes"].items():
@@ -93,6 +93,8 @@ else:
     elif word == "delete":
         if not any(h["name"] == f["ReservationName"] for h in w["holds"]): print("slurm_delete_reservation error: Requested reservation is invalid", file=sys.stderr); sys.exit(1)
         w["holds"] = [h for h in w["holds"] if h["name"] != f["ReservationName"]]
+    elif word == "requeue":
+        for i in a[-1].split(","): w["jobs"][int(i)]["ends"] = now + 60
     elif word == "reboot":
         how = w["fates"].pop(0) if w["fates"] else "back"
         w["nodes"][a[-1]].update(flags=["DRAIN", "REBOOT_REQUESTED"], reason=f["reason"], asked={"at": now, "takes": w["takes"], "fate": how, "reason": f["reason"]})
@@ -181,6 +183,9 @@ def cases():
         return {"nodes": {n: {"gres": "gpu:a10:4", "reason": "", "flags": [], "boot": NOW - 9 * DAY, **d} for n, d in nodes.items()}, "holds": [], "opts": {}, "fates": [], "said": [], "takes": 1200, "resume": 3600, "config": conf(), "node": plain, "job": JOB,
                 "jobs": [{"node": n, "start": NOW - DAY, "ends": e, "limit": e if limit == "same" else limit} for n, e, limit in jobs], "texts": {"pass": [PASS, 0], "fail": [FAIL, 0], "error": ["no", 3]}, **over}  # fmt: skip
 
+    def low(node, end, **own):
+        return {"node": node, "start": NOW - DAY, "ends": end, "limit": end, "own": {"qos": "low", "requeue": True, "batch_flag": True, **own}}  # fmt: skip
+
     def config(diag=True, **over):
         cfg = {"nodes": ["g1", "g2", "g3"], "reason": REASON, "reboot_program": PROGRAM, "resume_timeout": 3600, "diag_config": "diag.json" if diag else "", "state": "state/state.json", "textfile": "prom.d/rolling.prom",
                "textfile_kept": "kept/rolling.prom", **over}  # fmt: skip
@@ -225,6 +230,17 @@ def cases():
     rounds("a round over CPU nodes", [(0, None, "start"), *hours * 5], live=world({"g1": {"gres": ""}, "g2": {"gres": "shard:4"}, "g3": {}}))  # fmt: skip
     busy = [("g1", NOW + 30 * HOUR, "same"), ("g2", NOW + 2 * HOUR, NOW + 9 * HOUR), ("g3", NOW + HOUR, None)]
     rounds("a round over busy nodes", [(0, None, "start"), *hours * 5, (10 * HOUR, None), *hours * 4, (20 * HOUR, None), *hours * 4], live=world(jobs=busy))  # fmt: skip
+    # Jobs that go back to the queue instead of being waited for.
+    mixed = world(jobs=[("g1", NOW + 3 * HOUR, "same"), ("g2", NOW + 9 * HOUR, "same"), ("g3", NOW + 9 * HOUR, "same")])  # fmt: skip
+    mixed["jobs"] += [low("g1", NOW + 5 * DAY), low("g1", NOW + 5 * DAY), low("g2", NOW + 4 * DAY), low("g3", NOW + 5 * DAY, requeue=False)]  # fmt: skip
+    alone = world()
+    alone["jobs"] = [low("g1", NOW + 5 * DAY), low("g2", NOW + 5 * DAY, batch_flag=False), low("g3", NOW + 2 * DAY, qos="lower"), low("g1", NOW + DAY, job_state=["COMPLETING"]), low("g1", NOW + DAY, job_state=["COMPLETED"])]  # fmt: skip
+    for name, live in {"beside others": mixed, "alone": alone}.items():
+        for requeue in (["low"], ["low", "lower"], [], None):
+            rounds(f"jobs of a low QoS {name}, requeued {requeue}", [(0, None, "start"), *hours * 14], live=live, cfg=config(requeue_qos=requeue))  # fmt: skip
+        for fate in ("refused", "silent", "taken in silence", "killed before", "killed after"):
+            killed = {"abrupt": "it is killed on the way"} if fate.startswith("killed") else {}
+            rounds(f"jobs of a low QoS {name}, a requeue {fate}", [(0, None, "start"), *hours * 7], live={**live, "opts": {"requeue": [fate]}}, cfg=config(requeue_qos=["low"]), **killed)  # fmt: skip
     rounds("a start in the middle of a round", [(0, None, "start"), *hours, (60, None, "start"), *hours * 2])
     rounds("a start a month later", [(0, None, "start"), *hours * 8, (31 * DAY, None, "start"), *hours * 2])
     # What a node comes back as.
@@ -417,6 +433,12 @@ BREAKS = [
     ("rolling_updates", '            if current.get("held") and diagnosis:\n                diagnosis.release(current["node"])\n', ""),
     ("rolling_updates", "if not booted or flags(node) & (NOT_BACK | REBOOTING):", "if not booted:"),
     ("rolling_updates", 'if rec["result"] == "fail":', "if False:"),
+    ("rolling_updates", "    if name in ends or not ids:", "    if not ids:"),
+    ("rolling_updates", '([] if booted else clear(cluster, current["node"], requeue))', "[]"),
+    ("rolling_updates", "    said += clear(cluster, name, requeue)\n", ""),
+    ("rolling_updates", 'job.get("requeue") and job.get("batch_flag")', 'job.get("batch_flag")'),
+    ("rolling_updates", 'job.get("requeue") and job.get("batch_flag")', 'job.get("requeue")'),
+    ("rolling_updates", 'elif vocab.job_holds(job["job_state"]):', "else:"),
     ("rolling_updates", "        said.append(f\"{current['node']}: updated and back\")\n        keep(state)\n", "        said.append(f\"{current['node']}: updated and back\")\n"),
     ("rolling_updates", 'key=lambda n: (ends.get(n, 0), state["pending"].index(n))', 'key=lambda n: state["pending"].index(n)'),
     ("rolling_updates", "    cluster.reboot(name, f", "    keep({**state, 'asking': None})\n    cluster.reboot(name, f"),

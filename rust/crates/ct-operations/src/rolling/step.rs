@@ -1,13 +1,12 @@
 //! One step of the round: the node in progress looked at, then the next one asked for.
 
-use ct_slurm::jobs::job_ends;
-use ct_slurm::{Kind, Slurm};
+use ct_slurm::Slurm;
 use ct_sys::exits::Failure;
 use ct_sys::signals;
 use ct_text::number::float;
 use indexmap::IndexMap;
 
-use super::cluster::{self, NOT_SLURMS, Node, unarmed};
+use super::cluster::{self, Jobs, NOT_SLURMS, Node, unarmed};
 use super::config::Config;
 use super::facts::{self, Verdict};
 use super::round::{Round, Taken};
@@ -127,6 +126,9 @@ impl Step<'_> {
             return Ok(Progress::Stay);
         }
         if !booted || !node.is_back() {
+            if !booted {
+                self.clear(name, said)?;
+            }
             return Ok(Progress::Stay);
         }
         if current.is_held() {
@@ -200,7 +202,7 @@ impl Step<'_> {
                 .extend(level.map(|(name, why)| format!("{name}: up to date ({why})")));
             return Ok(());
         }
-        let ends = job_ends(self.slurm.load(Kind::Jobs)?.records());
+        let ends = Jobs::read(self.slurm, &self.config.requeue)?.ends;
         // An idle node first, one with a job without an end last, the round's order between equals.
         let end = |name: &str| Until::of(name, &ends);
         let Some((name, why)) = take.into_iter().min_by_key(|(name, _)| end(name)) else {
@@ -222,6 +224,7 @@ impl Step<'_> {
             "{name}: asked to reboot when empty ({why}; {})",
             until.words(self.now)
         ));
+        self.clear(&name, &mut done.said)?;
         let out = out
             .into_iter()
             .map(|(name, why)| (name, format!("out of service ({why})")));
@@ -231,6 +234,12 @@ impl Step<'_> {
         done.said
             .extend(passed.map(|(name, why)| format!("{name}: passed over for now, {why}")));
         Ok(())
+    }
+
+    /// Sends back to the queue what the round does not wait for on a node (`cluster::clear`).
+    fn clear(&self, name: &str, said: &mut Vec<String>) -> Result<(), Failure> {
+        said.extend(cluster::clear(self.slurm, name, &self.config.requeue)?);
+        signals::check()
     }
 
     /// Holds a node, from now to its diagnosis; whether it is held.

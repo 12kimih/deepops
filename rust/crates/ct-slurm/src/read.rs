@@ -143,6 +143,8 @@ const JOB_EXTRAS: &[&str] = &[
     "command",
     "current_working_directory",
     "gres_detail",
+    "requeue",
+    "batch_flag",
     "restart_cnt",
     "standard_error",
     "standard_output",

@@ -31,6 +31,10 @@ One node is in the round at a time. When none is, every node still pending is re
 - of the rest, the node whose jobs end soonest is taken (an idle one first, a job
   without an end last, the configured order between equals), so the round waits least.
 
+Jobs of the QoS the config names (requeue_qos: the ones every other may preempt) are not waited for:
+Slurm requeues those it can start again, a batch job submitted with --requeue or by JobRequeue,
+once no other job is left on the node, never before: their GPUs would idle beside the others.
+
 A node passed over is looked at again at the next pick: an update published or a drain
 lifted while the round runs still reaches it. When no node is left to take the round
 ends: those still out are skipped and named, the others are up to date.
@@ -224,9 +228,20 @@ class Slurm:
         """{name: {state: [flag], reason: str, boot: Unix time or 0}} of every node."""
         return {n["name"]: node_of(n) for n in slurm.load("nodes")["nodes"]}
 
-    def ends(self):
-        """When each node's last job ends (slurm.job_ends)."""
-        return slurm.job_ends(slurm.load("jobs")["jobs"])
+    def jobs(self, requeue=()):
+        """(when each node's last job ends, slurm.job_ends, of those a round waits for, {node: [the
+        id of each it does not: one of a QoS in REQUEUE that Slurm can start again]})."""
+        waited, back = [], {}
+        for job in slurm.load("jobs")["jobs"]:
+            if job.get("qos") not in requeue or not (job.get("requeue") and job.get("batch_flag")):
+                waited.append(job)
+            elif vocab.job_holds(job["job_state"]):
+                for node in slurm.hostnames(job["nodes"]):
+                    back.setdefault(node, []).append(str(job["job_id"]))
+        return slurm.job_ends(waited), back
+
+    def requeue(self, ids):
+        slurm.run("scontrol", "requeue", ",".join(ids))
 
     def reboot(self, name, reason):
         slurm.run("scontrol", "reboot", "ASAP", "nextstate=RESUME", f"reason={reason}", name)
@@ -359,6 +374,20 @@ class Diagnosis:
             gpu_diag_idle.release(gpu_diag_idle.update_reservation_of(self.cfg, name))
 
 
+def clear(cluster, name, requeue):
+    """The jobs of NAME that a round does not wait for (Slurm.jobs) requeued, once no other is left
+    on it. Returns what it did, as lines; what Slurm refused is asked again at the next step."""
+    ends, back = cluster.jobs(requeue) if requeue else ({}, {})
+    ids = back.get(name)
+    if name in ends or not ids:
+        return []
+    try:
+        cluster.requeue(ids)
+    except slurm.Error as e:
+        return [f"{name}: jobs {', '.join(ids)} not requeued: {e}"]
+    return [f"{name}: jobs {', '.join(ids)} requeued"]
+
+
 def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=None, keep=lambda state: None,
          diagnosis=None):  # fmt: skip
     """STATE moved on once: the node in progress read (back, still going, or failed), then
@@ -370,7 +399,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     for beside it; one it did not take is freed of its hold. It saves a node done, too, or what
     fails after it would have the node diagnosed again. DIAGNOSIS (a Diagnosis; None: none) holds the node before its reboot and
     judges its GPUs once it is back. Returns (state, [what it did], [why no node may be asked for])."""
-    said = []
+    said, requeue = [], (cfg or {}).get("requeue_qos", ())
     if not state.get("round") or state.get("failed"):
         return state, said, []
     state = json.loads(json.dumps(state))
@@ -406,7 +435,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
             said.append(f"{current['node']}: did not come back ({wrong}): the round stops")
             return state, said, []
         if not booted or flags(node) & (NOT_BACK | REBOOTING):
-            return state, said, []
+            return state, said + ([] if booted else clear(cluster, current["node"], requeue)), []
         if current.get("held") and diagnosis:
             rec = diagnosis.run(current["node"])
             detail = ", ".join(x for x in (",".join(rec["failed"]), rec["why"]) if x)
@@ -445,7 +474,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
         said += [f"{name}: skipped, out of service ({why})" for name, why in out.items()]
         said += [f"{name}: up to date ({why})" for name, why in level.items()]
         return state, said, []
-    ends = cluster.ends()
+    ends, _ = cluster.jobs(requeue)
     name = min(take, key=lambda n: (ends.get(n, 0), state["pending"].index(n)))
     asked = {"node": name, "issued": now, "why": take[name]}
     keep({**state, "asking": {**asked, "held": True} if diagnosis else asked})
@@ -458,6 +487,7 @@ def step(state, cluster, reason, now, facts=lambda: (None, "not asked"), cfg=Non
     state["current"] = asked
     state["passed_over"] = {**{n: f"out of service ({why})" for n, why in out.items()}, **level}
     said.append(f"{name}: asked to reboot when empty ({take[name]}; {jobs_until(ends.get(name, 0), now)})")
+    said += clear(cluster, name, requeue)
     said += [f"{n}: passed over for now, {why}" for n, why in state["passed_over"].items()]
     return state, said, []
 
@@ -496,7 +526,7 @@ CONFIG_KEYS = {"nodes": list, "reason": str, "state": str, "textfile": str}
 # reboot_program and resume_timeout: the round is armed only where slurmctld runs that
 # program with at least that ResumeTimeout (unarmed); a config without them arms nothing.
 CONFIG_OPTIONAL = {"textfile_kept": str, "prometheus_url": str, "reboot_program": str, "resume_timeout": int,
-                   "diag_config": str}  # fmt: skip
+                   "diag_config": str, "requeue_qos": list}  # fmt: skip
 CONFIG_RETIRED = {"scontrol": "2026-12-06"}  # Slurm is read through cluster_tools.slurm
 USAGE = "usage: rolling-updates CONFIG.json start|step|status|check"
 

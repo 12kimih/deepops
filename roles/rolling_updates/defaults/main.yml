@@ -29,6 +29,10 @@ rolling_updates_prometheus_url: "{{ prometheus_url }}"
 # Each GPU node diagnosed once it is back, before anyone's job, as roles/gpu_diag_idle does
 # the others between their jobs (at its level; without that component none is).
 rolling_updates_gpu_diagnosis: true
+# The QoS whose jobs a round does not wait for: once only such jobs are left on the node, those
+# Slurm can start again (batch jobs that may be requeued) go back to the queue, as when a job of
+# another QoS preempts them. Name only a QoS others preempt: its users expect it. [] waits for all.
+rolling_updates_requeue_qos: []
 # When a round begins: the first Monday of each month, in the morning (systemd.time(7)).
 rolling_updates_start_on_calendar: "Mon *-*-01..07 10:00:00"
 # How often the round moves on: each step reads Slurm and acts once.

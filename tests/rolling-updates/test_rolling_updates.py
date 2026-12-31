@@ -32,6 +32,7 @@ class FakeSlurm:
 
     def __init__(self, table, job_ends=None, settings=None):
         self.table, self.job_ends, self.reboots = table, job_ends or {}, []
+        self.low, self.requeued, self.refused = {}, [], ""  # {node: [ids that may be requeued]}
         self.conf = settings or {"RebootProgram": PROGRAM, "ResumeTimeout": 3600}
 
     def settings(self):
@@ -43,8 +44,14 @@ class FakeSlurm:
             for name, n in self.table.items()
         }  # fmt: skip
 
-    def ends(self):
-        return dict(self.job_ends)
+    def jobs(self, requeue=()):
+        return dict(self.job_ends), dict(self.low) if requeue else {}
+
+    def requeue(self, ids):
+        if self.refused:
+            raise slurm.Error(self.refused)
+        self.requeued.append(ids)
+        self.low = {n: left for n, own in self.low.items() if (left := [i for i in own if i not in ids])}
 
     def reboot(self, name, reason):
         self.reboots.append((name, reason))
@@ -508,6 +515,46 @@ class Round(unittest.TestCase):
         said = self.move(NOW + 2 * HOUR)
         self.assertIn("a job on it has no end", said[1])
 
+    def requeueing(self, at=NOW):
+        cfg = {**ARMED, "requeue_qos": ["low"]}
+        facts = lambda: (None, "no answer")  # noqa: E731
+        self.state, said, _ = ru.step(self.state, self.slurm, REASON, at, facts, cfg)
+        return said
+
+    def test_jobs_of_a_qos_named_are_requeued_once_no_other_is_left(self):
+        """Before that their GPUs would idle beside the jobs still waited for."""
+        self.slurm.job_ends = {"g1": NOW + 5 * HOUR, "g2": NOW + 9 * HOUR, "g3": NOW + 9 * HOUR}
+        self.slurm.low = {"g1": ["7", "8"], "g2": ["9"]}
+        said = self.requeueing()
+        self.assertEqual((self.taken(), self.slurm.requeued), (["g1"], []), said)
+        self.requeueing(NOW + HOUR)
+        self.assertEqual(self.slurm.requeued, [])
+        del self.slurm.job_ends["g1"]
+        self.assertEqual(self.requeueing(NOW + 6 * HOUR), ["g1: jobs 7, 8 requeued"])
+        self.assertEqual(self.slurm.requeued, [["7", "8"]], "and no other node's")
+        self.assertEqual(self.requeueing(NOW + 7 * HOUR), [])
+
+    def test_a_node_with_only_such_jobs_is_as_an_idle_one(self):
+        self.slurm.job_ends = {"g1": NOW + HOUR, "g3": NOW + HOUR}
+        self.slurm.low = {"g2": ["9"]}
+        said = self.requeueing()
+        self.assertEqual((self.taken(), self.slurm.requeued), (["g2"], [["9"]]))
+        self.assertEqual(said[1], "g2: jobs 9 requeued")
+
+    def test_a_requeue_slurm_refuses_is_asked_again(self):
+        self.slurm.low = {"g1": ["7"]}
+        self.slurm.refused = "Job/step already completing or completed"
+        said = self.requeueing()
+        self.assertIn("g1: jobs 7 not requeued: Job/step already completing or completed", said)
+        self.slurm.refused = ""
+        self.assertEqual(self.requeueing(NOW + HOUR), ["g1: jobs 7 requeued"])
+
+    def test_without_such_a_qos_every_job_is_waited_for(self):
+        self.slurm.low = {"g1": ["7"]}
+        self.move()
+        self.move(NOW + HOUR)
+        self.assertEqual(self.slurm.requeued, [])
+
     def test_the_order_is_among_the_nodes_with_something_to_do(self):
         self.facts = {"g1": measured(pending=1), "g2": measured(), "g3": measured(pending=1)}
         self.slurm.job_ends = {"g1": NOW + 9 * HOUR, "g3": NOW + 3 * HOUR}  # g2 idle and level
@@ -517,7 +564,7 @@ class Round(unittest.TestCase):
     def test_nothing_is_read_of_updates_or_jobs_while_a_node_is_in_the_round(self):
         self.move()
         asked = []
-        self.slurm.ends = lambda: asked.append("jobs") or {}
+        self.slurm.jobs = lambda requeue: asked.append("jobs") or ({}, {})
         ru.step(
             self.state, self.slurm, REASON, NOW + HOUR, lambda: asked.append("facts") or (None, ""), ARMED
         )
@@ -570,6 +617,24 @@ class SlurmJson(unittest.TestCase):
         ]
         self.assertEqual(slurm.job_ends(jobs),
                          {"g1": NOW + 300, "g2": NOW + 500, "g4": math.inf, "g5": math.inf})  # fmt: skip
+
+    def test_which_jobs_a_round_waits_for(self):
+        def job(number, qos, nodes="g1", state="RUNNING", **more):
+            end = {"set": True, "infinite": False, "number": NOW + number}
+            return {"job_id": number, "qos": qos, "nodes": nodes, "job_state": [state], "end_time": end,
+                    "requeue": True, "batch_flag": True, **more}  # fmt: skip
+
+        jobs = [
+            job(1, "high"), job(2, "low", "g[1-2]"), job(3, "low", "g3", requeue=False),
+            job(4, "low", "g4", batch_flag=False), job(5, "low", "", "PENDING"), job(6, "low", "g2"),
+        ]  # fmt: skip
+        with mock.patch.object(slurm, "load", return_value={"jobs": jobs}):
+            self.assertEqual(ru.Slurm().jobs(["low"]),
+                             ({"g1": NOW + 1, "g3": NOW + 3, "g4": NOW + 4}, {"g1": ["2"], "g2": ["2", "6"]}))  # fmt: skip
+            self.assertEqual(ru.Slurm().jobs()[1], {})
+        with mock.patch.object(slurm, "run") as run:
+            ru.Slurm().requeue(["2", "6"])
+        run.assert_called_once_with("scontrol", "requeue", "2,6")
 
     def test_the_reboot_is_slurms_own_with_the_rounds_reason(self):
         with mock.patch.object(slurm, "run") as run:
