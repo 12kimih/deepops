@@ -392,7 +392,7 @@ for a cluster whose people's QoS must stay on their CPU jobs:
 | `slurm_gpu_jobs_first: true` | CPU jobs on GPU nodes stand one `PriorityTier` below the GPU jobs: none of them holds back a GPU job | they wait longer, behind every GPU job that waits; a partition that keeps `RestrictedCoresPerGPU` has no second one to lower, so nothing changes there |
 | `slurm_queue_reserve_after: <seconds>` | a job holds back others only once it has waited so long (`bf_min_age_reserve`); until then whatever fits starts | a large job is overtaken by small ones for that time |
 
-Measured on an emulated Slurm 26.11.1, four shapes of node, each with a random load a
+Measured on an emulated cluster (26.11.1), four shapes of node, each with a random load a
 little over what it holds, 200 readings a run:
 
 | | Neither | GPU jobs first | Reserve after a quarter of a large job's wait | After its whole wait | After a day |

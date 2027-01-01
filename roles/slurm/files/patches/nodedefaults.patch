@@ -65,9 +65,9 @@ diff --git a/src/common/node_conf.h b/src/common/node_conf.h
 @@ -77,6 +77,8 @@ typedef struct {
  	char *nodes;		/* name of nodes with this configuration */
  	char *parameters;	/* additional node-specific SlurmdParameters */
- 	uint64_t real_memory;	/* MB real memory on the node */
+ 	uint64_t real_memory; /* MiB real memory on the node */
 +	uint16_t def_cpu_per_gpu; /* CPUs a GPU job gets per GPU here */
-+	uint64_t def_mem_per_cpu; /* MB per CPU here, for the partition's */
++	uint64_t def_mem_per_cpu; /* MiB per CPU here, for the partition's */
  	uint16_t res_cores_per_gpu; /* number of cores per GPU to allow
  				     * to only GPU jobs */
  	uint32_t suspend_time; /* node idle time before power save mode */
@@ -111,7 +111,7 @@ diff --git a/src/common/read_config.h b/src/common/read_config.h
 --- a/src/common/read_config.h
 +++ b/src/common/read_config.h
 @@ -207,6 +207,8 @@ typedef struct slurm_conf_node {
- 	uint64_t mem_spec_limit; /* MB real memory for memory specialization */
+ 	uint64_t mem_spec_limit; /* MiB real memory for memory specialization */
  	char *parameters; /* node-specific additions to SlurmdParameters */
  	char *reason;
 +	uint16_t def_cpu_per_gpu; /* CPUs a GPU job gets per GPU here */
@@ -122,7 +122,7 @@ diff --git a/src/common/read_config.h b/src/common/read_config.h
 diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
 --- a/src/interfaces/preempt.c
 +++ b/src/interfaces/preempt.c
-@@ -87,6 +87,7 @@ typedef struct {
+@@ -88,6 +88,7 @@ typedef struct {
  	bitstr_t *node_mask; /* allocatable nodes and their topology units */
  	job_record_t *preemptor;
  	list_t *preemptee_job_list;
@@ -130,7 +130,7 @@ diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
  } preempt_candidates_t;
  
  typedef struct {
-@@ -266,6 +267,34 @@ static int _find_job_by_preempt_mode(void *x, void *arg)
+@@ -267,6 +268,34 @@ static int _find_job_by_preempt_mode(void *x, void *arg)
  	return 0;
  }
  
@@ -165,7 +165,7 @@ diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
  static int _add_preemptable_job(void *x, void *arg)
  {
  	job_record_t *candidate = (job_record_t *) x;
-@@ -321,6 +350,11 @@ static int _add_preemptable_job(void *x, void *arg)
+@@ -322,6 +351,11 @@ static int _add_preemptable_job(void *x, void *arg)
  		return 0;
  	}
  
@@ -177,7 +177,7 @@ diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
  	/*
  	 * This job is a preemption candidate as long as it isn't exempt only
  	 * because of PreemptExemptTime
-@@ -429,7 +463,10 @@ extern int preempt_g_fini(void)
+@@ -430,7 +464,10 @@ extern int preempt_g_fini(void)
  
  extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
  {
@@ -186,10 +186,10 @@ diff --git a/src/interfaces/preempt.c b/src/interfaces/preempt.c
 +		.preemptor = job_ptr,
 +		.kind = JOB_KIND_ANY,
 +	};
+ 	assoc_mgr_lock_t qos_read_lock = { .qos = READ_LOCK };
  
  	/* Validate the preemptor job */
- 
-@@ -477,6 +514,8 @@ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
+@@ -479,6 +516,8 @@ extern list_t *slurm_find_preemptable_jobs(job_record_t *job_ptr)
  			FREE_NULL_BITMAP(node_mask);
  
  		candidates.node_mask = node_mask;
@@ -683,7 +683,7 @@ diff --git a/src/plugins/topology/common/gres_filter.c b/src/plugins/topology/co
 diff --git a/src/slurmctld/job_mgr.c b/src/slurmctld/job_mgr.c
 --- a/src/slurmctld/job_mgr.c
 +++ b/src/slurmctld/job_mgr.c
-@@ -14427,6 +14427,16 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
+@@ -14439,6 +14439,16 @@ static int _update_job(slurm_msg_t *msg, job_record_t *job_ptr,
  		}
  	}
  
@@ -700,7 +700,7 @@ diff --git a/src/slurmctld/job_mgr.c b/src/slurmctld/job_mgr.c
  	if (error_code != SLURM_SUCCESS)
  		goto fini;
  
-@@ -20788,3 +20798,52 @@ extern void job_mgr_limit_to_req_nodes(job_record_t *job_ptr,
+@@ -20828,3 +20838,52 @@ extern void job_mgr_limit_to_req_nodes(job_record_t *job_ptr,
  
  	bit_and(node_mask, job_ptr->details->req_node_bitmap);
  }
@@ -777,7 +777,7 @@ diff --git a/src/slurmctld/node_mgr.c b/src/slurmctld/node_mgr.c
 diff --git a/src/slurmctld/slurmctld.h b/src/slurmctld/slurmctld.h
 --- a/src/slurmctld/slurmctld.h
 +++ b/src/slurmctld/slurmctld.h
-@@ -1954,6 +1954,25 @@ extern void build_array_str(job_record_t *job_ptr);
+@@ -1955,6 +1955,25 @@ extern void build_array_str(job_record_t *job_ptr);
  extern uint16_t job_mgr_determine_cpus_per_core(
  	job_details_t *details, int node_inx);
  

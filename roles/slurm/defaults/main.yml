@@ -12,15 +12,16 @@
 # the upgrade playbook's job (playbooks/slurm-cluster/slurm-upgrade.yml); the role
 # refuses it otherwise.
 # upstream: git https://github.com/SchedMD/slurm slurm-(\d+)-(\d+)-(\d+)-1
-slurm_version: "26.11.1"
+slurm_version: "26.11.2"
 slurm_src_url: "https://download.schedmd.com/slurm/slurm-{{ slurm_version }}.tar.bz2"
 # The release tarball per version (roles/verified_download); add one when changing slurm_version.
-# 26.11.1: sha256sum of the download, whose files are those of SchedMD's tag
-# slurm-26-11-1-1.
+# 26.11.2: sha256sum of the download, whose files are those of SchedMD's tag
+# slurm-26-11-2-1. 26.11.1 as well, for a site that holds it until its upgrade.
 # 25.05.9, the last 25.05 and the intermediate release from 23.11 or 24.05 (docs/
 # slurm-cluster/slurm-upgrade.md): sha256sum of the download, whose files are those of
 # SchedMD's tag slurm-25-05-9-1 (no distribution packages 25.05).
 slurm_checksums:
+  "26.11.2": "sha256:8dc67ef7ae0c0e052671ac75a2b3a3f204daa2694a82c0bbddf74f386885f53e"
   "26.11.1": "sha256:1f08e84898d7dc37885f029571a7ff0e576e7724dee2d8ca2a41c9dc3ed597b4"
   "25.05.9": "sha256:7be633820df896df819ac2e9f2ebd0824de509515e5fb78ba1c19da2453b39ed"
 # The package version: the shipped debian/changelog's, with the revision of what
@@ -39,7 +40,7 @@ slurm_rpm_dist: ".el{{ ansible_facts.distribution_major_version }}"
 # The number of each patch's latest change (slurm_patches, roles/deploy_defaults), which the
 # packages built with it carry in their version: raise it with any change to the patch's file.
 slurm_patch_revisions:
-  nodedefaults: 3
+  nodedefaults: 4
   preemptgrace: 1
 # Rebuild the packages even when the repository already holds this version.
 slurm_force_rebuild: false

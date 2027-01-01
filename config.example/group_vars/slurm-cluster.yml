@@ -5,7 +5,7 @@
 # Slurm job scheduler configuration
 # Playbook: slurm, slurm-cluster, slurm-validation; changing slurm_version on a running
 # cluster: slurm-upgrade.yml (docs/slurm-cluster/slurm-upgrade.md)
-#slurm_version: 26.11.1
+#slurm_version: 26.11.2
 # Changes to Slurm's source to build in (docs/slurm-cluster/slurm-patches.md): nodedefaults gives
 # each node its own DefCpuPerGPU and DefMemPerCPU, so one partition holds a GPU type's unlike nodes;
 # preemptgrace lets a waiting job preempt no further job while the first is in its grace time.

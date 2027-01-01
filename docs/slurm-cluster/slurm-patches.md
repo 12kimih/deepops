@@ -94,7 +94,7 @@ one GPU preempted six without it.
 Every daemon and command of a Slurm without the patch stops at a key it does not know. The
 role therefore writes a patch's keys only once the packages of every host carry it; until then `slurm.conf`
 is what an unpatched Slurm needs, with the CPU jobs' partitions beside each GPU partition.
-The packages' version names the patch (`+nodedefaults3`: its name and revision), and `slurm.yml` installs them like any
+The packages' version names the patch (`+nodedefaults4`: its name and revision), and `slurm.yml` installs them like any
 other build of the same release: slurmctld and each slurmd restart, running jobs go on.
 
 On a cluster that runs a Slurm without them, in two deploys:

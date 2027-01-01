@@ -1,6 +1,6 @@
 {
- "slurm_version": "26.11.1",
- "source": "SchedMD/slurm slurm-26-11-1-1: src/plugins/data_parser/v0.0.46/parsers.c, src/common/job_state_reason.c, src/plugins/metrics/openmetrics/openmetrics.c",
+ "slurm_version": "26.11.2",
+ "source": "SchedMD/slurm slurm-26-11-2-1: src/plugins/data_parser/v0.0.46/parsers.c, src/common/job_state_reason.c, src/plugins/metrics/openmetrics/openmetrics.c",
  "node_states": [
   "INVALID",
   "UNKNOWN",

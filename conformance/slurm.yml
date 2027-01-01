@@ -14,6 +14,8 @@ upstreams:
     version: "26.11.1"
     roles: [slurm, slurm_paths, node_access_defaults]
     release_notes: https://github.com/SchedMD/slurm/blob/slurm-26.11/CHANGELOG/slurm-26.11.md
+    patches:
+      - {version: "26.11.2", notes: "https://github.com/SchedMD/slurm/blob/slurm-26-11-2-1/CHANGELOG/slurm-26.11.md", read: 2027-01-01, note: "ten CVEs, several open to any user (another's job requeued or killed and its node drained, a reservation without users deleted, SQL in slurmdbd through a WCKey name, oneself renamed) and a crash of slurmctld with preempt/qos when a QOS changes; the man pages' and the packaging's changes read whole against 26.11.1. slurm.spec asks for json-c no more, which the role's build does itself (json-spec-gap); the patches' files follow two lines that moved"}
     documents:
       - {url: https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2, title: "Release tarball 26.11.1 (doc/man, debian/, etc/, src/)", read: 2026-12-23}
       - {url: "https://download.schedmd.com/slurm/slurm-26.11.1.tar.bz2#slurm.spec", title: "Release tarball 26.11.1: slurm.spec and auxdir/x_ac_*.m4 (the RPM build)", read: 2026-12-23}

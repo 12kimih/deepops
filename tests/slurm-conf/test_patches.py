@@ -18,7 +18,7 @@ PINNED = SLURM["slurm_version"]
 ONE = ["nodedefaults"]
 # What each patch's number in slurm_patch_revisions stands for: a changed file is a new number,
 # or hosts keep the packages built before it.
-BUILT = {"nodedefaults": (3, "5263bb979cd558a7"), "preemptgrace": (1, "1db9b12da3849779")}
+BUILT = {"nodedefaults": (4, "3fa5fa7815c28018"), "preemptgrace": (1, "1db9b12da3849779")}
 
 # (threads, cores of a socket, GPUs, type) of a cluster whose nodes of one type differ.
 NODES = {
