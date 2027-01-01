@@ -634,8 +634,6 @@ CHECK_GATED_OK = {
         "the package file is copied to the host only by the run",
     ("roles/nvidia_cuda_toolkit/tasks/present.yml", "Generate one Lmod modulefile per CUDA minor"):
         "a modulefile reads the toolkit the run installs",
-    ("roles/miniforge/tasks/present.yml", "Write the base installation's conda settings"):
-        "goes into the install the run makes",
     ("roles/miniforge/tasks/present.yml", "Write the module"):
         "a modulefile reads the install the run makes",
     ("roles/internal_ca/tasks/cert.yml", "Install the certificate"):

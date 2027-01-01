@@ -15,7 +15,7 @@ from repo_scan import tracked  # noqa: E402
 # The settings that name a place a site may mount from another host.
 SHARED = re.compile(
     r"\b(sm_prefix|sm_storage|sm_software_path|sm_module_path|sm_module_root|cuda_install_root|cuda_modroot"
-    r"|miniforge_(root|modroot|prefix)|hpcsdk_install_dir|hpcsdk_tree|easybuild_prefix|easybuild_venv|scratch_space_root"
+    r"|miniforge_(prefix|modroot)|hpcsdk_install_dir|hpcsdk_tree|easybuild_prefix|easybuild_venv|scratch_space_root"
     r"|scratch_space_projects|shared_space_root|shared_space_folders_dir|people_home_root|people_dirs_root|people_data_dirs"
     r"|slurm_state_save_location|package_mirror_root|record_archive_dir|slurm_backup_destinations|model_cache_(mount|path|hub))\b"
 )

@@ -1,6 +1,7 @@
 """scripts/deepops/upstream.py reads every pin as its tools read it: a Python
 requirement as pip does, a tag pattern's optional parts as absent numbers."""
 
+import contextlib
 import sys
 import unittest
 from unittest import mock
@@ -39,6 +40,22 @@ class Tags(unittest.TestCase):
         self.assertEqual(upstream.newest_tag(["v1.2", "v1.3", "v1.2.9", "x"], pattern), "1.3")
         self.assertEqual(upstream.newest_tag(["v1.3", "v1.3.1"], pattern), "1.3.1")
         self.assertIsNone(upstream.newest_tag(["x"], pattern))
+
+
+class Releases(unittest.TestCase):
+    def test_a_pre_release_is_not_the_latest(self):
+        """Miniforge tags a release and calls it a pre-release for a week: by its tags the pin was
+        behind, and the one to move to was one nobody should run yet."""
+        asked = []
+
+        def urlopen(request, timeout):
+            asked.append(request.full_url)
+            return contextlib.nullcontext(mock.Mock(url="https://github.com/a/b/releases/tag/26.11.0-0"))
+
+        with mock.patch.object(upstream.urllib.request, "urlopen", urlopen):
+            args = r"https://github.com/a/b (\d+)\.(\d+)\.(\d+)-(\d+)"
+            self.assertEqual(upstream.newest("release", args), "26.11.0.0")
+        self.assertEqual(asked, ["https://github.com/a/b/releases/latest"])
 
 
 class Images(unittest.TestCase):

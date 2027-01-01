@@ -1,0 +1,25 @@
+---
+# What the role writes into a tree: miniforge_settings_tree, the one in use or the new one
+# before it takes its place, and miniforge_settings_run, the words before a command of it.
+- name: Write the base installation's conda settings
+  ansible.builtin.copy:
+    content: "{{ _miniforge_condarc_shipped | combine(miniforge_condarc) | to_nice_yaml(indent=2) }}"
+    dest: "{{ miniforge_settings_tree }}/.condarc"
+    mode: "0644"
+
+# What the release's etc/profile.d/mamba.sh evaluates, `mamba shell hook --shell posix`,
+# saved: it prints the same text at every load, and asking took each shell of everyone
+# that loads the module 26 ms. Asked again at every run, so the file is what
+# the installed release prints.
+- name: Read what mamba gives a shell
+  ansible.builtin.command:
+    argv: "{{ miniforge_settings_run + [miniforge_prefix ~ '/bin/mamba', 'shell', 'hook', '--shell', 'posix'] }}"
+  register: miniforge_mamba_hook
+  changed_when: false
+  check_mode: false  # read-only; --check needs the result
+
+- name: Save it for the module
+  ansible.builtin.copy:
+    content: "{{ miniforge_mamba_hook.stdout }}\n"
+    dest: "{{ miniforge_settings_tree }}/etc/profile.d/mamba-hook.sh"
+    mode: "0644"

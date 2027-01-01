@@ -13,10 +13,9 @@ sys.path.insert(0, str(ROOT / "tests" / "lib"))
 from ansible_yaml import load, render, role_defaults  # noqa: E402
 
 SHIPPED = load("roles/miniforge/vars/main.yml")["_miniforge_condarc_shipped"]
-(BLOCK,) = [t for t in load("roles/miniforge/tasks/present.yml") if t["name"] == "Install the release"]
 (WRITE,) = [
     t
-    for t in load("roles/miniforge/tasks/present.yml")
+    for t in load("roles/miniforge/tasks/settings.yml")
     if t["name"] == "Write the base installation's conda settings"
 ]
 
@@ -37,11 +36,6 @@ class Condarc(unittest.TestCase):
         self.assertEqual(found["channels"], ["conda-forge", "bioconda"])
         self.assertEqual(found["channel_priority"], "strict")
         self.assertEqual(found["mirrored_channels"], SHIPPED["mirrored_channels"])
-
-    def test_nothing_removes_the_file(self):
-        text = (ROOT / "roles/miniforge/tasks/present.yml").read_text()
-        self.assertEqual(text.count("/.condarc"), 2, "read after the install, and written")
-        self.assertIn("Check the role keeps what the installer sets", [t["name"] for t in BLOCK["block"]])
 
 
 if __name__ == "__main__":

@@ -22,86 +22,39 @@
       (Miniforge3-{{ miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh.sha256).
     quiet: true
 
-- name: Make the install and module directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    mode: "0755"
-  loop: ["{{ miniforge_root }}", "{{ miniforge_modroot }}"]
-
-- name: Look for a finished install of this release
-  ansible.builtin.stat:
-    path: "{{ miniforge_done_file }}"
+- name: Read which release is installed
+  ansible.builtin.slurp:
+    src: "{{ miniforge_prefix }}/{{ miniforge_done_file }}"
   register: miniforge_done
+  failed_when: false  # none yet
+
+- name: Note whether this is the one
+  ansible.builtin.set_fact:
+    _miniforge_here: "{{ miniforge_done.content | default('') | b64decode | trim == miniforge_version }}"
 
 - name: Install the release
-  when: not miniforge_done.stat.exists
-  block:
-    - name: Download the installer
-      ansible.builtin.include_role:
-        name: verified_download
-      vars:
-        verified_download_url: "{{ miniforge_url }}"
-        verified_download_checksum: "{{ miniforge_checksums[miniforge_version][ansible_facts.architecture] }}"
-        verified_download_dest: "{{ miniforge_installer }}"
+  ansible.builtin.include_tasks: install.yml
+  when: not _miniforge_here
 
-    # conda's prefix is written into its scripts and cannot move, so the install goes to
-    # its own path; one that stopped (no done file) is removed first.
-    - name: Remove what an earlier attempt left
-      ansible.builtin.file:
-        path: "{{ miniforge_prefix }}"
-        state: absent
+- name: Bring the settings of the one in use up to date
+  ansible.builtin.include_tasks: settings.yml
+  vars:
+    miniforge_settings_tree: "{{ miniforge_prefix }}"
+    miniforge_settings_run: []
+  when: _miniforge_here
 
-    # The README's non-interactive install: "bash Miniforge3.sh -b -p <prefix>" ("In
-    # non-interactive installations, the conda initialization commands will not be run").
-    - name: Run the installer
-      change_command:
-        argv: [bash, "{{ miniforge_installer }}", -b, -p, "{{ miniforge_prefix }}"]
-
-    - name: Read the conda settings the installer wrote
-      ansible.builtin.slurp:
-        src: "{{ miniforge_prefix }}/.condarc"
-      register: miniforge_condarc_written
-      when: not ansible_check_mode
-
-    - name: Check the role keeps what the installer sets
-      ansible.builtin.assert:
-        that: miniforge_condarc_written.content | b64decode | from_yaml == _miniforge_condarc_shipped
-        fail_msg: >-
-          Miniforge {{ miniforge_version }} writes another .condarc than
-          _miniforge_condarc_shipped (roles/miniforge/vars/main.yml), over which the site's
-          settings go: {{ miniforge_condarc_written.content | b64decode | from_yaml }}. Bring it up to date.
-        quiet: true
-      when: not ansible_check_mode
-
-    - name: Mark the install finished
-      ansible.builtin.copy:
-        content: "{{ miniforge_version }}\n"
-        dest: "{{ miniforge_done_file }}"
-        mode: "0644"
-
-- name: Remove the installer
+- name: Make the module's directory
   ansible.builtin.file:
-    path: "{{ miniforge_installer }}"
-    state: absent
-
-- name: Write the base installation's conda settings
-  ansible.builtin.copy:
-    content: "{{ _miniforge_condarc_shipped | combine(miniforge_condarc) | to_nice_yaml(indent=2) }}"
-    dest: "{{ miniforge_prefix }}/.condarc"
-    mode: "0644"
-  when: not ansible_check_mode or miniforge_done.stat.exists
-
-- name: Save what mamba gives a shell
-  ansible.builtin.include_tasks: mamba_hook.yml
-  when: not ansible_check_mode or miniforge_done.stat.exists
+    path: "{{ miniforge_modroot }}"
+    state: directory
+    mode: "0755"
 
 - name: Write the module
   ansible.builtin.template:
     src: miniforge.lua.j2
     dest: "{{ miniforge_modroot }}/{{ miniforge_version }}.lua"
     mode: "0644"
-  when: not ansible_check_mode or miniforge_done.stat.exists
+  when: not ansible_check_mode or _miniforge_here
 
 # As a user meets it: an unprivileged account (nobody) with a clean login shell loads
 # the module, finds conda with a channel to install from and activates the base
@@ -131,9 +84,20 @@
   changed_when: false
   when: not ansible_check_mode
 
-# Only once the new release works.
-- name: Settle which earlier releases stay
-  ansible.builtin.include_tasks: earlier.yml
+# Once this one's works: the prefix they name holds this release.
+- name: Look for the modules of other releases
+  find_present:
+    paths: "{{ miniforge_modroot }}"
+    file_type: any
+    hidden: true
+    excludes: ["{{ miniforge_version }}.lua"]
+  register: miniforge_other_modules
+
+- name: Remove them
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ miniforge_other_modules.files | map(attribute='path') | list }}"
 
 - name: Record the component as present
   ansible.builtin.include_role:

@@ -1,0 +1,72 @@
+---
+# A release beside the one in use, whole before it takes its place by a rename.
+- name: Download the installer
+  ansible.builtin.include_role:
+    name: verified_download
+  vars:
+    verified_download_url: "{{ miniforge_url }}"
+    verified_download_checksum: "{{ miniforge_checksums[miniforge_version][ansible_facts.architecture] }}"
+    verified_download_dest: "{{ miniforge_installer }}"
+
+- name: Remove what an install that stopped left
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: ["{{ _miniforge_new }}", "{{ _miniforge_old }}"]
+
+- name: Make the new tree's directory, and the one it takes the place of
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ _miniforge_new }}", "{{ miniforge_prefix }}"]
+
+# The README's non-interactive install: "bash Miniforge3.sh -b -p <prefix>" ("In
+# non-interactive installations, the conda initialization commands will not be run"). -f:
+# "no error if install prefix already exists", which the mount makes it.
+- name: Run the installer
+  change_command:
+    argv: "{{ _miniforge_at_prefix + ['bash', miniforge_installer, '-b', '-f', '-p', miniforge_prefix] }}"
+
+- name: Finish the new tree
+  when: not ansible_check_mode
+  block:
+    - name: Read the conda settings the installer wrote
+      ansible.builtin.slurp:
+        src: "{{ _miniforge_new }}/.condarc"
+      register: miniforge_condarc_written
+
+    - name: Check the role keeps what the installer sets
+      ansible.builtin.assert:
+        that: miniforge_condarc_written.content | b64decode | from_yaml == _miniforge_condarc_shipped
+        fail_msg: >-
+          Miniforge {{ miniforge_version }} writes another .condarc than
+          _miniforge_condarc_shipped (roles/miniforge/vars/main.yml), over which the site's
+          settings go: {{ miniforge_condarc_written.content | b64decode | from_yaml }}. Bring it up to date.
+        quiet: true
+
+    - name: Write the role's settings into it
+      ansible.builtin.include_tasks: settings.yml
+      vars:
+        miniforge_settings_tree: "{{ _miniforge_new }}"
+        miniforge_settings_run: "{{ _miniforge_at_prefix }}"
+
+- name: Mark the install finished
+  ansible.builtin.copy:
+    content: "{{ miniforge_version }}\n"
+    dest: "{{ _miniforge_new }}/{{ miniforge_done_file }}"
+    mode: "0644"
+
+- name: Put it in the place of the one before
+  change_command:
+    argv: [sh, -c, 'mv -T -- "$1" "$2" && mv -T -- "$3" "$1"', sh, "{{ miniforge_prefix }}", "{{ _miniforge_old }}", "{{ _miniforge_new }}"]
+
+- name: Remove the one before
+  ansible.builtin.file:
+    path: "{{ _miniforge_old }}"
+    state: absent
+
+- name: Remove the installer
+  ansible.builtin.file:
+    path: "{{ miniforge_installer }}"
+    state: absent

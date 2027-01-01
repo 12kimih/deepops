@@ -3,7 +3,8 @@ whole or the host is refused. Ansible's setup module succeeds without a part who
 failed, and says so on stderr alone.
 
 Run for real on this host, by an interpreter that adds a collector's error to as many reads as
-it is told."""
+it is told, and gives no read the host itself tore: another test's interface that goes meanwhile
+does it."""
 
 import re
 import subprocess
@@ -52,7 +53,11 @@ class Whole(unittest.TestCase):
 import pathlib, re, subprocess, sys
 count = pathlib.Path({str(count)!r})
 left = int(count.read_text())
-done = subprocess.run([{sys.executable!r}, *sys.argv[1:]], stdin=sys.stdin, capture_output=True, text=True)
+given = sys.stdin.read()
+for _ in range(20):
+    done = subprocess.run([{sys.executable!r}, *sys.argv[1:]], input=given, capture_output=True, text=True)
+    if {SAID!r} not in done.stderr:  # a real one, which would be one more than TORN
+        break
 if left > 0 and "ansible_facts" in done.stdout:
     count.write_text(str(left - 1))
     done.stdout = done.stdout.replace({f'"ansible_{without}"'!r}, '"ansible_gone"')

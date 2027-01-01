@@ -1,4 +1,4 @@
-"""roles/miniforge, tasks/mamba_hook.yml: the module reads what the release's mamba prints
+"""roles/miniforge, tasks/settings.yml: the module reads what the release's mamba prints
 for a shell from a file, so the file is what the installed release prints, and a release
 that prints something else is saved again."""
 
@@ -20,8 +20,10 @@ PLAY = f"""
 - hosts: localhost
   connection: local
   gather_facts: false
+  vars_files: [{ROOT}/roles/miniforge/defaults/main.yml, {ROOT}/roles/miniforge/vars/main.yml]
   tasks:
-    - ansible.builtin.include_tasks: {ROOT}/roles/miniforge/tasks/mamba_hook.yml
+    - ansible.builtin.include_tasks: {ROOT}/roles/miniforge/tasks/settings.yml
+      vars: {{miniforge_settings_tree: "{{{{ miniforge_prefix }}}}", miniforge_settings_run: []}}
 """
 # As the release's: a function, and an export, with quotes and a blank line of its own.
 HOOK = """__mamba_exe() (
@@ -67,9 +69,9 @@ class MambaHook(unittest.TestCase):
 
     def test_the_file_is_what_the_installed_release_prints(self):
         printed = self.release("one")
-        self.assertEqual(self.play("--check"), 1)
+        self.assertEqual(self.play("--check"), 2, "it, and .condarc")
         self.assertFalse(self.saved.exists())
-        self.assertEqual(self.play(), 1)
+        self.assertEqual(self.play(), 2)
         self.assertEqual(self.saved.read_text(), printed)
         self.assertEqual(self.play(), 0)
         printed = self.release("two")

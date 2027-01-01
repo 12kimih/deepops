@@ -1,9 +1,19 @@
 ---
-miniforge_prefix: "{{ miniforge_root }}/{{ miniforge_version }}"
 # The installer while it waits to run (removed once installed).
 miniforge_installer: "{{ deepops_cache_dir }}/Miniforge3-{{ miniforge_version }}-Linux-{{ ansible_facts.architecture }}.sh"
-# Written last into a finished install: a tree without it is an install that stopped.
-miniforge_done_file: "{{ miniforge_prefix }}/.deepops-installed"
+# Written last into a finished install, the release it is: a tree without it is none of the
+# role's, or an install that stopped.
+miniforge_done_file: .deepops-installed
+# Beside the prefix, on its filesystem, so each takes the other's place by a rename: the
+# release being installed, and the one it replaces until it is deleted.
+_miniforge_new: "{{ miniforge_prefix | dirname }}/.{{ miniforge_prefix | basename }}-new"
+_miniforge_old: "{{ miniforge_prefix | dirname }}/.{{ miniforge_prefix | basename }}-old"
+# A command that finds the new tree at the prefix, for itself alone: conda writes the path it
+# is installed at into its files and cannot be moved, and until the new release is whole
+# everybody else goes on with the one that is there.
+_miniforge_namespace: [unshare, --mount, --propagation, private]
+_miniforge_at_prefix: >-
+  {{ _miniforge_namespace + ['sh', '-c', 'mount --bind "$1" "$2" && shift 2 && exec "$@"', 'sh', _miniforge_new, miniforge_prefix] }}
 # The .condarc the installer writes into the prefix, which names the only channel there is:
 # with none, conda installs nothing ("NoChannelsConfiguredError: No channels are
 # configured"). The role writes the file whole, these keys under the site's
@@ -12,11 +22,11 @@ _miniforge_condarc_shipped:
   channels: [conda-forge]
   mirrored_channels:
     conda-forge: [https://conda.anaconda.org/conda-forge, https://prefix.dev/conda-forge]
-# In a release a newer one replaced, since when (tasks/earlier.yml).
-miniforge_replaced_file: "{{ miniforge_prefix }}/.deepops-replaced"
 # What the component installs, for its record (roles/component_record): the trees it
 # owns whole, on the host that installs them.
 miniforge_items:
-  - "tree:{{ miniforge_root }}"
+  - "tree:{{ miniforge_prefix }}"
+  - "tree:{{ _miniforge_new }}"
+  - "tree:{{ _miniforge_old }}"
   - "tree:{{ miniforge_modroot }}"
   - "file:{{ miniforge_installer }}"

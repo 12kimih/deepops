@@ -254,7 +254,7 @@ names). Put `/opt/ohpc/pub/modulefiles` in `lmod_module_paths` and the `ohpc` mo
 
 `slurm_enable_miniforge: true` installs conda-forge's Miniforge
 (`roles/miniforge`, `playbooks/slurm-cluster/miniforge.yml`) into
-`/sw/software/miniforge/<version>` on the first slurm-master, from the release's installer
+`/sw/software/miniforge` on the first slurm-master, from the release's installer
 checked against its published sha256, as `module load miniforge`. The module has the shell
 read conda's own setup (`etc/profile.d/conda.sh`, and `mamba.sh`), so
 `conda activate` works in bash and zsh without `conda init`; the role checks that as an
@@ -268,11 +268,12 @@ for non-commercial, educational use: a cluster that offered Anaconda to everyone
 that to each user. `miniforge_condarc` sets the base installation's own conda settings
 over the installer's (more channels, such as bioconda).
 
-When a deploy brings a newer release, the one before stays with its module for
-`miniforge_keep_days` (365) from that day: `conda init` writes the versioned path into
-`~/.bashrc`, and job scripts and running jobs name it. `module load miniforge` gives the
-newest at once. The day is in `<release>/.deepops-replaced`; the first deploy after the time
-is over removes both.
+The path names no version, as `conda init`, a venv and a job script write it down: each
+goes on with the newest. A newer release is installed beside the one in use, in a mount
+namespace where it stands at that path already (conda cannot be moved afterwards), and takes
+its place by a rename once it is whole; the one before and its module are deleted then. Load
+the module by its name alone, `module load miniforge`: a script that names a release stops
+at the next one. People's own environments hold their own Python and do not change.
 
 People's own files keep naming a tree that went, such as the block `conda init` wrote into
 each `~/.bashrc`; that block finds nothing and does nothing. On a cluster whose users are

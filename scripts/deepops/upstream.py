@@ -14,6 +14,9 @@ pin says where its releases are published, so the pin and its source sit togethe
 
   git URL REGEX      the repository's tags (git ls-remote, no API limits); REGEX matches
                      a release tag whole, its groups are the version's numbers
+  release URL REGEX  the release its GitHub project calls the latest, its tag as for git:
+                     for one that publishes each first as a pre-release, which a tag
+                     does not say
   pypi NAME [PY]     PyPI's newest release of NAME; with PY (3.9), the newest final
                      release whose Requires-Python admits that interpreter
   helm INDEX CHART   the newest non-prerelease version of CHART in a chart index.yaml
@@ -52,6 +55,7 @@ import lzma
 import re
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from compression import zstd
@@ -101,6 +105,13 @@ def newest_git(url, pattern):
         check=True,
     ).stdout
     return newest_tag([line.split("refs/tags/", 1)[-1] for line in out.splitlines()], pattern)
+
+
+def newest_release(url, pattern):
+    """The tag /releases/latest leads to: never a pre-release or a draft."""
+    request = urllib.request.Request(f"{url}/releases/latest", headers={"User-Agent": "deepops-upstream"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        return newest_tag([urllib.parse.unquote(response.url.rsplit("/", 1)[-1])], pattern)
 
 
 def newest_tag(names, pattern):
@@ -184,21 +195,25 @@ def current_cuda():
     return max(re.findall(r"\d+\.\d+\.\d+", block), key=numbers)
 
 
+def newest_oci(ref, pattern):
+    return newest_tag(image_pins.tags(ref.removeprefix("oci://") + ":latest"), pattern)
+
+
+# Each kind of source that is asked: what asks it, and into how many words its line goes at most
+# (a pattern is the rest of the line).
+ASKED = {
+    "git": (newest_git, 2), "release": (newest_release, 2), "oci": (newest_oci, 2),
+    "pypi": (newest_pypi, 0), "helm": (newest_helm, 0), "deb": (newest_deb, 0), "cuda": (newest_cuda, 0),
+}  # fmt: skip
+# And all a line above a pin may say: these, and what a person sees to.
+KINDS = (*ASKED, "manual", "hold")
+
+
 def newest(kind, args):
-    if kind == "git":
-        return newest_git(*args.split(None, 1))
-    if kind == "pypi":
-        return newest_pypi(*args.split())
-    if kind == "helm":
-        return newest_helm(*args.split())
-    if kind == "deb":
-        return newest_deb(*args.split())
-    if kind == "cuda":
-        return newest_cuda()
-    if kind == "oci":
-        ref, pattern = args.split(None, 1)
-        return newest_tag(image_pins.tags(ref.removeprefix("oci://") + ":latest"), pattern)
-    raise ValueError(f"unknown upstream kind {kind!r}")
+    if kind not in ASKED:
+        raise ValueError(f"unknown upstream kind {kind!r}")
+    ask, words = ASKED[kind]
+    return ask(*args.split(None, words - 1))
 
 
 # Where the roles' pins are; and those of what this repository's own checks run, which no
