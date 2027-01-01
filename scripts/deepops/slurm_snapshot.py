@@ -14,7 +14,7 @@ where allowed; the Slurm config files this host can read; and every job and step
 every field `sacct -e` lists, asked month by month. A query refused for want of privilege
 is recorded in PRIVILEGED, not a failure. It fails (exit 1, STATUS says why) when an
 entity every cluster has (cluster, account, user, assoc, qos, tres) has no rows, or a job
-`sacct -X` knows is in no month's file. DIR is new, mode 0700, every file 0600, with
+`sacct -X` knows is in no file of the export. DIR is new, mode 0700, every file 0600, with
 SHA256SUMS. Run it niced on a production cluster: `nice -n 19 uv run ...`.
 
 compare: after an upgrade or a move, OLD and NEW two exports. Every association, user,
@@ -77,6 +77,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #   line and "|" is not a safe separator. sacct is asked with the ASCII unit separator
 #   as delimiter (its --delimiter, for -P), and records are read by field count.
 SACCT_DELIMITER = "\x1f"
+JOBS_A_QUESTION = 1000  # job ids in one sacct -j: far under the kernel's 128 KiB an argument
 LEGACY_DELIMITER = "|"
 
 
@@ -299,29 +300,38 @@ class Export:
         self.write("sacct/jobids-expected.txt", "".join(f"{j}\n" for j in sorted(expected, key=job_order)))
         month = date(int(first[:4]), int(first[5:7]), 1) if first else self.today.replace(day=1)
         found = set()
-        while month <= self.today:
-            following = date(month.year + month.month // 12, month.month % 12 + 1, 1)
+
+        def ask(name, when):
+            """The job records sacct has of WHEN (its options), written as NAME's file."""
             argv = [
                 "sacct", "-a", "-D", "-P", f"--delimiter={SACCT_DELIMITER}", "--noconvert",
-                "-S", f"{month:%Y-%m-%d}T00:00:00", "-E", f"{following:%Y-%m-%d}T00:00:00",
-                "-o", ",".join(fields),
+                *when, "-o", ",".join(fields),
             ]  # fmt: skip
-            rel = f"sacct/{month:%Y-%m}.psv"
-            rc, out, err = self.command(rel, argv, f"sacct/{month:%Y-%m}.err")
+            rc, out, err = self.command(f"sacct/{name}.psv", argv, f"sacct/{name}.err")
             if rc != 0:
-                self.problems.append(f"sacct {month:%Y-%m}: exit {rc}: {err.strip()}")
+                self.problems.append(f"sacct {name}: exit {rc}: {err.strip()}")
             header, records = sacct_records(out, SACCT_DELIMITER)
             idx = header.index("JobIDRaw") if "JobIDRaw" in header else None
             for fields_of, raw in records:
                 if fields_of is None:
-                    self.problems.append(
-                        f"sacct {month:%Y-%m}: a record of {len(raw)} characters does not parse"
-                    )
+                    self.problems.append(f"sacct {name}: a record of {len(raw)} characters does not parse")
                 elif idx is not None and "." not in fields_of[idx]:
                     found.add(fields_of[idx])
+
+        while month <= self.today:
+            following = date(month.year + month.month // 12, month.month % 12 + 1, 1)
+            ask(
+                f"{month:%Y-%m}", ["-S", f"{month:%Y-%m-%d}T00:00:00", "-E", f"{following:%Y-%m-%d}T00:00:00"]
+            )
             month = following
             if self.pause and month <= self.today:
                 time.sleep(self.pause)
+        # A job cancelled before its --begin, with the turn of a month between the two, is in no
+        # month: sacct's window wants it eligible before the window's end and ended after its
+        # start. Such jobs are asked for by name, which takes no window.
+        between = sorted(expected - found, key=job_order)
+        for i in range(0, len(between), JOBS_A_QUESTION):
+            ask(f"no-month-{i // JOBS_A_QUESTION + 1}", ["-j", ",".join(between[i : i + JOBS_A_QUESTION])])
         self.write("sacct/jobids.txt", "".join(f"{j}\n" for j in sorted(found, key=job_order)))
         missing = sorted(expected - found, key=job_order)
         self.write(
@@ -329,7 +339,7 @@ class Export:
         )
         if missing:
             self.write("sacct/jobids-missing.txt", "".join(f"{j}\n" for j in missing))
-            self.problems.append(f"{len(missing)} job(s) sacct -X knows are in no month's file")
+            self.problems.append(f"{len(missing)} job(s) sacct -X knows are in no file of the export")
         return len(found), len(expected), missing
 
     def checksums(self):
@@ -527,7 +537,7 @@ def not_read(directory):
     return path.read_text(errors="replace").splitlines() if path.is_file() else []
 
 
-def month_files(directory):
+def job_files(directory):
     return sorted((Path(directory) / "sacct").glob("*.psv"))
 
 
@@ -678,7 +688,7 @@ def read_jobs(directory, columns, convert=None, wanted=None, display=()):
     out, unparsed, ids = {}, 0, {}
     soft = [c for c in RESOLVED if c in columns]
     hard = [c for c in columns if c not in soft]
-    for path in month_files(directory):
+    for path in job_files(directory):
         header, records = sacct_records(path.read_text(encoding="utf-8", errors="surrogateescape"), delimiter)
         index = {c: i for i, c in enumerate(header)}
         for fields, raw in records:
@@ -717,7 +727,7 @@ def digest(values):
 
 def headers(directory):
     found = []
-    for path in month_files(directory):
+    for path in job_files(directory):
         with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
             first = f.readline().rstrip("\n")
         delimiter = meta(directory).get("sacct_delimiter", LEGACY_DELIMITER)

@@ -199,7 +199,7 @@ class FakeSlurm:
     def sacct(self, args):
         if args == ["-e"]:
             return 0, "  ".join(self.fields) + "\n", ""
-        opt = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i] in ("-S", "-E", "-o")}
+        opt = {args[i]: args[i + 1] for i in range(len(args) - 1) if args[i] in ("-S", "-E", "-o", "-j")}
         if "-X" in args:
             rows = {
                 (j["rec"]["JobIDRaw"], j["rec"]["Submit"])
@@ -210,8 +210,11 @@ class FakeSlurm:
             return self.listing[0], "".join(f"{a}|{b}\n" for a, b in sorted(rows)), self.listing[1]
         delimiter = next(a.split("=", 1)[1] for a in args if a.startswith("--delimiter="))
         fields = opt["-o"].split(",")
-        month = opt["-S"][:7]
-        rows = [j["rec"] for j in self.jobs if month in j["months"]]
+        if "-j" in opt:
+            named = opt["-j"].split(",")
+            rows = [j["rec"] for j in self.jobs if j["rec"]["JobIDRaw"].split(".")[0] in named]
+        else:
+            rows = [j["rec"] for j in self.jobs if opt["-S"][:7] in j["months"]]
         lines = [delimiter.join(fields)] + [delimiter.join(r.get(f, "") for f in fields) for r in rows]
         return 0, "\n".join(lines) + "\n", ""
 
@@ -297,6 +300,21 @@ class Export(unittest.TestCase):
         self.assertEqual((self.dir / "COVERAGE").read_text(), "jobs: 6 expected, 5 exported, 1 missing\n")
         self.assertEqual((self.dir / "sacct" / "jobids-missing.txt").read_text(), "99\n")
         self.assertTrue(snap.snapshot_state(self.dir))
+
+    def test_a_job_between_two_months_is_asked_for_by_name(self):
+        """One cancelled before its --begin, with the turn of the month between the two."""
+        fake = FakeSlurm()
+        job = next(j for j in fake.jobs if "." not in j["rec"]["JobIDRaw"])
+        job["months"] = []
+        ok, summary = export(self.dir, fake)
+        self.assertTrue(ok, summary)
+        self.assertIn(" 0 missing", (self.dir / "COVERAGE").read_text())
+        named = [c[c.index("-j") + 1] for c in fake.calls if c[0] == "sacct" and "-j" in c]
+        self.assertEqual(named, [job["rec"]["JobIDRaw"]])
+        header, records = snap.sacct_records(
+            (self.dir / "sacct" / "no-month-1.psv").read_text(), snap.SACCT_DELIMITER
+        )
+        self.assertIn(job["rec"]["JobIDRaw"], [of[header.index("JobIDRaw")] for of, _ in records])
 
     def test_a_job_list_cut_short_fails_the_export(self):
         """The jobs it did print were taken for all, and none was missing."""
@@ -475,7 +493,7 @@ class Compare(unittest.TestCase):
         self.assertEqual((report["sshare"]["decayed"], report["sshare"]["grown"]), (1, 1))
 
     def test_an_incomplete_snapshot_is_refused(self):
-        (self.old / "STATUS").write_text("1 job(s) sacct -X knows are in no month's file\n")
+        (self.old / "STATUS").write_text("1 job(s) sacct -X knows are in no file of the export\n")
         path = Path(self.tmp.name) / "new"
         export(path, FakeSlurm())
         report = snap.compare(self.old, path)

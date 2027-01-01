@@ -345,7 +345,7 @@ and step with every field `sacct -e` lists, asked one month at a time. Its direc
 is mode 0700, its files 0600, with `SHA256SUMS`; `PRIVILEGED` lists what was refused
 for want of privilege (`sacctmgr dump`, problems, wckeys). It fails, and `STATUS` says
 why, when an entity every cluster has (cluster, account, user, association, QoS,
-TRES) has no rows, or a job `sacct -X` knows is in no month's file (`COVERAGE`).
+TRES) has no rows, or a job `sacct -X` knows is in no file of it (`COVERAGE`).
 
 `compare` exits 0 when every association, user, account, QoS (with its limits), TRES
 and job record of the first export is in the second with the same values, 1 on a loss
