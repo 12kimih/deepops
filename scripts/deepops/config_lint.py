@@ -83,7 +83,7 @@ duplicates no variable file sets a key twice in one mapping: Ansible keeps the l
 vaulted    no variable file is vault-encrypted whole: its names are unseen by everything
            that reads the config without decrypting it (settings.py, the deploy preview,
            the component digests deploy.py judges by), so a change there reached no
-           host. Vault each value inline (ansible-vault encrypt_string).
+           host. Vault each value inline (vault_set.py).
 broadcast  no config value mentions a whole channel (<!channel>, <!here>, <!everyone>):
            what the administrators must act on mentions their group
            (slack_admin_group_id, roles/slack_defaults), everyone else is told by DM.

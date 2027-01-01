@@ -129,10 +129,10 @@ bmc_gateway: 192.168.0.1
 ### 3. Choose a password and vault it
 
 ```bash
-ansible-vault encrypt_string 'your-password' --name bmc_password
+uv run scripts/deepops/vault_set.py bmc_password --into config/group_vars/all.yml
 ```
 
-Paste the result into `config/group_vars/all.yml`. Newer BMCs enforce a complexity
+It asks twice and shows nothing. Newer BMCs enforce a complexity
 policy -- 8 to 20 characters with mixed case, a digit and a symbol is a safe target.
 
 ### 4. Apply

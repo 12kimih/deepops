@@ -38,7 +38,7 @@ def refusals(
     MACS what plugins/filter/networks.py finds wrong with the declared cluster_mac."""
     out = [
         f"{name} is not set in config/group_vars, or still the placeholder "
-        f"(encrypted: ansible-vault encrypt_string --name {name})"
+        f"(encrypted: uv run scripts/deepops/vault_set.py {name})"
         for name in unset
     ]
     uid = look["account_uid"]

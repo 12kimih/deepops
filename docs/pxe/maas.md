@@ -88,7 +88,7 @@ Please consult your hypervisor documentation for instructions on doing this.
    maas_adminusers:
      - username: 'admin'
        email: 'admin@example.com'
-       password: !vault |  # ansible-vault encrypt_string --name password
+       password: !vault |  # uv run scripts/deepops/vault_set.py password
          ...
    maas_region_controller: '192.168.1.1'
    maas_region_controller_url: 'http://{{ maas_region_controller }}:5240/MAAS'

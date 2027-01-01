@@ -852,7 +852,7 @@ docker_iptables_enabled: true
 #bmc_ipsrc: static
 #bmc_netmask: 255.255.255.0  # example
 #bmc_gateway: 10.0.0.1  # example
-# Vault it: ansible-vault encrypt_string 'secret' --name bmc_password
+# Vault it: uv run scripts/deepops/vault_set.py bmc_password
 #bmc_password: ""
 # The SNMP community: v1/v2c sends it in clear and the shipped default is the first
 # thing a scanner tries. A site secret file made when missing (random, vaulted); an

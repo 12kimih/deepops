@@ -644,14 +644,13 @@ A cluster that tells nobody needs steps 1, 5 and 6 alone, with the `channels` ma
 2. Under "Basic Information", "App-Level Tokens", generate one token named `socket-mode`
    with `connections:write` (xapp-), and revoke any other there
    ([multi-cluster.md](../deepops/multi-cluster.md#slack-from-several-clusters)).
-3. Vault it in the site config as `slack_app_token`, the way `slack_bot_token` is vaulted:
-   `cd ~/deepops && uv run ansible-vault encrypt_string --stdin-name slack_app_token`
-   (paste the token, then Ctrl-D) and put the result in the group_vars file that holds
-   `slack_bot_token`.
+3. Vault it in the site config as `slack_app_token`, in the group_vars file that holds
+   `slack_bot_token`: `uv run scripts/deepops/vault_set.py slack_app_token --into
+   config/group_vars/<file>.yml` asks for it twice and never shows it.
 4. For the collaboration folders' requests, [the GitHub App](#the-github-app-for-project-requests): `cluster_bot_github_repo`,
    `cluster_bot_github_app_id`, `cluster_bot_github_installation_id`, and its private key
    vaulted as `cluster_bot_github_app_key`
-   (`uv run ansible-vault encrypt_string --stdin-name cluster_bot_github_app_key < key.pem`).
+   (`uv run ansible-vault encrypt_string --stdin-name cluster_bot_github_app_key < key.pem`: a file, whose lines the tool for a typed value does not take).
 5. Name the administrators' user group (roles/slack_defaults): `slack_admin_group`, the
    @handle people tag in the help channel. Each deploy then asks Slack for its ID
    (`usergroups.list`, the manifest's usergroups:read), uses it for the run and says it;

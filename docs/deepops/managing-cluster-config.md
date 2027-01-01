@@ -77,10 +77,10 @@ cd <deepops>
 vault_password_file = ./config/.vault-pass
 ```
 
-Each secret is vaulted inline with `ansible-vault encrypt_string`, in the same
+Each secret is vaulted inline with `scripts/deepops/vault_set.py`, in the same
 group_vars file as its plaintext neighbours. Names stay readable and grep-able, and a
 diff shows which secret changed. Run it from the DeepOps root so `ansible.cfg` supplies
-the password file; `--prompt` reads the value without echo or shell history:
+the password file; the value never comes on a command line, where the shell keeps it:
 
 ```bash
 uv run scripts/deepops/vault_set.py slurm_db_password   # typed twice, never shown

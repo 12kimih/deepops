@@ -276,7 +276,7 @@ Typical values that should be encrypted include:
 - Any BMC/IPMI credentials used for provisioning (`bmc_password`)
 - Slack credentials (`alertmanager_slack_api_url`, `slack_bot_token`)
 
-Each secret is vaulted inline with `ansible-vault encrypt_string`, in the same
+Each secret is vaulted inline with `scripts/deepops/vault_set.py`, in the same
 group_vars file as its plaintext neighbours; how to encrypt, read back and re-key a
 value is in [Managing private cluster config](managing-cluster-config.md#4-secrets-via-ansible-vault-encrypted-values-grep-able-names).
 `scripts/deepops/config_lint.py` refuses a vars file vaulted whole (check `vaulted`): its
