@@ -181,8 +181,11 @@ fn collect(config: &Config, now: f64, before: &State) -> Result<Collected, Failu
     found.insert(Kind::Pam, stacks);
     found.insert(Kind::AptInsecure, sources::apt_insecure()?);
     found.insert(Kind::DnfInsecure, sources::dnf_insecure());
-    let software = unclaimed_software(Path::new(&config.software), &claims, &table);
-    found.insert(Kind::UnclaimedSoftware, software);
+    if !config.software.is_empty() {
+        let top = Path::new(&config.software);
+        let software = unclaimed_software(top, &claims, &config.software_claims);
+        found.insert(Kind::UnclaimedSoftware, software);
+    }
     // A file a deepops role wrote that no record claims.
     let mut ours = Vec::new();
     for kind in [
@@ -324,8 +327,9 @@ fn new_items(
     left.iter().map(of).collect()
 }
 
-/// The counts of every kind, and at most so many items of each, the new ones first.
+/// The counts of every kind looked for, and at most so many items of each, the new ones first.
 fn metrics(
+    found: &Items,
     sifted: &Sifted<'_>,
     new: &BTreeMap<Kind, Times>,
     full: i64,
@@ -336,7 +340,10 @@ fn metrics(
     let mut put = |name: &str, labels: &[(&str, &str)], value: String| {
         values.insert(Series::new(name, labels), value);
     };
-    for kind in Kind::ALL {
+    for kind in Kind::ALL
+        .into_iter()
+        .filter(|kind| found.contains_key(kind))
+    {
         let items = sifted
             .left
             .get(&kind)
@@ -392,7 +399,14 @@ fn run(config: &Config) -> Result<(), Failure> {
     let first = first_seen(&collected.found, &before, truncate(now));
     let new = new_items(&sifted.left, &first, now, config.new_hours);
     state::save(&config.state, truncate(now), &collected, &first, &sifted)?;
-    let values = metrics(&sifted, &new, collected.full, now, config.info_limit);
+    let values = metrics(
+        &collected.found,
+        &sifted,
+        &new,
+        collected.full,
+        now,
+        config.info_limit,
+    );
     files::write_atomic(
         Path::new(&config.textfile),
         &textfile::render(&values),

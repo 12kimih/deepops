@@ -40,9 +40,6 @@ hpcsdk_install_as_modules: false
 # Add HPC SDK to the default user PATH?
 hpcsdk_install_in_path: true
 
-# Directory to install in
-hpcsdk_install_dir: "/sw/hpc-sdk"
-
 # Install type (should usually be "single")
 hpcsdk_install_type: "single"
 

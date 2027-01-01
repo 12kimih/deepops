@@ -506,15 +506,20 @@ def orphan_modules(owned, root="/lib/modules"):
     return [os.path.join(root, v) for v in sorted(os.listdir(root)) if v not in keep]
 
 
+# What a filesystem itself keeps at the top of a tree: its snapshots (IBM Storage Scale's
+# mmsnapdir, NFS servers', ZFS's) and what fsck found.
+FILESYSTEMS_OWN = frozenset((".snapshots", ".snapshot", ".zfs", "lost+found"))
+
+
 def unclaimed_software(top, claimed):
     """What stands right below TOP, the shared software tree (roles/deepops_paths sm_prefix),
     that no component record CLAIMED, whole or in part: an install nothing updates and
-    nothing removes. Looked for on the host whose own disk has the tree, as the others see it
-    over the network; an empty directory is no item."""
-    if not top or not os.path.isabs(top) or placing()(top)["network"]:
+    nothing removes. Every host sees the tree and one has the claims on it, so the caller
+    says who looks (roles/host_drift); an empty directory is no item."""
+    if not os.path.isabs(top):
         return []
     try:
-        names = sorted(os.listdir(top))
+        names = sorted(set(os.listdir(top)) - FILESYSTEMS_OWN)
     except OSError:  # no such tree here
         return []
     found = []

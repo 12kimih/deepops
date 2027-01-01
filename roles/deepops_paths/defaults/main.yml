@@ -251,6 +251,8 @@ lmod_properties:
     newer:
       short: "(N)"
       doc: "Newer than the GPU driver: see module help"
+# The HPC SDK's (roles/nvidia_hpc_sdk), the whole directory the role's.
+hpcsdk_install_dir: "{{ sm_prefix }}/hpc-sdk"
 # EasyBuild's own tree (software, modules, sources), the only part of sm_prefix its
 # build account (roles/easy-build) owns.
 easybuild_prefix: "{{ sm_prefix }}/easybuild"

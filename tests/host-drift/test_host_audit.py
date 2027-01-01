@@ -359,7 +359,7 @@ class Audit(unittest.TestCase):
         with dpkg_here(False):
             self.assertEqual(ha.removed_packages(), [], "no dpkg: nothing removed but not purged")
 
-    def test_shared_software_no_record_claims_is_named_where_the_disk_is(self):
+    def test_shared_software_no_record_claims_is_named(self):
         """An SDK somebody unpacked into the shared tree stood there for a year, unseen."""
         top = self.tmp / "sw"
         for path in (
@@ -368,6 +368,7 @@ class Audit(unittest.TestCase):
             "modules/all/cuda/13.0.lua",
             "readme",
             ".repo/x.deb",
+            ".snapshots/monday/sdk/25.9/bin/cc",
         ):
             self.put(f"sw/{path}")
         (top / "software").mkdir()  # a role's directory with nothing in it yet
@@ -376,7 +377,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(ha.unclaimed_software(f"{top}/none", claimed), [])
         self.assertEqual(ha.unclaimed_software("", claimed), [], "a config from before the key")
         with mock.patch.object(ha, "placing", lambda: lambda path: {"network": True}):
-            self.assertEqual(ha.unclaimed_software(str(top), claimed), [], "another host's to tell")
+            self.assertEqual(len(ha.unclaimed_software(str(top), claimed)), 2, "on a share, whoever looks")
 
     def test_orphan_module_trees_keep_installed_and_running_kernels(self):
         root = self.tmp / "modules"

@@ -2,7 +2,9 @@
 dependencies:
   - role: platforms
   - role: cluster_tools_lib  # cluster_tools.host_drift
-  # deepops_paths, through cluster_tools_lib: host_audit_config_dirs, deepops_component_record, source_build_manifests, node_exporter_prom_dir, deepops_state_dir
+  # deepops_paths, through cluster_tools_lib: host_audit_config_dirs, deepops_component_record, source_build_manifests, node_exporter_prom_dir, deepops_state_dir, sm_prefix, hpcsdk_install_dir
+  # deploy_defaults, through cluster_tools_lib: package_mirror_root, slurm_install_hpcsdk
+  # slurm_paths, through cluster_tools_lib: is_cluster_primary
 
 galaxy_info:
   namespace: deepops

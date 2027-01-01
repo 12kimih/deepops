@@ -5,6 +5,13 @@ _host_drift_config: "{{ cluster_tools_lib_config_dir }}/host-drift.json"
 _host_drift_state: "{{ deepops_state_dir }}/host-drift.json"
 _host_drift_textfile: "{{ node_exporter_prom_dir }}/host-drift.prom"
 _host_drift_units: [host-drift.service, host-drift.timer]
+# Who looks at the software tree: every host of a cluster sees the same one, and the host
+# whose components install into it has the claims, a cluster's primary controller; a server of
+# server-cluster has a tree of its own. software_claims: the directories of the components
+# that install from another host (package_mirror; the HPC SDK, from a login host).
+_host_drift_judges_software: >-
+  {{ is_cluster_primary if inventory_hostname in groups['slurm-cluster'] | default([])
+     else inventory_hostname in groups['server-cluster'] | default([]) }}
 _host_drift_cfg:
   textfile: "{{ _host_drift_textfile }}"
   state: "{{ _host_drift_state }}"
@@ -16,7 +23,8 @@ _host_drift_cfg:
   apt_tools: "{{ host_drift_apt_tools }}"
   dnf_tools: "{{ host_drift_dnf_tools }}"
   package_mark: "{{ deepops_package_mark }}"
-  software_dir: "{{ sm_prefix }}"
+  software_dir: "{{ sm_prefix if _host_drift_judges_software | bool else '' }}"
+  software_claims: "{{ [package_mirror_root, hpcsdk_install_dir if slurm_install_hpcsdk | bool else ''] | select | list }}"
   allowed: "{{ host_drift_allowed + host_drift_allowed_here }}"
   full_hours: "{{ host_drift_full_hours | int }}"
   info_limit: "{{ host_drift_info_limit | int }}"

@@ -39,6 +39,7 @@ const KEYS: Keys<'_> = Keys {
         ("dnf_tools", Holds::List),
         ("package_mark", Holds::Text),
         ("software_dir", Holds::Text),
+        ("software_claims", Holds::List),
     ],
     retired: &[],
 };
@@ -112,8 +113,10 @@ pub(super) struct Config {
     pub(super) info_limit: usize,
     /// The conffiles their own service rewrites: data, never a hand change.
     pub(super) data: Vec<String>,
-    /// The shared software tree; empty: none is looked at.
+    /// The shared software tree; empty: none is looked at. And the directories there that another
+    /// host's components own.
     pub(super) software: String,
+    pub(super) software_claims: Vec<String>,
 }
 
 impl Config {
@@ -170,6 +173,7 @@ impl Config {
             info_limit,
             data: texts("data_conffiles")?,
             software: needed("software_dir")?,
+            software_claims: texts("software_claims")?,
         })
     }
 

@@ -243,6 +243,25 @@ class Run(unittest.TestCase):
         hd.run({**self.cfg, "state": str(state)}, now=1000)
         self.assertTrue(state.is_file())
 
+    def test_one_host_looks_at_the_software_tree_and_the_others_count_none(self):
+        """Zero on a host that never looked read as if somebody had."""
+        asked = []
+        with mock.patch.object(
+            hd.host_audit,
+            "unclaimed_software",
+            lambda top, claimed: asked.append((top, claimed)) or ["/apps/x"],
+        ):
+            key = hd.prom.key("host_drift_items", kind="unclaimed_software", **{"class": "hand"})
+            for more, count in (
+                ({}, None), ({"software_dir": ""}, None),
+                ({"software_dir": "/apps", "software_claims": ["/apps/mirror"]}, "1"),
+            ):  # fmt: skip
+                hd.run({**self.cfg, **more}, now=1000)
+                values = hd.prom.parse(Path(self.cfg["textfile"]).read_text())
+                self.assertEqual(values.get(key), count, more)
+        (top, claimed), = asked  # fmt: skip
+        self.assertEqual((top, "/apps/mirror/" in claimed), ("/apps", True))
+
     def test_what_deepops_wrote_or_records_is_no_hand_change_and_the_slow_kinds_wait(self):
         hd.run(self.cfg, now=1000)
         state = json.loads(Path(self.cfg["state"]).read_text())

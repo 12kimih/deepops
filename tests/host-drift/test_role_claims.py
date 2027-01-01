@@ -19,6 +19,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
+import ansible_yaml  # noqa: E402
 import in_tree  # noqa: E402
 from repo_scan import module, tasks, tracked  # noqa: E402
 
@@ -350,6 +351,33 @@ class RecordOnly(unittest.TestCase):
     def test_the_repository_claim_reads_the_request_only(self):
         steps = [module(t)[0] for t in tasks(ROOT / "roles/package_repos/tasks/claim.yml")]
         self.assertEqual(steps, ["set_fact", "include_role"])
+
+
+class SoftwareTree(unittest.TestCase):
+    """Every host of a cluster sees one software tree; the host with the claims on it looks."""
+
+    def cfg(self, host, **more):
+        v = yaml.safe_load((ROOT / "roles/host_drift/vars/main.yml").read_text())
+        given = {
+            "inventory_hostname": host, "sm_prefix": "/apps", "hpcsdk_install_dir": "/apps/hpc-sdk",
+            "package_mirror_root": "", "slurm_install_hpcsdk": False, "is_cluster_primary": host == "ctl1",
+            "groups": {"slurm-cluster": ["ctl1", "ctl2", "node1"], "server-cluster": ["alone"]},
+        }  # fmt: skip
+        given["_host_drift_judges_software"] = v["_host_drift_judges_software"]
+        return [
+            ansible_yaml.render(v["_host_drift_cfg"][k], {**given, **more})
+            for k in ("software_dir", "software_claims")
+        ]
+
+    def test_who_looks(self):
+        looks = {"ctl1": "/apps", "ctl2": "", "node1": "", "alone": "/apps", "other": ""}
+        self.assertEqual({h: self.cfg(h)[0] for h in looks}, looks)
+
+    def test_an_install_deepops_does_not_keep_is_not_claimed(self):
+        """A left-over SDK at the role's own path would have gone unseen."""
+        self.assertEqual(self.cfg("ctl1")[1], [])
+        more = {"slurm_install_hpcsdk": True, "package_mirror_root": "/apps/repos"}
+        self.assertEqual(self.cfg("ctl1", **more)[1], ["/apps/repos", "/apps/hpc-sdk"])
 
 
 if __name__ == "__main__":

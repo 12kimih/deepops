@@ -233,13 +233,14 @@ def cases():
             h.put(STATE, BEFORE)
             out.add(f"{family}: new for {hours} hours, two shown", h)
         out.add(f"{family}: none shown", make(info_limit=0))
-        for place, where in {"here": "/run/sw", "none such": "/run/no-sw", "no whole path": "run/sw", "elsewhere": "/run/sw"}.items():
-            h = make(software_dir=where)
-            h.spec["dirs"] += ["run/sw/empty", "run/sw/whole/1.0", "run/sw/part/of/it", "run/sw/left/1.0", "run/sw/whole-not"]
+        for place, where in {"here": "/run/sw", "none such": "/run/no-sw", "no whole path": "run/sw", "not to look": "", "on a share, another host's too": "/run/sw"}.items():
+            share = place.startswith("on a share")
+            h = make(software_dir=where, software_claims=["/run/sw/left/", "/run/sw/whole-no"] if share else None)
+            h.spec["dirs"] += ["run/sw/empty", "run/sw/whole/1.0", "run/sw/part/of/it", "run/sw/left/1.0", "run/sw/whole-not", "run/sw/.snapshots/monday"]
             for path in ("run/sw/one-file", "run/sw/.hidden", "run/sw/left/1.0/x", "run/sw/whole-not/x"):
                 h.put(path, "x")
             h.link("run/sw/link", "/run/sw/empty")
-            if place == "elsewhere":
+            if share:
                 h.share("/run/net", "/run/sw")
             out.add(f"{family}: the software tree: {place}", h)
         out.add(f"{family}: no record and no manifests", without(make(), "etc/ansible", "var/lib/staged"))
@@ -389,7 +390,10 @@ BREAKS = [
     ("host_audit", "if ln[2:3] == \"5\" and \" c \" in ln", "if ln[2:3] == \"5\""),
     ("host_audit", "keep = {os.uname().release}", "keep = {\"5.14.0-1\"}"),
     ("host_audit", "whole.startswith(own) or own.startswith(whole)", "whole.startswith(own)"),
-    ("host_audit", " or placing()(top)[\"network\"]:", ":"),
+    ("host_audit", "set(os.listdir(top)) - FILESYSTEMS_OWN", "set(os.listdir(top))"),
+    ("host_drift", "[*dirs, *elsewhere]", "dirs"),
+    ("host_drift", "path.rstrip(\"/\") + \"/\" for path in cfg.get(\"software_claims\", [])", "path for path in cfg.get(\"software_claims\", [])"),
+    ("host_drift", "looked = [kind for kind in HAND + INFO if kind in found]", "looked = HAND + INFO"),
     ("host_audit", "and not os.path.islink(path) and not os.listdir(path)", "and False"),
     ("host_audit", "value.lower() in APT_TRUE", "value in APT_TRUE"),
     ("host_audit", "saved.setdefault(current, [])\n", "saved[current] = [\"x\"]\n"),

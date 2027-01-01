@@ -165,15 +165,26 @@ pub(crate) fn orphan_modules(owned: &Owned) -> Vec<String> {
     gone.map(|tree| shown(tree)).collect()
 }
 
-/// What stands right below the shared software tree that no record claims, whole or in part, on the
-/// host whose own disk has the tree. An empty directory is no item.
-pub(crate) fn unclaimed_software(top: &Path, claims: &Claims, table: &Table) -> Vec<String> {
-    if !top.is_absolute() || table.at(top).share().is_some() {
+/// What a filesystem itself keeps at the top of a tree: its snapshots, and what fsck found.
+const FILESYSTEMS_OWN: [&str; 4] = [".snapshots", ".snapshot", ".zfs", "lost+found"];
+
+/// What stands right below the shared software tree that no record claims, whole or in part, nor
+/// `elsewhere`, the directories another host's components own there. An empty directory is no item.
+pub(crate) fn unclaimed_software(top: &Path, claims: &Claims, elsewhere: &[String]) -> Vec<String> {
+    if !top.is_absolute() {
         return Vec::new();
     }
+    let elsewhere: Vec<String> = elsewhere
+        .iter()
+        .map(|path| format!("{}/", path.trim_end_matches('/')))
+        .collect();
+    let own = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        FILESYSTEMS_OWN.iter().any(|own| name == *own)
+    };
     let claimed = |path: &Path| {
         let whole = [path.as_os_str().as_bytes(), b"/"].concat();
-        claims.directories.iter().any(|own| {
+        claims.directories.iter().chain(&elsewhere).any(|own| {
             let own = own.as_bytes();
             whole.starts_with(own) || own.starts_with(&whole)
         })
@@ -182,7 +193,9 @@ pub(crate) fn unclaimed_software(top: &Path, claims: &Claims, table: &Table) -> 
         !path.is_symlink() && path.is_dir() && listed(path).is_some_and(|names| names.is_empty())
     };
     let paths = listed(top).unwrap_or_default();
-    let left = paths.iter().filter(|path| !claimed(path) && !empty(path));
+    let left = paths
+        .iter()
+        .filter(|path| !own(path) && !claimed(path) && !empty(path));
     left.map(|path| shown(path)).collect()
 }
 
