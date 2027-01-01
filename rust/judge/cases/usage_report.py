@@ -116,6 +116,10 @@ def hourly(add):
     series = idle.series_of(ONE)
     ours = [idle.job(1), idle.job(2, "bob", gres=("gpu:h100:1(IDX:1)",))]
     add("hourly: nothing runs", slurm={"jobs": []})
+    # A login the I/O rule took is said by the processes that went, never beside them.
+    went = {"n1 process 70 ann /home": {"label": "process rsync"}, "n1 login ann /home": {"label": "logins on n1", "login": True}}  # fmt: skip
+    add("hourly: logins ended by the I/O rule", slurm={"jobs": []},
+        state={"io": {"cancelled": {k: {"t": NOW - 60, "user": "ann", **v} for k, v in went.items()}}})  # fmt: skip
     add("hourly: a job leaving its GPU idle", series=series, slurm={"jobs": ours})
     # A person's jobs stand as every list has them, those an earlier run cancelled after them.
     held = {"n1 0": 4, "n1 1": 1, "n2 0": 3, "n2 1": 3, "n9 0": 2, "n9 1": 100}
@@ -572,6 +576,12 @@ def periods(add):
         ("--weekly",),
         series={**held(lacking, *WEEK), **runs},
         slurm={"accounting": usage},
+    )
+    add(
+        "weekly: no QoS in the series, one of an old name in the accounting",
+        ("--weekly",),
+        series={**held(lacking, *WEEK), **NAMED},
+        slurm={"accounting": [{**usage[2], "qos": "high_a"}]},
     )
     # One that began before the week: its minutes of the week alone.
     long = [{**usage[0], "job_id": 20, "user": "kim", "qos": q, "time": {**ACCOUNTING["time"], "start": s, "end": e}} for q, s, e in (("high", WEEK[1] - 9 * DAY, WEEK[1] - 2 * H), ("low", WEEK[1] - 2 * H, 0))]  # fmt: skip
@@ -1504,6 +1514,8 @@ def shared(add):
             }
         },
     )
+    half = {"cancelled": {"7": {"t": NOW - 1800, "user": "ann", "label": "7"}}}
+    run("cancelled half an hour ago", rows(), state={"io": half})
     run("a job that ended", rows(), slurm={"jobs": [idle.job(8)]})
     run("a job another's by now", rows(), slurm={"jobs": [idle.job(7, "eve"), idle.job(8)]})
     run("Slurm silent on what runs", rows(), slurm={"events": [{"on": "squeue", "at": 1, "fail": "away"}]})
@@ -1588,7 +1600,7 @@ def logins(add):
     run("nothing material", why="no login process does a material part of it now")
     run("not measured", why="not measured: this host runs no filesystem probe (roles/fs_usage)")
     run("that does nothing any more", row(), load=0)
-    for name, says in {"no answer": "echo; echo 'no: x' >&2; echo >&2; exit 2", "a silent failure": "exit 3", "a list": "echo '[1]'", "no rows": "echo '{}'", "no JSON": "echo '{'"}.items():  # fmt: skip
+    for name, says in {"no answer": "echo 'first' >&2; echo 'no: x' >&2; echo >&2; exit 2", "a silent failure": "exit 3", "a list": "echo '[1]'", "no rows": "echo '{}'", "no JSON": "echo '{'"}.items():  # fmt: skip
         run(name, says=says)
     for args in (("--dry-run",), ("--to", "#admin")):
         run(f"a preview {args}", row(), args=args)
@@ -1710,6 +1722,8 @@ def sites(add):
     past = {"state": {"site_past": {"2026-12-25": [sample], "2026-12-01": [sample], "2026-12-20": 5}}}
     for name, more in {"it is back": {}, "it is away yet": away}.items():
         run(f"messages that lack one, {name}", slurm=ours, messages=late, state=past, **more)
+    # No month but the last is there to be taken for it.
+    run("a month before the last that lacks one", slurm=ours, messages=[lacks("gpu-month 2026-10-01", 6 * DAY, "own")])  # fmt: skip
     for said in ("active", "inactive"):
         run(
             f"yesterday's kept by another host, this one is {said}",

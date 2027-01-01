@@ -181,6 +181,7 @@ def made_up(report, add, seed, r):
     add(f"cancel: made up {seed}", *(["cancel", who, share, gone, r.sample(hosts, 1), ["n1"]] for share in (0.05, 0.2, 0.4)))  # fmt: skip
 
 
+FEWER = (26, 25, "what a part of a login leaves ends the search as the whole of it would: nothing to see")
 BREAKS = [
     ("io_report", 'sorted(got["hosts"], key=order.host)', 'sorted(got["hosts"])'),
     ("io_report", "MATERIAL = 0.2", "MATERIAL = 0.25"),
@@ -190,7 +191,6 @@ BREAKS = [
     ("io_report", 'logins, "proven")', 'logins, "share")'),
     ("io_report", "left = sum(s[by] for s in parts(item, gone))", "left = sum(s[by] for s in parts(item))"),
     ("io_report", "/ source[by] + 0.01)", "/ source[by])"),
-    ("io_report", "left -= source[by] * take", "left -= source[by]"),
     ("io_report", 'source["share"] * r["part"]', 'source["share"]'),
     ("io_report", 'by.get((who, mount), DISK)', 'DISK'),
     ("io_report", 'if host_of(r["metric"]) == host)', ")"),
