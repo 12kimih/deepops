@@ -38,6 +38,7 @@ const KEYS: Keys<'_> = Keys {
         ("dnf_history", Holds::Text),
         ("dnf_tools", Holds::List),
         ("package_mark", Holds::Text),
+        ("software_dir", Holds::Text),
     ],
     retired: &[],
 };
@@ -111,6 +112,8 @@ pub(super) struct Config {
     pub(super) info_limit: usize,
     /// The conffiles their own service rewrites: data, never a hand change.
     pub(super) data: Vec<String>,
+    /// The shared software tree; empty: none is looked at.
+    pub(super) software: String,
 }
 
 impl Config {
@@ -166,6 +169,7 @@ impl Config {
             new_hours: whole("new_hours")?.unwrap_or(NEW_HOURS),
             info_limit,
             data: texts("data_conffiles")?,
+            software: needed("software_dir")?,
         })
     }
 

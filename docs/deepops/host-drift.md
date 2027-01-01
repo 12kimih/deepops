@@ -26,6 +26,7 @@ cluster_tools package beside its own modules).
 | `pam` | hand | a `/etc/pam.d/common-*` line pam-auth-update wrote but the file no longer has, a record that differs from what it wrote, or `pam_systemd` where sshd adopts logins into Slurm jobs; on the RHEL family each file `authselect check` finds edited outside authselect, or a `password-auth` line pam_slurm_adopt conflicts with (`pam_systemd`, `pam_localuser`) where sshd adopts logins |
 | `apt_insecure` | hand | an apt setting that makes apt take what it cannot authenticate (apt-secure(8)), as `FILE: OPTION`: an apt.conf option apt reads as true (`APT::Get::AllowUnauthenticated`, `Acquire::AllowInsecureRepositories`, `Acquire::AllowWeakRepositories`, `Acquire::AllowDowngradeToInsecureRepositories`, `APT::Authentication::TrustCDROM`) by the file that names it, or a source's `trusted`, `allow-insecure`, `allow-weak` or `allow-downgrade-to-insecure` set to yes |
 | `dnf_insecure` | hand | an enabled dnf repository that checks neither its packages' signatures (`gpgcheck`) nor its metadata's (`repo_gpgcheck`), its own or `dnf.conf`'s ("The default is False", dnf.conf(5)), as `FILE: [REPO] gpgcheck off` |
+| `unclaimed_software` | hand | what stands right below the shared software tree (`sm_prefix`) that no component record claims, whole or in part: an install nothing updates and nothing removes. Looked for on the host whose own disk has the tree; an empty directory is none |
 | `removed_packages` | info | packages removed but not purged |
 | `orphan_modules` | info | `/lib/modules` trees no package owns |
 | `deepops_unrecorded` | info | a file a deepops role wrote (its name or text says so) that no component record claims: the role's gap |
@@ -137,7 +138,7 @@ writing the record and nothing else.
 | Alert | Severity | When |
 |---|---|---|
 | `HostHandChanges` | warning, class `backlog` | one alert a hand-class kind other than `pam`, `apt_insecure` and `dnf_insecure` that has items on any host for a day: its value the hosts, its evidence each item with the hosts it is on (at most 15, the rest counted) |
-| `HostHandChangeNew` | warning | an item of a kind a person makes (`unowned_config`, `unit_overrides`, `changed_conffiles`, `hand_apt`, `hand_dnf`) appeared on a host since its first run, for 10 minutes |
+| `HostHandChangeNew` | warning | an item of a kind a person makes (`unowned_config`, `unit_overrides`, `changed_conffiles`, `hand_apt`, `hand_dnf`, `unclaimed_software`) appeared on a host since its first run, for 10 minutes |
 | `HostPamStackDrift` | warning | the PAM stack is not what its PAM writer (pam-auth-update, authselect) records |
 | `HostAptAcceptsUnsigned` | warning | apt accepts packages it cannot authenticate (`apt_insecure`), for 10 minutes |
 | `HostDnfAcceptsUnsigned` | warning | dnf accepts packages it cannot authenticate (`dnf_insecure`), for 10 minutes |

@@ -25,7 +25,9 @@ use ct_sys::{files, output, time};
 use ct_text::number::{float, truncate};
 use ct_text::text::glob_matches;
 
-use crate::audit::files::{Scripts, orphan_modules, unit_overrides, unowned_config};
+use crate::audit::files::{
+    Scripts, orphan_modules, unclaimed_software, unit_overrides, unowned_config,
+};
 use crate::audit::packages::{Owned, canonical, removed};
 use crate::audit::{
     Claims, DEEPOPS, conffiles, copies, history, labelled, mount_table, pam, shown, sources,
@@ -50,6 +52,7 @@ enum Kind {
     Pam,
     AptInsecure,
     DnfInsecure,
+    UnclaimedSoftware,
     RemovedPackages,
     OrphanModules,
     DeepopsUnrecorded,
@@ -57,7 +60,7 @@ enum Kind {
 
 impl Kind {
     /// The changes of a person first, then the leftovers and a role's own gaps.
-    const ALL: [Kind; 12] = [
+    const ALL: [Kind; 13] = [
         Kind::UnownedConfig,
         Kind::UnitOverrides,
         Kind::PromptCopies,
@@ -67,6 +70,7 @@ impl Kind {
         Kind::Pam,
         Kind::AptInsecure,
         Kind::DnfInsecure,
+        Kind::UnclaimedSoftware,
         Kind::RemovedPackages,
         Kind::OrphanModules,
         Kind::DeepopsUnrecorded,
@@ -83,6 +87,7 @@ impl Kind {
             Kind::Pam => "pam",
             Kind::AptInsecure => "apt_insecure",
             Kind::DnfInsecure => "dnf_insecure",
+            Kind::UnclaimedSoftware => "unclaimed_software",
             Kind::RemovedPackages => "removed_packages",
             Kind::OrphanModules => "orphan_modules",
             Kind::DeepopsUnrecorded => "deepops_unrecorded",
@@ -176,6 +181,8 @@ fn collect(config: &Config, now: f64, before: &State) -> Result<Collected, Failu
     found.insert(Kind::Pam, stacks);
     found.insert(Kind::AptInsecure, sources::apt_insecure()?);
     found.insert(Kind::DnfInsecure, sources::dnf_insecure());
+    let software = unclaimed_software(Path::new(&config.software), &claims, &table);
+    found.insert(Kind::UnclaimedSoftware, software);
     // A file a deepops role wrote that no record claims.
     let mut ours = Vec::new();
     for kind in [

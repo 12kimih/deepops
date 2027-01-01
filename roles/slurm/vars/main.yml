@@ -407,7 +407,8 @@ slurm_items: >-
      + (['file:' ~ _slurm_dbd_target_dropin, 'file:' ~ _slurm_dbd_lease_dropin] if is_dbd_host and slurm_dbd_on_lease | bool else [])
      + (['file:' ~ _slurm_dbd_proxy_conf, 'package:nginx'] if slurm_dbd_on_lease | bool else [])
      + (_slurm_retried | map('regex_replace', '^(.*)$', 'file:/etc/systemd/system/\1.service.d/20-deepops-retry.conf') | list)
-     + (['file:' ~ _slurm_db_dropin] if is_db_host else []) }}
+     + (['file:' ~ _slurm_db_dropin] if is_db_host else [])
+     + (['dir:' ~ slurm_repo_dir] if is_controller else []) }}
 # slurmdbd where it follows the lease: the target starts it (the target's drop-in) and
 # stops it (its own); and the proxy every Slurm host reaches it by.
 _slurm_dbd_target_dropin: "/etc/systemd/system/{{ failover_target }}.d/slurmdbd.conf"

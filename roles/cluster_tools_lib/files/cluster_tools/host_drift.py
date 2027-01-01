@@ -26,7 +26,9 @@ and exports what it finds:
 Kinds: unowned_config, unit_overrides, prompt_copies, changed_conffiles, hand_apt and
 hand_dnf (a package run a person typed), pam (pam-auth-update's or authselect's files
 edited by hand), apt_insecure and dnf_insecure (a setting that accepts unsigned
-packages: host_audit.apt_insecure, host_audit.dnf_insecure) are class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
+packages: host_audit.apt_insecure, host_audit.dnf_insecure) and unclaimed_software (what
+stands in the shared software tree, on the host whose disk has it, that no record claims) are
+class "hand" (roles/prometheus host-drift.yml alerts on them); removed_packages
 and orphan_modules (leftovers, cleaned by policy, not a person's change) and
 deepops_unrecorded (a file a deepops role wrote that no component record claims: the
 role's gap, not a hand change) are class "info". What a package owns, a staged install
@@ -57,7 +59,8 @@ after which its items report again and the entry is listed as expired), full_hou
 info_limit; optional: new_hours (24), data_conffiles (paths), dnf_tools (regexes of the
 tools' dnf command lines; none), package_mark (the mark deepops' own runs carry,
 roles/deepops_paths deepops_package_mark; none: no run is told by its comment),
-dnf_history (dnf's history database; host_audit.DNF_HISTORY). Each optional key reads as
+dnf_history (dnf's history database; host_audit.DNF_HISTORY), software_dir (the shared
+software tree; none: not looked at). Each optional key reads as
 the tool did before it, so a host whose config the release before wrote runs as it did. What deepops' own roles
 write or edit in place they record (roles/component_record: file, edit and dir items,
 host_audit.record_claims), so it is never an item. Python 3.9 or newer, standard library
@@ -103,6 +106,7 @@ CONFIG_OPTIONAL = {
     "dnf_history": str,
     "dnf_tools": list,
     "package_mark": str,
+    "software_dir": str,
 }
 NEW_HOURS = 24
 HAND = (
@@ -115,6 +119,7 @@ HAND = (
     "pam",
     "apt_insecure",
     "dnf_insecure",
+    "unclaimed_software",
 )
 INFO = ("removed_packages", "orphan_modules", "deepops_unrecorded")
 SLOW = ("changed_conffiles",)
@@ -194,6 +199,7 @@ def collect(cfg, now, before):
     found["pam"] = host_audit.pam_drift(recorded=debconf_profiles()) + host_audit.authselect_drift()
     found["apt_insecure"] = host_audit.apt_insecure()
     found["dnf_insecure"] = host_audit.dnf_insecure()
+    found["unclaimed_software"] = host_audit.unclaimed_software(cfg.get("software_dir", ""), dirs)
     # A file a deepops role wrote (its name or text says so) that no record claims.
     ours = []
     for kind in ("unowned_config", "unit_overrides", "changed_conffiles"):

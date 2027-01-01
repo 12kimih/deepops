@@ -222,6 +222,7 @@ class Run(unittest.TestCase):
             "authselect_drift": lambda: [],
             "apt_insecure": lambda: [],
             "dnf_insecure": lambda: [],
+            "unclaimed_software": lambda top, claimed: [],
             "hand_dnf": lambda path, since, tools, mark: [],
             "labelled": lambda p: f"{p} (deepops)" if p == "/etc/bash.bashrc" else p,
         }

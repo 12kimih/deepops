@@ -17,8 +17,9 @@ from repo_files import tracked  # noqa: E402
 
 # The keys of a path that is read, run or looked in, by any program.
 READ = set(
-    """apt_history apt_tools bpftrace cgroup_root conf_dir config config_dirs dnf_history dockerd fs_usage gres ipmi_device ipmitool jobs_only manifests mountinfo nft nvidia_smi
-    package_mark path power_cap_file proc_root projects records resolv_conf root run scontrol site_info socket squeue storcli subuid sys_root systemctl wtmp""".split()
+    """apt_history apt_tools bpftrace cgroup_root conf_dir config config_dirs dnf_history dockerd fs_usage gres ipmi_device ipmitool jobs_only manifests mountinfo nft
+    nvidia_smi package_mark path power_cap_file proc_root projects records resolv_conf root run scontrol site_info socket software_dir squeue storcli subuid sys_root
+    systemctl wtmp""".split()
 )
 VALIDATED = re.compile(r"cluster_tools_lib_config_validate \}\} cluster_tools\.(\w+) %s")
 CONTENT = re.compile(r"content: \"?\{\{ (\w+) \| to_nice_json")

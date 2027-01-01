@@ -852,7 +852,7 @@ To do: `sudo host-drift show` on the host names it. Ask who made it, then let it
 
 Evidence: New.
 
-Why: A hand change that was not there before: someone's access or a fix made by hand, to look at now rather than with the list. Kinds a person makes (a file, a unit, a conffile edit, an apt or dnf run); a prompt copy is a package upgrade's. An item there at the host's first run is never new (cluster_tools.host_drift), so a first deploy sends none of these.
+Why: A hand change that was not there before: someone's access or a fix made by hand, to look at now rather than with the list. Kinds a person makes (a file, a unit, a conffile edit, an apt or dnf run, an install in the shared software tree); a prompt copy is a package upgrade's. An item there at the host's first run is never new (cluster_tools.host_drift), so a first deploy sends none of these.
 
 ### HostPamStackDrift
 

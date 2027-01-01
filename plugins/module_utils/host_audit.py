@@ -15,6 +15,7 @@ removes or changes anything.
     settings_lines(paths)                        what those files set, for a person to read
     removed_packages()                           removed, not purged (dpkg rc)
     orphan_modules(owned)                        /lib/modules trees no package owns
+    unclaimed_software(top, claimed)             what stands in the shared software tree unclaimed
     apt_insecure()                               apt settings that accept unsigned sources
     dnf_insecure()                               dnf repositories that accept unsigned packages
     audit(config_dirs, owned, claimed, files)    the eight above, by kind
@@ -503,6 +504,28 @@ def orphan_modules(owned, root="/lib/modules"):
         if path.startswith(prefix) and path.count("/") > prefix.count("/"):
             keep.add(path[len(prefix) :].split("/")[0])
     return [os.path.join(root, v) for v in sorted(os.listdir(root)) if v not in keep]
+
+
+def unclaimed_software(top, claimed):
+    """What stands right below TOP, the shared software tree (roles/deepops_paths sm_prefix),
+    that no component record CLAIMED, whole or in part: an install nothing updates and
+    nothing removes. Looked for on the host whose own disk has the tree, as the others see it
+    over the network; an empty directory is no item."""
+    if not top or not os.path.isabs(top) or placing()(top)["network"]:
+        return []
+    try:
+        names = sorted(os.listdir(top))
+    except OSError:  # no such tree here
+        return []
+    found = []
+    for path in (os.path.join(top, name) for name in names):
+        whole = path + "/"
+        if any(whole.startswith(own) or own.startswith(whole) for own in claimed):
+            continue
+        if os.path.isdir(path) and not os.path.islink(path) and not os.listdir(path):
+            continue
+        found.append(path)
+    return found
 
 
 # What makes apt take packages it cannot authenticate (apt-secure(8)): the apt.conf

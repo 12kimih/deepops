@@ -165,6 +165,27 @@ pub(crate) fn orphan_modules(owned: &Owned) -> Vec<String> {
     gone.map(|tree| shown(tree)).collect()
 }
 
+/// What stands right below the shared software tree that no record claims, whole or in part, on the
+/// host whose own disk has the tree. An empty directory is no item.
+pub(crate) fn unclaimed_software(top: &Path, claims: &Claims, table: &Table) -> Vec<String> {
+    if !top.is_absolute() || table.at(top).share().is_some() {
+        return Vec::new();
+    }
+    let claimed = |path: &Path| {
+        let whole = [path.as_os_str().as_bytes(), b"/"].concat();
+        claims.directories.iter().any(|own| {
+            let own = own.as_bytes();
+            whole.starts_with(own) || own.starts_with(&whole)
+        })
+    };
+    let empty = |path: &Path| {
+        !path.is_symlink() && path.is_dir() && listed(path).is_some_and(|names| names.is_empty())
+    };
+    let paths = listed(top).unwrap_or_default();
+    let left = paths.iter().filter(|path| !claimed(path) && !empty(path));
+    left.map(|path| shown(path)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

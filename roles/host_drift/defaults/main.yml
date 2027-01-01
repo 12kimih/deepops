@@ -55,8 +55,8 @@ host_drift_data_conffiles:
 
 # What the site accepts as it is, each with why: [{item: PATTERN, reason: TEXT}],
 # optionally kind: (unowned_config, unit_overrides, prompt_copies, changed_conffiles,
-# hand_apt, hand_dnf, pam, apt_insecure, dnf_insecure, removed_packages, orphan_modules,
-# deepops_unrecorded) and
+# hand_apt, hand_dnf, pam, apt_insecure, dnf_insecure, unclaimed_software,
+# removed_packages, orphan_modules, deepops_unrecorded) and
 # until: YYYY-MM-DD, the last day it holds (after it its items report again and `show`
 # lists it as expired). PATTERN is a shell pattern on the item as `sudo host-drift show`
 # prints it. An entry no item

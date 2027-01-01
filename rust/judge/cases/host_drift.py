@@ -38,7 +38,7 @@ def common(h):
     """What both families have: files of every owner under /etc, and units."""
     h.spec["mounts"]["/lib/modules"] = "modules"
     h.spec["dirs"] += ["modules/5.14.0-1", "modules/6.8.0-2-generic", "etc/cron.d/directory", "etc/systemd/system/multi-user.target.wants"]
-    h.put("etc/ansible/facts.d/components.fact", {"items": {"file:/etc/cron.d/claimed": 1, "edit:/etc/changed-by-role": 1, "tree:/etc/sysctl.d/ours/": 1, "dir:/etc/owned.d": 1, "file:": 1, "package:x": 1, "file:/lib/systemd/x": 1}})
+    h.put("etc/ansible/facts.d/components.fact", {"items": {"file:/etc/cron.d/claimed": 1, "edit:/etc/changed-by-role": 1, "tree:/run/sw/whole": 1, "dir:/run/sw/part/of/it": 1, "file:/run/sw/one-file": 1, "tree:/etc/sysctl.d/ours/": 1, "dir:/etc/owned.d": 1, "file:": 1, "package:x": 1, "file:/lib/systemd/x": 1}})
     h.put("var/lib/staged/tool.json", {"files": ["/etc/cron.d/staged"], "dirs": ["/etc/udev/rules.d/staged.d"]})
     for path, text in {
         "cron.d/packaged": "x", "cron.d/claimed": "x", "cron.d/staged": "x", "cron.d/hand": "* * * * * root x\n", "cron.d/role": "# Managed by roles/some_role\nx\n", "cron.d/ansible": "# ANSIBLE Managed\n",
@@ -233,6 +233,15 @@ def cases():
             h.put(STATE, BEFORE)
             out.add(f"{family}: new for {hours} hours, two shown", h)
         out.add(f"{family}: none shown", make(info_limit=0))
+        for place, where in {"here": "/run/sw", "none such": "/run/no-sw", "no whole path": "run/sw", "elsewhere": "/run/sw"}.items():
+            h = make(software_dir=where)
+            h.spec["dirs"] += ["run/sw/empty", "run/sw/whole/1.0", "run/sw/part/of/it", "run/sw/left/1.0", "run/sw/whole-not"]
+            for path in ("run/sw/one-file", "run/sw/.hidden", "run/sw/left/1.0/x", "run/sw/whole-not/x"):
+                h.put(path, "x")
+            h.link("run/sw/link", "/run/sw/empty")
+            if place == "elsewhere":
+                h.share("/run/net", "/run/sw")
+            out.add(f"{family}: the software tree: {place}", h)
         out.add(f"{family}: no record and no manifests", without(make(), "etc/ansible", "var/lib/staged"))
         for zone in ("UTC", "America/New_York"):
             out.add(f"{family}: in {zone}", make(), env={"TZ": zone})
@@ -379,6 +388,9 @@ BREAKS = [
     ("host_audit", "return [p for p in found if not (os.path.isfile(p) and shipped_as(p, shipped.get(p)))]", "return found"),
     ("host_audit", "if ln[2:3] == \"5\" and \" c \" in ln", "if ln[2:3] == \"5\""),
     ("host_audit", "keep = {os.uname().release}", "keep = {\"5.14.0-1\"}"),
+    ("host_audit", "whole.startswith(own) or own.startswith(whole)", "whole.startswith(own)"),
+    ("host_audit", " or placing()(top)[\"network\"]:", ":"),
+    ("host_audit", "and not os.path.islink(path) and not os.listdir(path)", "and False"),
     ("host_audit", "value.lower() in APT_TRUE", "value in APT_TRUE"),
     ("host_audit", "saved.setdefault(current, [])\n", "saved[current] = [\"x\"]\n"),
     ("host_audit", "written |= set(saved) - {\"null\"}", "written |= set(saved)"),

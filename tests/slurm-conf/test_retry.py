@@ -42,7 +42,8 @@ class Retry(unittest.TestCase):
     def test_the_claim_names_each_dropin(self):
         slurm = load("roles/slurm/vars/main.yml")
         facts = {"is_controller": True, "is_dbd_host": True, "is_compute": False, "is_db_host": True, "is_login_node": False,
-                 "slurm_dbd_on_lease": False, "slurm_fix_shm": False, "ansible_facts": {"os_family": "Debian"}}  # fmt: skip
+                 "slurm_dbd_on_lease": False, "slurm_fix_shm": False, "slurm_repo_dir": "/apps/.slurm-repo",
+                 "ansible_facts": {"os_family": "Debian"}}  # fmt: skip
         files = [i for i in render(slurm["slurm_items"], {**slurm, **facts}) if i.endswith("-retry.conf")]
         units = ("slurmctld", "slurmdbd", "munge", "mariadb")
         self.assertEqual(

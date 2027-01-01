@@ -38,11 +38,11 @@ groups:
           evidence: "Items: {{ with printf `count by (item) (host_drift_item_info{kind=%q})` $labels.kind | query }}{{ range $i, $s := sortByLabel \"item\" . }}{{ if lt $i 15 }}{{ if $i }}; {{ end }}{{ reReplaceAll \"^(.{160}).+$\" \"${1} (cut)\" $s.Labels.item }} on {{ range $j, $w := sortByLabel \"host_place\" (sortByLabel \"host\" (printf `(count by (host) (host_drift_item_info{kind=%q, item=%q})) * on (host) group_left (host_place) deepops:host_place:info or label_replace((count by (host) (host_drift_item_info{kind=%q, item=%q})) unless on (host) deepops:host_place:info, \"host_place\", \"~\", \"\", \"\")` $labels.kind $s.Labels.item $labels.kind $s.Labels.item | query)) }}{{ if $j }}, {{ end }}{{ $w.Labels.host }}{{ end }}{{ end }}{{ end }}{{ else }}no data{{ end }}.{{ with printf `count(count by (item) (host_drift_item_info{kind=%q})) - 15 > 0` $labels.kind | query }} And {{ printf \"%.0f\" (. | first | value) }} more.{{ end }} Past the hosts' info limit: {{ with printf `sum(host_drift_items{kind=%q}) - count(host_drift_item_info{kind=%q}) > 0` $labels.kind $labels.kind | query }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ printf \"%.0f\" $s.Value }} more (sudo host-drift show){{ end }}{{ else }}none{{ end }}."
       # A hand change that was not there before: someone's access or a fix made by hand,
       # to look at now rather than with the list. Kinds a person makes (a file, a unit, a
-      # conffile edit, an apt or dnf run); a prompt copy is a package upgrade's. An item there at
+      # conffile edit, an apt or dnf run, an install in the shared software tree); a prompt copy is a package upgrade's. An item there at
       # the host's first run is never new (cluster_tools.host_drift), so a first deploy
       # sends none of these.
       - alert: HostHandChangeNew
-        expr: sum by (instance, host, kind) (host_drift_new_items{kind=~"unowned_config|unit_overrides|changed_conffiles|hand_apt|hand_dnf"}) > 0
+        expr: sum by (instance, host, kind) (host_drift_new_items{kind=~"unowned_config|unit_overrides|changed_conffiles|hand_apt|hand_dnf|unclaimed_software"}) > 0
         for: 10m
         keep_firing_for: 15m
         labels: {severity: warning}
