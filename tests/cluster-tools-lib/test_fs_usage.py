@@ -327,6 +327,18 @@ class Program(unittest.TestCase):
         self.assertEqual(len(ends), 2)
         self.assertTrue(all("@start[tid, 12])" in e and "delete(@start[tid, 12])" in e for e in ends))
 
+    def test_a_short_command_counts_for_what_started_it(self):
+        """Of a script that starts a cp for each file, no cp is there long enough to be judged:
+        nobody was named, however long it went on. Every count goes by the nearest ancestor that
+        was there when the program began, by the clock nsecs is."""
+        text = PROGRAM.read_text()
+        self.assertIn("@begun = nsecs;", re.search(r"^BEGIN\n\{.*?^\}", text, re.S | re.M)[0])
+        whose = re.findall(r"if \(\$8\) \{\n(.*?)\n\t+\}\n", text, re.S)
+        self.assertEqual(len(whose), len(re.findall(r"\$who = \(uint64\)\$cg->kn->id;", text)))
+        self.assertEqual({re.sub(r"\s+", " ", w).strip() for w in whose}, {
+            "$t = curtask->group_leader; unroll(8) { if ($t->start_boottime > @begun) "
+            "{ $t = $t->real_parent->group_leader; } } $who = (uint64)$t->tgid;"})  # fmt: skip
+
     def test_a_directory_made_counts_whatever_vfs_mkdir_returns(self):
         # 0 or -errno; in 7.0 the new dentry (a kernel address, negative as an int64) or -errno.
         text = re.search(r"^fexit:vfs_mkdir\n\{.*?^\}", PROGRAM.read_text(), re.S | re.M)[0]

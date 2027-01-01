@@ -35,6 +35,7 @@ upstreams:
       - {url: "https://raw.githubusercontent.com/bpftrace/bpftrace/v0.26.1/docs/migration_guide.md", title: "bpftrace's breaking changes, 0.21 to 0.26, whole (a probe that cannot attach ends the program from 0.24 on)", read: 2026-12-28}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/open.c", title: "Linux 6.8 fs/open.c, namei.c, file.c and stat.c, include/linux/fs.h (Ubuntu 24.04)", read: 2026-12-26}
       - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/open.c", title: "Linux 7.0, the same files (Ubuntu 26.04), and stat.c, sync.c and splice.c: each probed function and its callers", read: 2026-12-28}
+      - {url: "https://raw.githubusercontent.com/torvalds/linux/v7.0/include/linux/sched.h", title: "Linux 7.0 and 6.8 include/linux/sched.h (task_struct: start_boottime, real_parent, group_leader) and kernel/exit.c (a child's I/O counted for who waits for it)", read: 2027-01-01}
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-10/-/raw/main/fs/open.c", title: "CentOS Stream 10's kernel (6.12), the same functions (Rocky Linux 10)", read: 2026-12-28}
       - {url: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/raw/main/fs/open.c", title: "CentOS Stream 9's kernel (5.14), the same functions (Rocky Linux 9)", read: 2026-12-28}
     requirements:
@@ -68,6 +69,11 @@ upstreams:
         source: "https://github.com/bpftrace/bpftrace/blob/v0.23.5/man/adoc/bpftrace.adoc"
         code: [roles/fs_usage/files/fs-usage.bt, "roles/cluster_tools_lib/files/cluster_tools/fs_usage.py#MAGIC_SLOTS"]
         verdict: conforms
+      - id: started-by
+        text: 'nsecs "Defaults to `boot`", nanoseconds since boot with the time suspended, as task_struct''s start_boottime is ("Boot based time in nsecs"); real_parent is the "Real parent process", group_leader the process of a thread. So a process that began after the program counts for the nearest ancestor that did not. A script that starts a short command over and over is named in guests of all four platforms, with nine tenths of what its person writes.'
+        source: https://raw.githubusercontent.com/torvalds/linux/v7.0/include/linux/sched.h
+        verdict: conforms
+        code: [roles/fs_usage/files/fs-usage.bt, "tests/cluster-tools-lib/test_fs_usage.py#test_a_short_command_counts_for_what_started_it"]
       - id: cgroup-id
         text: 'The cgroup builtin is the "ID of the cgroup the current process belongs to" (cgroup v2), its kernfs node''s id; kernfs_ino gives that id as the inode number where ino_t is 64-bit, so the collector names a key by the directory of that inode under /sys/fs/cgroup.'
         source: "https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/blob/kernel-5.14.0-611.el9/include/linux/kernfs.h"

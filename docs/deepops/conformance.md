@@ -288,7 +288,7 @@ playbook run by hand) is said so in the summary: un-park it before running it.
 | enroot | enroot | `4.2.1` | 22 requirements |  |
 | fail2ban | fail2ban | `1.1.1` | 13 requirements |  |
 | fail2ban | fail2ban (EPEL package) | `rocky-9, rocky-10` | 12 requirements |  |
-| fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 7 requirements |  |
+| fs_usage | bpftrace | `rocky-9, rocky-10, ubuntu-24.04, ubuntu-26.04` | 8 requirements |  |
 | galera | MariaDB Galera Cluster | `rocky-10, rocky-9, ubuntu-24.04, ubuntu-26.04` | 15 requirements |  |
 | gpu_operator | GPU Operator chart | `v26.7.3` | 18 requirements |  |
 | gpu_operator | GPU Operator driver | `620.70.10` | 6 requirements |  |

@@ -153,11 +153,15 @@ which a job is never cancelled. The rule's steps count how long that held within
   a mount of its own disk, what the person's processes moved against what their user slice
   did there (`login_procs`); on a network or parallel filesystem, what each process asks of
   it, by the probe of `roles/fs_usage` run a second time for that person alone
-  (`fs_usage.by_process`), by the measure the rule judged them by. The largest go first,
-  until the share asked for is gone, and none that does less than a fifth of it. Nothing is
+  (`fs_usage.by_process`), by the measure the rule judged them by. What a process that began
+  meanwhile does counts for the one that started it and was there before (the probe looks for
+  it; `/proc/<pid>/io` has a child's I/O once it was waited for): a script that starts a `cp`
+  for each file is what copies them, and each `cp` is gone before anybody could look at it.
+  The largest go first, until the share asked for is gone, and none that does less than a fifth of it. Nothing is
   ended where the logins do less than half of what the rule had judged (the copy is over),
-  where the person's processes there were ended within the last 15 minutes, where a figure
-  was not read, or for a process that began while it was measured. The hour the rule asks
+  where the person's processes there were ended within the last 15 minutes, or where
+  a figure was not read. A loop typed at a prompt is the login shell's own, which is never
+  ended. The hour the rule asks
   for is the reason; the 30 seconds only name the process.
 
   A process is ended by SIGTERM and, ten seconds later, SIGKILL, through a pidfd after

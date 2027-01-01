@@ -101,8 +101,9 @@ def on_disk(uid, mount, sleep=time.sleep):
 
 def on_network(uid, mount, measure, probe, proc_root="/proc"):
     """The same on a network or parallel filesystem, by MEASURE; PROBE the fs-usage config.
-    A process that ended meanwhile, that began meanwhile (its pid may be another's of before),
-    or is in a job or no login's, is in the whole alone."""
+    What a process that began meanwhile asks is counted for the one that started it and was
+    there before (the probe's ancestor: a script that starts a cp for each file); one that
+    ended meanwhile, or is in a job or no login's, is in the whole alone."""
     if not probe:
         raise OSError("this host runs no filesystem probe (roles/fs_usage)")
     before = login_procs.sample(uid, proc_root)

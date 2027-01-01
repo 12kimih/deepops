@@ -430,8 +430,9 @@ def save(cfg, tally):
 def by_process(cfg, uid, mount):
     """{pid: {"bytes": read and written, "meta": the other operations}} of each process of
     UID that asked anything of the filesystem at MOUNT while the program, a second one
-    beside the service's, ran until its first print (PRINT_SECONDS). OSError when it ended
-    or printed nothing."""
+    beside the service's, ran until its first print (PRINT_SECONDS). A process that began
+    meanwhile counts under the nearest of those that started it and were there before.
+    OSError when it ended or printed nothing."""
     watched = magics(cfg["filesystems"])
     params = [
         level(cfg.get("cgroup_root", "/sys/fs/cgroup")),
