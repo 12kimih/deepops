@@ -59,7 +59,7 @@ def packages_named(record):
 def packages_recorded(items, desired, released=()):
     """The packages the component records (ITEMS: {"package:<name>": [owner, ...]}) hold
     for a component that stays: one whose desired state on this host (DESIRED,
-    deepops_components) is not absent. Components retired together that share a package
+    deepops_component_states) is not absent. Components retired together that share a package
     (the NIS client and server, both recording yp-tools) can then go in either order; one
     absent while the other stays keeps the package protected. An owner DESIRED does not
     name counts as staying. RELEASED names the owners the removal itself is for (the

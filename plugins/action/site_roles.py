@@ -13,7 +13,7 @@ the role stopped a deploy two hours in). What only the run itself can say is lef
 out, not guessed: a group a play makes on the way, a condition on something not set yet, a file
 of tasks. A
 component's role counts only where the component map gives it something to do here
-(deepops_components), as the check before each role reads it (check_platform).
+(deepops_component_states), as the check before each role reads it (check_platform).
 """
 
 from __future__ import annotations
@@ -134,7 +134,7 @@ class ActionModule(ActionBase):
         if found:
             components, registry = (
                 task_var(self._templar, task_vars, name)
-                for name in ("deepops_components", "deepops_component_registry")
+                for name in ("deepops_component_states", "deepops_component_registry")
             )
             found = {role for role in found if acts(components, registry, role)}
         return {**result, "names": sorted(found)}

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "lib"))
 sys.path.insert(0, str(ROOT / "scripts" / "deepops"))
 import repo_files  # noqa: E402
+import settings  # noqa: E402
 from repo_scan import tracked  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("components", ROOT / "plugins/filter/components.py")
@@ -431,6 +432,102 @@ class Desired(unittest.TestCase):
             (want("n1")["dep"], want("k1")["dep"]), ("present", "absent"), "needed by a present one"
         )
 
+    def test_one_component_asked_for_alone_is_what_the_whole_map_says(self):
+        """Every component of the registry, over made-up sites: any switches, groups, clusters, a failover
+        group, removals, hardware, platforms and what the site manages."""
+        rnd = random.Random(7)
+        names, groups = (
+            sorted(REGISTRY),
+            sorted({r["group"] for c in REGISTRY.values() for r in c.get("rules") or []}),
+        )
+        explicit = [n for n in names if REGISTRY[n].get("removal") == "explicit"]
+        hosts, said = [f"h{i}" for i in range(9)], set()
+        for _ in range(150):
+            odds = rnd.random()
+            site = {
+                n: {
+                    **c,
+                    "rules": [{**r, "switch": rnd.random() < odds} for r in c.get("rules") or []],
+                    **({"managed": rnd.random() < 0.8} if "managed" in c else {}),
+                }
+                for n, c in REGISTRY.items()
+            }
+            here = {
+                "groups": {g: rnd.sample(hosts, rnd.randint(0, 9)) for g in [*groups, "failover"]},
+                "host": rnd.choice(hosts),
+                "removals": rnd.sample(explicit, rnd.randint(0, 3)),
+                "facts": rnd.choice(
+                    [
+                        None,
+                        {},
+                        {"gpus": {"count": 8}, "bmc": {"present": True}, "infiniband": {"present": True}},
+                    ]
+                ),
+                "pending": rnd.choice(["all", (), rnd.sample(names, 9)]),
+                "clusters": [hosts[:4], hosts[4:7], [hosts[7]]],
+            }
+            whole = components.components_desired(site, **here)
+            self.assertEqual({n: components.component_desired(site, n, here) for n in names}, whole)
+            said |= set(whole.values())
+        self.assertEqual(said, {"present", "absent", "kept", "unmanaged"})
+
+    def test_a_cycle_and_an_unknown_name_are_said(self):
+        here = {
+            "groups": self.GROUPS,
+            "host": "n1",
+            "removals": (),
+            "facts": None,
+            "pending": (),
+            "clusters": None,
+        }
+        ring = {"a": {"rules": [], "needs": ["b"]}, "b": {"needs": ["c"]}, "c": {"needs": ["a"]}, "d": {}}
+        for name in "abc":
+            with self.assertRaisesRegex(Exception, "needs: a cycle, "):
+                components.component_desired(ring, name, here)
+        with self.assertRaisesRegex(Exception, "a.needs: a cycle, a -> b -> c -> a"):
+            components.components_desired(ring, self.GROUPS, "n1")
+        with self.assertRaisesRegex(Exception, "the registry has no component nosuch"):
+            components.component_desired(self.REG, "nosuch", here)
+        with self.assertRaisesRegex(Exception, "needs: unknown component gone"):
+            components.component_desired({"a": {"needs": ["gone"]}}, "a", here)
+        with self.assertRaisesRegex(Exception, "deepops_component_removals: srv is not a component with"):
+            components.component_desired(self.REG, "dep", {**here, "removals": ["srv"]})
+
+    def test_the_map_has_each_component_and_is_asked_for_one_at_a_time(self):
+        """Of a mapping Ansible works out the entry that is asked for; whoever reads all of it takes
+        deepops_component_states, worked out once: one after the other they cost ten times as much."""
+        given = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())
+        want = "{{{{ deepops_component_registry | component_desired('{}', deepops_component_here) }}}}"
+        lines = [
+            f'  {name}: "{want.format(name)}"'
+            for name in REGISTRY
+            if given["deepops_components"].get(name) != want.format(name)
+        ]
+        self.assertEqual(
+            lines, [], "put these lines under deepops_components (roles/deploy_defaults/vars/main.yml)"
+        )
+        self.assertEqual(
+            sorted(given["deepops_components"].keys() - REGISTRY.keys()), [], "in no registry: drop it"
+        )
+        one = re.compile(r"\bdeepops_components\b(?: \| default\(\{\}\)\))?(?:\.\w+|\[)")
+        whole, asked = [], 0
+        for path in tracked("roles", "playbooks", "config.example"):
+            if path.suffix not in (".yml", ".yaml", ".j2") or "molecule" in path.parts or not path.is_file():
+                continue
+            text = path.read_text(errors="replace")
+            if "deepops_components" not in text:
+                continue
+            parsed = settings.load(text) if path.suffix != ".j2" else None
+            for expression in settings.JINJA.findall(text) if parsed is None else settings.evaluated(parsed):
+                named = len(one.findall(expression))
+                asked += named
+                if len(re.findall(r"(?<!\.)\bdeepops_components\b(?!\.fact)", expression)) > named:
+                    whole.append(f"{path.relative_to(ROOT)}: {' '.join(expression.split())[:120]}")
+        self.assertGreater(asked, 100)
+        self.assertEqual(
+            whole, [], "ask for one (deepops_components.<name>), or take deepops_component_states"
+        )
+
     def test_first_cluster_is_the_groups_first_host_in_each_slurm_cluster(self):
         """Several Slurm clusters in one inventory each have once what first: cluster
         names (node recovery, the software tree); hosts of no cluster count as one more.
@@ -718,10 +815,10 @@ class Desired(unittest.TestCase):
         template = (ROOT / "roles/prometheus/templates/deepops-exporters.yml").read_text()
         self.assertIn("exporter.component, _prometheus_hardware, clusters=slurm_clusters)", template)
         self.assertNotIn("hostvars", template)
-        desired = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
-            "deepops_components"
+        here = yaml.safe_load((ROOT / "roles/deploy_defaults/vars/main.yml").read_text())[
+            "deepops_component_here"
         ]
-        self.assertIn("ansible_facts.ansible_local", desired)
+        self.assertIn("ansible_facts.ansible_local", here["facts"])
         # The roles gate on nothing else: no fact of their own that could disagree.
         for role in ("nvidia-dcgm-exporter", "prometheus-ipmi-exporter"):
             text = (ROOT / f"roles/{role}/tasks/present.yml").read_text()

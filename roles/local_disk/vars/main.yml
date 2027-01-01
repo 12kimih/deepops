@@ -29,10 +29,10 @@ local_disk_uses:
     waits: /run/deepops-local-tmp-waits
     private: login_private_dirs
 
-# The uses whose component is on this host (deepops_components, roles/deploy_defaults):
+# The uses whose component is on this host (deepops_component_states, roles/deploy_defaults):
 # the one its disks serve.
 local_disk_claims: >-
-  {{ local_disk_uses | select('in', deepops_components | dict2items
+  {{ local_disk_uses | select('in', deepops_component_states | dict2items
        | selectattr('value', 'in', ['present', 'kept']) | map(attribute='key') | list) | list }}
 # Several disks striped into one, under the name mdadm gives the array.
 _local_disk_array: "/dev/md/{{ local_disk_uses[local_disk_use].label }}"

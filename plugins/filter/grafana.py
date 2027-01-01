@@ -45,7 +45,7 @@ def grafana_dashboard_set(sets, name, folders, root, forms=None):
 def grafana_folders_filled(folders, sets, own, components):
     """The FOLDERS ({uid: title}) a dashboard fills on this host: those of the set OWN
     (Grafana's own, always here) and of each set whose component, the set's name, the
-    host's COMPONENTS (deepops_components) do not have absent. Grafana makes a provider's
+    host's COMPONENTS (deepops_component_states) do not have absent. Grafana makes a provider's
     folder even on an empty directory, so only these get one."""
     here = {name for name, state in (components or {}).items() if state != "absent"} | {own}
     filled = {folder for name, by_folder in sets.items() if name in here for folder in by_folder}

@@ -8,7 +8,7 @@ docker_sysctl_file: "{{ deepops_sysctl_prefix }}docker.conf"
 _docker_conflicting_packages: >-
   {{ docker_conflicting_packages[ansible_facts.os_family]
      | difference((component_record_read | default({})).get('items', {})
-                  | packages_recorded(deepops_components | default({}), ['docker'])) }}
+                  | packages_recorded(deepops_component_states | default({}), ['docker'])) }}
 # What the component installs, for its record (roles/component_record). The prune
 # units only while pruning is on, so turning it off removes them. /var/lib/docker and
 # /var/lib/containerd (the images of a host first installed with Docker 29 or later) are

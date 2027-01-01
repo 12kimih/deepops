@@ -16,7 +16,7 @@ _preflight_port_components:
   - standalone_container_registry
 _preflight_recorded: "{{ component_record_read.components | default({}) }}"
 _preflight_new: >-
-  {{ deepops_components | dict2items | selectattr('value', 'equalto', 'present') | map(attribute='key')
+  {{ deepops_component_states | dict2items | selectattr('value', 'equalto', 'present') | map(attribute='key')
      | select('in', _preflight_port_components) | reject('in', _preflight_recorded) | list }}
 # {component: its ports}, a port turned off (0) left out.
 _preflight_ports: >-
@@ -29,7 +29,7 @@ _preflight_ssh_listed: >-
 _preflight_connects: "{{ ansible_user | default(lookup('ansible.builtin.env', 'USER'), true) }}"
 # The components here that refuse to run without the cluster's networks, where none is set.
 _preflight_networks_for: >-
-  {{ ['egress_policy', 'ingress_policy'] | select('in', deepops_components | dict2items
+  {{ ['egress_policy', 'ingress_policy'] | select('in', deepops_component_states | dict2items
      | selectattr('value', 'equalto', 'present') | map(attribute='key')) | list
      if cluster_networks | length == 0 else [] }}
 # What is wrong with the MACs declared, before any host's own is read (roles/ingress_policy

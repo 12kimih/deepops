@@ -148,11 +148,12 @@ def _on(value, where):
         raise AnsibleFilterError(f"invalid component registry: {where}: {e}") from None
 
 
-def check(registry, roles=None):
+def check(registry, roles=None, names=None):
     """Problems in a registry, as messages; empty means valid. With ROLES (the roles
-    directory), each component's role must be there too."""
+    directory), each component's role must be there too. NAMES: of these components alone."""
     problems = []
-    for name, c in (registry or {}).items():
+    for name in (registry or {}) if names is None else names:
+        c = registry[name]
         for i, rule in enumerate((c or {}).get("rules") or []):
             if not isinstance(rule, dict) or "switch" not in rule or not rule.get("group"):
                 problems.append(f"{name}.rules[{i}]: needs switch and group")
@@ -161,6 +162,8 @@ def check(registry, roles=None):
         for need in (c or {}).get("needs") or []:
             if need not in registry:
                 problems.append(f"{name}.needs: unknown component {need}")
+        if cycle := _cycle(registry, name):
+            problems.append(f"{name}.needs: a cycle, {' -> '.join(cycle)}")
         if (c or {}).get("removal", "implicit") not in ("implicit", "explicit"):
             problems.append(f"{name}.removal: implicit or explicit")
         if "retired" in (c or {}):
@@ -182,6 +185,20 @@ def check(registry, roles=None):
         if roles and not (Path(roles) / component_role(registry, name)).is_dir():
             problems.append(f"{name}.role: no role {component_role(registry, name)}")
     return problems
+
+
+def _cycle(registry, name):
+    """The way from component NAME through what it needs back to itself, or None."""
+    ways, seen = [[name]], set()
+    while ways:
+        way = ways.pop()
+        for need in (registry.get(way[-1]) or {}).get("needs") or []:
+            if need == name:
+                return [*way, name]
+            if need not in seen:
+                seen.add(need)
+                ways.append([*way, need])
+    return None
 
 
 def component_role(registry, name):
@@ -212,8 +229,8 @@ def first_hosts(members, first, clusters, where, groups=None):
     return [h for c in groups for h in [m for m in members if m in c][:1]]
 
 
-def _refuse_problems(registry, removals):
-    problems = check(registry)
+def _refuse_problems(registry, removals, names=None):
+    problems = check(registry, names=names)
     # The list is cluster-wide: a named component goes where no rule wants it and stays
     # where one does. Naming one that is not removal: explicit would mean nothing.
     problems += [
@@ -300,6 +317,22 @@ def components_desired(registry, groups, host, removals=(), facts=None, pending=
     _refuse_problems(registry, removals)
     present = _present(registry, _wanted(registry, registry, groups, clusters), host, facts)
     return {name: _state(registry, name, present, removals, pending) for name in registry}
+
+
+def component_desired(registry, component, here):
+    """components_desired's word for COMPONENT alone, by the rules that bear on it (_bearing_on);
+    HERE: its other arguments, by their names (deepops_component_here). Every mention of one
+    component worked out the whole map, 0.3 s for each host: twenty minutes of a deploy's
+    processor time on 31 hosts (2026-12-28)."""
+    if component not in registry:
+        from ansible.errors import AnsibleFilterError
+
+        raise AnsibleFilterError(f"component_desired: the registry has no component {component}")
+    bearing = _bearing_on(registry, component)
+    _refuse_problems(registry, here["removals"], bearing)
+    wanted = _wanted(registry, bearing, here["groups"], here["clusters"])
+    present = _present(registry, wanted, here["host"], here["facts"])
+    return _state(registry, component, present, here["removals"], here["pending"])
 
 
 def component_role_acts(components, registry, role):
@@ -429,6 +462,7 @@ class FilterModule:
     def filters(self):
         return {
             "components_desired": components_desired,
+            "component_desired": component_desired,
             "components_order": components_order,
             "component_phase": component_phase,
             "component_role_acts": component_role_acts,

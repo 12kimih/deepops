@@ -11,7 +11,7 @@ _host_baseline_masked_record: "{{ deepops_state_dir }}/masked-units/{{ host_base
 # default replaces, and the removal failed (a fresh host).
 _host_baseline_recorded: >-
   {{ (component_record_read | default({})).get('items', {})
-     | packages_recorded(deepops_components | default({}), host_baseline_released_by | default([])) }}
+     | packages_recorded(deepops_component_states | default({}), host_baseline_released_by | default([])) }}
 # Of them, the names given whole: what a removal marks installed by name first (a
 # pattern also matches what must stay automatic, such as old kernels).
 _host_baseline_needed: >-

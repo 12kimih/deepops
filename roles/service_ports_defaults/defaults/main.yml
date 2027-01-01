@@ -33,7 +33,7 @@ service_ports_managed: >-
 # This host's reserved ports, as sorted numbers (0, a service turned off, is none).
 service_ports_reserved: >-
   {{ (service_ports | dict2items
-      | selectattr('key', 'in', deepops_components | dict2items | rejectattr('value', 'equalto', 'absent')
+      | selectattr('key', 'in', deepops_component_states | dict2items | rejectattr('value', 'equalto', 'absent')
                                 | map(attribute='key') | list)
       | map(attribute='value') | flatten
       + service_ports_managed)

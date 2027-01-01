@@ -96,7 +96,7 @@ class Reserved(unittest.TestCase):
     def reserved(self, components, host="server1", groups=None):
         variables = {
             **role_variables("node_user_policy"),
-            "deepops_components": components,
+            "deepops_component_states": components,
             "inventory_hostname": host,
             "groups": groups or {"all": [host]},
         }

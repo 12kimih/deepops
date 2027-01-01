@@ -19,7 +19,7 @@ Neither a host's system nor what the site gives changes in a run, so a host is j
 the roles pending on its platform stay registered, and what is none of them is answered from
 that alone. Reading the host's facts for it each time, every package and unit a run has
 gathered among them, took five minutes of a node image's build. A pending role
-is judged each time: whether the component map gives it anything to do (deepops_components)
+is judged each time: whether the component map gives it anything to do (deepops_component_states)
 reads the whole component registry.
 
 A host that does not answer is not judged: nothing can change it, and its first task on the
@@ -99,7 +99,7 @@ class ActionModule(ActionBase):
     def _refusal(self, table, facts, role, task_vars):
         """Why ROLE may not run on the host of FACTS, or ""."""
         refusal = platforms.platform_refusal(table, facts, role)
-        if refusal and "deepops_components" in task_vars and "deepops_component_registry" in task_vars:
+        if refusal and "deepops_component_states" in task_vars and "deepops_component_registry" in task_vars:
             refusal = platforms.platform_refusal(table, facts, role, self._acts(role, task_vars))
         return refusal
 
@@ -107,6 +107,6 @@ class ActionModule(ActionBase):
         """Whether the component map gives ROLE anything to do here (component_role_acts)."""
         components, registry = (
             task_var(self._templar, task_vars, name)
-            for name in ("deepops_components", "deepops_component_registry")
+            for name in ("deepops_component_states", "deepops_component_registry")
         )
         return _filter("components").component_role_acts(components, registry, role)

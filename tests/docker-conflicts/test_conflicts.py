@@ -19,7 +19,7 @@ def removed(os_family, record, desired=None):
         **role_variables("docker"),
         "ansible_facts": {"os_family": os_family},
         "component_record_read": record,
-        "deepops_components": desired or {},
+        "deepops_component_states": desired or {},
     }
     return render("{{ _docker_conflicting_packages }}", v)
 

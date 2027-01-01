@@ -122,7 +122,7 @@ class FirstPlay(unittest.TestCase):
         settings = load("roles/preflight/vars/main.yml")
         values = {
             **settings,
-            "deepops_components": {"grafana": "present", "log_search": "present", "thanos": "absent"},
+            "deepops_component_states": {"grafana": "present", "log_search": "present", "thanos": "absent"},
         }
         for record, new in (({"components": {"grafana": {"state": "present"}}}, ["log_search"]),
                             ({}, ["grafana", "log_search"])):  # fmt: skip

@@ -138,8 +138,10 @@ REGISTRY = "deepops_component_registry"
 STATES = "deepops_components"
 # What of its state a run is to bring about, which each play hands its role beside STATES.
 PHASE = "deepops_phase"
+# The same for who reads every component's at once, and what both are worked out with.
+STATES_TOGETHER = ("deepops_component_states", "deepops_component_here")
 STATE_ASKED = re.compile(
-    rf"\b{STATES}\b(?:\.(?P<attribute>\w+)|\[\s*['\"](?P<item>\w+)['\"]\s*\]|\.get\(\s*['\"](?P<got>\w+)['\"])?"
+    rf"\b{STATES}\b(?: \| default\(\{{\}}\)\))?(?:\.(?P<attribute>(?!get\b)\w+)|\[\s*['\"](?P<item>\w+)['\"]\s*\]|\.get\(\s*['\"](?P<got>\w+)['\"])?"
 )
 # Each platform's roles not yet ported there (roles/platforms): a role's play reads only
 # whether its own roles are among them (platform_refusal, components_desired).
@@ -833,7 +835,7 @@ class Closure:
             if name in taken:
                 continue
             rel, value = entries[name]
-            if name == STATES:  # by their value on the host (Sources.digest)
+            if name in (STATES, *STATES_TOGETHER):  # by their value on the host (Sources.digest)
                 continue
             if name == REGISTRY and isinstance(value, dict):
                 value = {k: v for k, v in value.items() if k in quoted}
@@ -949,6 +951,8 @@ def states_asked(texts):
     asks for more than that: every one's."""
     names = set()
     for text in texts:
+        if any(name in text for name in STATES_TOGETHER):
+            return None
         for m in STATE_ASKED.finditer(text):
             if (name := m.group("attribute") or m.group("item") or m.group("got")) in (None, "get", "items"):
                 return None
@@ -1018,7 +1022,8 @@ class Sources:
             # the settings it reads: every one its own role owns, and of the roles it
             # pulls in, those its code names
             owned = {n for n, r in self._owner_roles.items() if role in r or (r & roles and n in names)} - {
-                STATES
+                STATES,
+                *STATES_TOGETHER,
             }
             # and those of roles it never runs that its code reads (words(): not a comment,
             # a task's name or a program's prose, which put every component behind at
@@ -1035,7 +1040,7 @@ class Sources:
                 n for text in texts for expr in settings.JINJA.findall(text)
                 if expr.startswith("{{") and re.search(r"\bhostvars\b", expr) for n in IDENTIFIER.findall(expr)
             }  # fmt: skip
-            outside -= {STATES}
+            outside -= {STATES, *STATES_TOGETHER}
             self._code[component] = (
                 lines,
                 owned | outside,
@@ -1181,7 +1186,7 @@ class Sources:
             elif (name := todo.pop()) == PEOPLE and name not in followed:
                 people = True
                 continue
-            if name in values or name in followed or name == STATES:
+            if name in values or name in followed or name in (STATES, *STATES_TOGETHER):
                 continue
             followed.add(name)
             if name in fleet:

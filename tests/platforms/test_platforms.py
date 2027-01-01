@@ -430,8 +430,8 @@ class Check(unittest.TestCase):
         found, stats = self.judge({
             "ported": {"role": "sshd", "registry_read_is_an_error": True, **facts(UBUNTU_24)},
             "pending": {"role": "late", **facts(UBUNTU_24)},
-            "kept": {"role": "late", "deepops_components": {"held": "kept"}, **facts(UBUNTU_24)},
-            "held": {"role": "late", "deepops_components": {"held": "present"}, **facts(UBUNTU_24)},
+            "kept": {"role": "late", "deepops_component_states": {"held": "kept"}, **facts(UBUNTU_24)},
+            "held": {"role": "late", "deepops_component_states": {"held": "present"}, **facts(UBUNTU_24)},
             "unknown": {"role": "sshd", **facts(UBUNTU_22)},
             "read": {"role": "sshd"},
             "controller": {"role": "bmc_power", "controller": True, **facts(UBUNTU_22)},

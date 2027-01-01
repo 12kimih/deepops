@@ -8,7 +8,7 @@ _grafana_set_own: >-
 # The folders a dashboard fills here, each with a provider (templates/prometheus-dashboard.yml.j2).
 _grafana_folders: >-
   {{ grafana_dashboard_folders
-     | grafana_folders_filled(grafana_dashboard_sets, grafana_dashboard_set_own, deepops_components | default({})) }}
+     | grafana_folders_filled(grafana_dashboard_sets, grafana_dashboard_set_own, deepops_component_states | default({})) }}
 # What this component installs, for its record (roles/component_record). The database
 # (grafana_data_dir) is data and stays; other roles' dashboards are theirs.
 grafana_items: >-

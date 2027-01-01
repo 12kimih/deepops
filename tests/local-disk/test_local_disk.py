@@ -46,7 +46,10 @@ def values(components=None, **settings):
         **DEFAULTS,
         "deepops_image_build": False,
         "deepops_warewulf_booted": settings.get("deepops_image_build", False),
-        "deepops_components": components if components is not None else {"local_tmp": "present"},
+        **dict.fromkeys(
+            ("deepops_components", "deepops_component_states"),
+            components if components is not None else {"local_tmp": "present"},
+        ),
         "local_disk_use": "local_tmp",
         **settings,
     }

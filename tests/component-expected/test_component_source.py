@@ -166,6 +166,7 @@ class SharedDefaults(unittest.TestCase):
         component_source.PLATFORMS,
         component_source.PEOPLE,
         component_source.STATES,
+        *component_source.STATES_TOGETHER,
     }
 
     @classmethod
@@ -434,7 +435,9 @@ class Digest(unittest.TestCase):
         rules = (
             "deepops_component_registry:\n  app:\n    rules: [{switch: true, group: g}]\n"
             "  other:\n    rules: [{switch: true, group: rest}]\n"
-            'deepops_components: "{{ deepops_component_registry | components_desired(groups, inventory_hostname) }}"\n'
+            'deepops_component_here: {groups: "{{ groups }}", host: "{{ inventory_hostname }}"}\n'
+            'deepops_component_states: "{{ deepops_component_registry | components_desired(**deepops_component_here) }}"\n'
+            "deepops_components:\n  app: \"{{ deepops_component_registry | component_desired('app', deepops_component_here) }}\"\n"
         )
         managed.write_text(rules)
         self.edit(
@@ -450,6 +453,15 @@ class Digest(unittest.TestCase):
         )
         managed.write_text(rules.replace("group: g", "group: all"))
         self.assertEqual(self.moved(before, self.digests()), {("n2", "other")}, "app is present on n2 now")
+
+    def test_who_reads_every_state_asks_for_every_one(self):
+        ask = component_source.states_asked
+        self.assertEqual(
+            ask(["deepops_components.app == 'present'", "deepops_components['b']"]), {"app", "b"}
+        )
+        self.assertEqual(ask(["(deepops_components | default({})).get('c') == 'present'"]), {"c"})
+        self.assertIsNone(ask(["deepops_component_states | dict2items"]))
+        self.assertIsNone(ask(["deepops_components[some.name]"]), "one that only the host can tell")
 
     def test_component_record_has_its_own_digest(self):
         before = self.digests()

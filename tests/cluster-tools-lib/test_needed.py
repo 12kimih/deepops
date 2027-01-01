@@ -140,7 +140,7 @@ class Package(unittest.TestCase):
         wrote = self.dir / "wrote"
         wrote.unlink(missing_ok=True)
         variables = {"cluster_tools_lib_dir": str(self.dir / "lib"), "cluster_tools_lib_config_dir": str(self.dir / "etc"),
-                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_dir": str(self.dir / "deepops"), "deepops_components": {"fail2ban": "present"}, "deepops_component_record": str(self.dir / "components.fact"), "component_record_become": False, **extra}  # fmt: skip
+                     "cluster_tools_lib_python": sys.executable, "wrote": str(wrote), "ansible_become": False, "deepops_dir": str(self.dir / "deepops"), "deepops_component_states": {"fail2ban": "present"}, "deepops_component_record": str(self.dir / "components.fact"), "component_record_become": False, **extra}  # fmt: skip
         run = subprocess.run(
             [str(BIN / "ansible-playbook"), "-i", "localhost,", "-e", json.dumps(variables), *args, str(self.dir / "play.yml")],
             env=unrecorded.env(ANSIBLE_ROLES_PATH=f"{self.dir}/roles:{ROOT}/roles", HOME=str(self.dir)),
@@ -281,8 +281,10 @@ class Package(unittest.TestCase):
     def test_a_removal_needs_nothing_of_the_package(self):
         before = self.publish_old(bans="OLD = True\n")
         self.assertEqual(self.deploy(deepops_phase="remove"), (True, True), self.said)
-        self.assertEqual(self.deploy(deepops_components={"fail2ban": "absent"}), (True, True), self.said)
-        self.assertEqual(self.deploy(deepops_components={"fail2ban": "present"})[0], False, self.said)
+        self.assertEqual(
+            self.deploy(deepops_component_states={"fail2ban": "absent"}), (True, True), self.said
+        )
+        self.assertEqual(self.deploy(deepops_component_states={"fail2ban": "present"})[0], False, self.said)
         self.assertEqual(self.snapshot(), before)
 
 

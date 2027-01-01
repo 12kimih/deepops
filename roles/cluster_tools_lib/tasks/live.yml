@@ -50,7 +50,7 @@
       ansible.builtin.include_tasks: required.yml
       vars:
         _gone: >-
-          {{ deepops_components | dict2items | selectattr('value', 'in', ['absent', 'kept', 'unmanaged'])
+          {{ deepops_component_states | dict2items | selectattr('value', 'in', ['absent', 'kept', 'unmanaged'])
              | map(attribute='key') | list if deepops_phase != 'require' else [] }}
         cluster_tools_lib_required: >-
           {{ {} if deepops_phase == 'remove' else
