@@ -60,7 +60,9 @@ slurm_build_user: slurmbuild
 # if any). Each pinned by its multi-arch index digest (Docker Hub;
 # rockylinux/rockylinux: the Rocky project's own images).
 slurm_build_images:
+  # upstream: registry 24\.04
   ubuntu-24.04: "ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289"
+  # upstream: registry 26\.04
   ubuntu-26.04: "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
   rocky-9: "rockylinux/rockylinux:9@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4"
   rocky-10: "rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8"

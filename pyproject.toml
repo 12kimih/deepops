@@ -17,7 +17,7 @@ dependencies = [
   # Serves ARA's API to the recorder (roles/ara_server).
   "gunicorn==27.0.1",
   # Hashes the exporters' passwords (plugins/filter/web_config.py).
-  "bcrypt==5.0.0",
+  "bcrypt==5.1.0",
   "Jinja2==3.1.6",
   "MarkupSafe==3.0.4",
   "PyYAML==6.0.5",
@@ -27,7 +27,6 @@ dependencies = [
   "passlib==1.9.6",
   "PyMySQL==1.2.4",
   "ruamel.yaml==0.19.1",
-  "selinux==0.3.0",
 ]
 
 [dependency-groups]

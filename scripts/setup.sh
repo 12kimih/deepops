@@ -20,7 +20,7 @@ KUBESPRAY_PYTHON="${KUBESPRAY_PYTHON:-3.13}"    # Newest Python the pinned Kubes
 # shellcheck source=/dev/null
 . /etc/os-release
 DEPS_DEB=(git curl sshpass wget)
-DEPS_EL=(git curl python3-libselinux sshpass wget)
+DEPS_EL=(git curl sshpass wget)
 
 # Disable interactive prompts from Apt
 export DEBIAN_FRONTEND=noninteractive
