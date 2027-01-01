@@ -255,7 +255,9 @@ Following [Slurm's upgrade guide](https://slurm.schedmd.com/upgrades.html):
    as upgrades.html prefers (a failed backup starts them again and stops the run). A
    rerun on controllers that already have the version (after a run that stopped past
    their install, or on a converged cluster) stops and backs up nothing: the role starts
-   what is stopped, as any deploy does. Then, one controller at a time, it installs,
+   what is stopped, as any deploy does. Then the DbdHost goes first, the primary controllers
+   of the other clusters after it, all at once, and each cluster's further controllers last,
+   one at a time. On each it installs,
    starts `slurmdbd` on the DbdHost (the first start of a new major release converts the
    database first; the role waits up to `slurm_dbd_wait_timeout`) and then `slurmctld`
    on a slurm.conf with `SlurmdTimeout` and `SlurmctldTimeout` raised to

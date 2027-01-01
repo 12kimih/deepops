@@ -285,7 +285,22 @@ class UpgradeLease(unittest.TestCase):
                     v.update({k: x for k, x in given.items() if k == "slurm_dbd_converting"})
                     if render(paused, v):
                         converting.append(play["hosts"])
-        self.assertEqual(converting, ["slurm-upgrade-first:slurm-upgrade-after"])
+        self.assertEqual(converting, ["slurm-upgrade-first:slurm-upgrade-primaries:slurm-upgrade-after"])
+
+
+class UpgradeOrder(unittest.TestCase):
+    def test_the_clusters_go_together_once_the_database_is_converted(self):
+        """One after the other, the last of five clusters took no jobs while four were upgraded."""
+        plays = load("playbooks/slurm-cluster/slurm-upgrade.yml")
+        play = next(p for p in plays if p.get("hosts", "").startswith("slurm-upgrade-first"))
+        for first, primaries, batches in (
+            (["a1"], ["b1", "c1"], [1, 2, 1]), (["a1"], [], [1, 1]), ([], ["a1", "b1"], [2, 1]), ([], [], [1]),
+        ):  # fmt: skip
+            groups = {"slurm-upgrade-first": first, "slurm-upgrade-primaries": primaries}
+            self.assertEqual(render(play["serial"], {"groups": groups}), batches)
+            self.assertEqual(
+                render(play["serial"], {"groups": {k: v for k, v in groups.items() if v}}), batches
+            )
 
 
 class UpgradeBackup(unittest.TestCase):

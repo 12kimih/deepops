@@ -6,9 +6,10 @@
 #   1. every host: refuse a downgrade or a jump of more than slurm_upgrade_max_majors
 #   2. build and publish each cluster's packages (slurm-primary)
 #   3. controllers: while one is behind slurm_version, stop every slurmctld, then
-#      slurmdbd, together, and a backup now on the DbdHost (roles/slurm_backup); then one
-#      at a time: install, start slurmdbd (it converts the database first) then
-#      slurmctld; check scontrol, sacct and job_submit
+#      slurmdbd, together, and a backup now on the DbdHost (roles/slurm_backup); then the
+#      DbdHost: install, start slurmdbd (it converts the database first) then slurmctld;
+#      check scontrol, sacct and job_submit; then the other clusters' primary controllers,
+#      all at once, and last each cluster's further ones, one at a time
 #   4. compute nodes, maintenance_serial at a time, under their running jobs: stop
 #      slurmd, install (pyxis comes with Slurm), start it, check the node; a node whose
 #      Slurm another build installed is drained first and resumed after
@@ -264,7 +265,10 @@
                   nothing was upgraded, slurmdbd and slurmctld run again. journalctl -u slurm-backup@backup.
 
 # The host that converts the accounting database first (slurm_dbd_host): every controller
-# after it finds the slurmdbd it needs.
+# after it finds the slurmdbd it needs. Then the primary controllers of the other clusters
+# together: they share nothing but that slurmdbd, and one after the other each cluster took
+# no jobs for as long as all before it needed. A cluster's further controllers last, one at
+# a time: they share its StateSaveLocation.
 - hosts: slurm-master
   gather_facts: false
   roles:
@@ -272,11 +276,17 @@
   tasks:
     - name: Put the host of the conversion before the other controllers
       ansible.builtin.group_by:
-        key: "{{ 'slurm-upgrade-first' if is_dbd_primary | bool else 'slurm-upgrade-after' }}"
+        key: >-
+          {{ 'slurm-upgrade-first' if is_dbd_primary | bool
+             else 'slurm-upgrade-primaries' if inventory_hostname == slurm_cluster_primary
+             else 'slurm-upgrade-after' }}
 
-- hosts: slurm-upgrade-first:slurm-upgrade-after
+- hosts: slurm-upgrade-first:slurm-upgrade-primaries:slurm-upgrade-after
   become: true
-  serial: 1
+  # No number may be 0, which means every host.
+  serial: >-
+    {{ [groups | machines('slurm-upgrade-first') | length,
+        groups | machines('slurm-upgrade-primaries') | length] | select | list + [1] }}
   any_errors_fatal: true
   tasks:
     - name: Upgrade the controller
@@ -307,7 +317,7 @@
 
 # The one-host services again, the converting host's first: it is the first in the failover
 # order, and its slurmdbd, which runs already, is one of them.
-- hosts: slurm-upgrade-first:slurm-upgrade-after
+- hosts: slurm-upgrade-first:slurm-upgrade-primaries:slurm-upgrade-after
   become: true
   serial: 1
   any_errors_fatal: true
