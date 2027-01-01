@@ -438,6 +438,12 @@ def _partition_members(partition, nodes):
     return list(nodes) if listed.upper() == "ALL" else hostnames(listed)
 
 
+def _partition_listed(partition, nodes):
+    """PARTITION's Nodes as a hostlist for people: ALL is the NODES by name."""
+    listed = str(_value(partition.get("Nodes", "")))
+    return hostlist(nodes, nodes.index) if nodes and listed.upper() == "ALL" else listed
+
+
 def _system_cores(record):
     """The cores a node RECORD (its settings, keys in lower case) keeps for the system:
     CoreSpecCount, or CPUSpecList in whole cores (Slurm keeps every CPU of a core it names
@@ -1282,7 +1288,7 @@ def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus
     of the settings roles/slurm renders: HOSTS {name: its variables} (hostvars, or a
     site's host_vars over its group_vars), NODES the node names in order, PARTITIONS
     (slurm_partitions) over PARTITION_DEFAULTS. A node nothing was measured on shows
-    what its settings declare."""
+    what its settings declare; a partition on ALL names them."""
     out = {"nodes": [], "partitions": []}
     for name in nodes:
         record = slurm_node_settings(hosts[name], name, manage_gpus, complete=False)
@@ -1293,7 +1299,7 @@ def slurm_cluster(hosts, nodes, partitions, partition_defaults=None, manage_gpus
     for partition in partitions or []:
         record = slurm_settings([partition_defaults or {}, partition], "slurm.conf", "partition")
         out["partitions"].append({
-            "name": str(record["PartitionName"]), "nodes": _value(record.get("Nodes", "")),
+            "name": str(record["PartitionName"]), "nodes": _partition_listed(record, list(nodes)),
             "max_time": _value(record.get("MaxTime", "")),
         })  # fmt: skip
     return out
@@ -2075,10 +2081,12 @@ def slurm_conf_cluster(conf):
                           "memory_mb": int(kv.get("RealMemory", 0) or 0), "gres": kv.get("Gres", "")})  # fmt: skip
         elif line.startswith("PartitionName="):
             kv = _pairs(line)
-            partitions.append(
-                {"name": kv["PartitionName"], "nodes": kv.get("Nodes", ""), "max_time": kv.get("MaxTime", "")}
-            )
-    return {"nodes": nodes, "partitions": partitions}
+            partitions.append(kv)
+    names = [name for node in nodes for name in hostnames(node["name"])]
+    return {"nodes": nodes, "partitions": [
+        {"name": p["PartitionName"], "nodes": _partition_listed(p, names), "max_time": p.get("MaxTime", "")}
+        for p in partitions
+    ]}  # fmt: skip
 
 
 def _conf_sizes(conf):

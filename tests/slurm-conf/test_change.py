@@ -359,6 +359,14 @@ class Cluster(unittest.TestCase):
         )
         self.assertEqual([n["cpus"] for n in got["nodes"]], [0, 0], "not measured here and not declared")
 
+    def test_a_partition_on_every_node_names_them(self):
+        """Shown as ALL, a page's table said nothing of its nodes or GPUs."""
+        hosts = {f"n{i}": {"slurm_node_conf": {"CPUs": 8}} for i in (1, 2, 3)}
+        got = sc.slurm_cluster(hosts, list(hosts), [{"PartitionName": "cpu", "Nodes": "ALL"}])
+        conf = sc.slurm_conf_cluster("NodeName=n[1-3] CPUs=8\nPartitionName=cpu Nodes=ALL\n")
+        for cluster in (got, conf):
+            self.assertEqual([p["nodes"] for p in cluster["partitions"]], ["n[1-3]"])
+
     def test_declared_cpus_need_no_facts(self):
         hosts = {"n1": {"slurm_node_conf": {"CPUs": 8, "RealMemory": 1024}}}
         self.assertEqual(
