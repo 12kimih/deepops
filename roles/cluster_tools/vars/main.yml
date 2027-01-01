@@ -80,7 +80,8 @@ _cluster_tools_slice_person_dirs: >-
 cluster_tools_items: >-
   {{ _cluster_tools_fixed_items
      + ['file:'] | product(_cluster_tools_slice_person_dirs, ['/' ~ _cluster_tools_slice_person_file]) | map('join') | list
-     + ['dir:'] | product(_cluster_tools_slice_person_dirs) | map('join') | list }}
+     + ['dir:'] | product(_cluster_tools_slice_person_dirs) | map('join') | list
+     + ['dir:'] | product(cluster_tools_shared_dirs | map(attribute='dest') | map('regex_replace', '/+$', '')) | map('join') | list }}
 _cluster_tools_fixed_items:
   - "file:/etc/profile.d/{{ user_environment_files.cluster_tools }}"
   - "file:{{ _cluster_tools_actions_hook }}"

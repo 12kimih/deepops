@@ -44,7 +44,7 @@ def play(**settings):
         defaults = {
             k: v
             for k, v in yaml.safe_load((ROLE / "defaults/main.yml").read_text()).items()
-            if k.startswith("cluster_tools_user_slice")
+            if k.startswith("cluster_tools_user_slice") or k == "cluster_tools_shared_dirs"
         }
         # The other parts of these maps read other roles' settings.
         active = {"_cluster_tools_usage_active": {"login-limits": True}}
@@ -105,6 +105,11 @@ class SliceRoleLimits(unittest.TestCase):
         ):
             rc, output, got = play(**settings)
             self.assertEqual((rc, got), (0, {"files": {}, "items": ["file:/fixed"], "usage": {}}), output)
+
+    def test_a_directory_published_for_the_site_is_recorded(self):
+        """Unrecorded, it was an install no one claims (roles/host_drift)."""
+        rc, output, got = play(cluster_tools_shared_dirs=[{"src": "a", "dest": "/apps/examples/"}])
+        self.assertEqual((rc, got["items"]), (0, ["file:/fixed", "dir:/apps/examples"]), output)
 
     def test_a_roles_write_cap_is_refused(self):
         rc, output, got = play(
